@@ -1,0 +1,1601 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  INITIAL_MESSAGES,
+  INITIAL_OFFERS,
+  INITIAL_ORDERS,
+  INITIAL_PRODUCTS,
+  INITIAL_REVIEWS,
+  INITIAL_SELLERS,
+} from '../data/mockData';
+import { formatCedi, generateOrderReference } from '../lib/format';
+import {
+  acceptOfferDecision,
+  createOfferDecision,
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  getActiveAcceptedOfferForBuyer,
+  isProductReservedForAnotherBuyer as checkReservedForAnotherBuyer,
+  normalizeCondition,
+  normalizeNotificationPreferences,
+  validateCartBeforeCheckout,
+} from '../lib/marketplaceRules';
+import { clearRecentSearches } from '../lib/recommendations';
+import {
+  CartItem,
+  Category,
+  Condition,
+  DeliveryOption,
+  DemoUser,
+  FitFeedback,
+  GarmentArtSpec,
+  Gender,
+  GhanaLocation,
+  NotificationPreferences,
+  Offer,
+  OfferEvent,
+  Order,
+  PaymentMethod,
+  Product,
+  ReportReason,
+  Review,
+  SafetyReport,
+  SavedAddress,
+  Seller,
+  SellerChatMessage,
+} from '../types/marketplace';
+import { COOKIE_CONSENT_STORAGE_KEY, useConsent } from './ConsentContext';
+
+const STORAGE_KEYS = {
+  products: 'thrifted_v2_products',
+  cart: 'thrifted_v2_cart',
+  wishlist: 'thrifted_v2_wishlist',
+  recentlyViewed: 'thrifted_v2_recent',
+  orders: 'thrifted_v2_orders',
+  offers: 'thrifted_v2_offers',
+  messages: 'thrifted_v2_messages',
+  reviews: 'thrifted_v2_reviews',
+  user: 'thrifted_v2_user',
+  addresses: 'thrifted_v2_addresses',
+  location: 'thrifted_v2_location',
+  reports: 'thrifted_v2_reports',
+  notificationPrefs: 'thrifted_v2_notification_prefs',
+};
+
+function loadFromStorage<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export interface ToastMessage {
+  id: number;
+  text: string;
+  tone?: 'success' | 'info' | 'error';
+}
+
+export interface NewListingInput {
+  title: string;
+  description: string;
+  defects?: string;
+  category: Category;
+  gender: Gender;
+  brand: string;
+  price: number;
+  previousPrice?: number;
+  condition: Condition;
+  size: string;
+  location: GhanaLocation;
+  stock: number;
+  negotiable: boolean;
+  deliveryOption: DeliveryOption;
+  imageUrl?: string;
+  images?: string[];
+  garmentArt: GarmentArtSpec;
+}
+
+export interface CheckoutInput {
+  customerName: string;
+  phone: string;
+  deliveryLocation: GhanaLocation;
+  deliveryAddress: string;
+  deliveryInstructions?: string;
+  paymentMethod: PaymentMethod;
+  fulfillmentMode: 'delivery' | 'pickup';
+}
+
+interface MarketplaceContextValue {
+  products: Product[];
+  sellers: Seller[];
+  cart: CartItem[];
+  wishlist: string[];
+  recentlyViewed: string[];
+  orders: Order[];
+  offers: Offer[];
+  messages: SellerChatMessage[];
+  reviews: Review[];
+  safetyReports: SafetyReport[];
+  notificationPrefs: NotificationPreferences;
+  user: DemoUser | null;
+  savedAddresses: SavedAddress[];
+  currentBuyerId: string;
+  currentBuyerName: string;
+  selectedLocation: GhanaLocation | 'All Ghana';
+  toast: ToastMessage | null;
+  offerModalProductId: string | null;
+  openOfferModal: (productId: string) => void;
+  closeOfferModal: () => void;
+  setSelectedLocation: (loc: GhanaLocation | 'All Ghana') => void;
+  addToCart: (productId: string, qty?: number) => boolean;
+  addOfferToCart: (offerId: string) => boolean;
+  updateCartQty: (productId: string, qty: number) => void;
+  removeFromCart: (productId: string) => void;
+  clearCart: () => void;
+  toggleWishlist: (productId: string) => void;
+  isInWishlist: (productId: string) => boolean;
+  recordProductView: (productId: string) => void;
+  clearRecentlyViewed: () => void;
+  getSellerById: (sellerId: string) => Seller | undefined;
+  getProductById: (productId: string) => Product | undefined;
+  getBuyerOfferForProduct: (productId: string) => Offer | undefined;
+  isProductReservedForAnotherBuyer: (productId: string) => boolean;
+  createOffer: (productId: string, amount: number, message?: string) => Offer | null;
+  sellerAcceptOffer: (offerId: string, message?: string) => boolean;
+  sellerRejectOffer: (offerId: string, message?: string) => boolean;
+  sellerCounterOffer: (offerId: string, amount: number, message?: string) => boolean;
+  buyerAcceptCounterOffer: (offerId: string) => boolean;
+  buyerCounterOffer: (offerId: string, amount: number, message?: string) => boolean;
+  buyerRejectOrWithdrawOffer: (offerId: string, mode: 'reject' | 'withdraw') => boolean;
+  sendMessageToSeller: (sellerId: string, text: string, productId?: string) => void;
+  markThreadRead: (sellerId: string) => void;
+  markAllMessagesRead: () => void;
+  getUnreadCountForSeller: (sellerId: string) => number;
+  setActiveChatSeller: (sellerId: string | null) => void;
+  placeDemoOrder: (input: CheckoutInput) => Order | null;
+  advanceOrderStatus: (reference: string) => void;
+  getReviewsForProduct: (productId: string) => Review[];
+  getReviewsForSeller: (sellerId: string) => Review[];
+  getReviewForOrderItem: (orderReference: string, productId: string) => Review | undefined;
+  getSellerRatingSummary: (sellerId: string) => { average: number | null; count: number };
+  submitOrderReview: (input: {
+    orderReference: string;
+    productId: string;
+    rating: number;
+    fitFeedback?: FitFeedback;
+    comment: string;
+  }) => Review | null;
+  submitSafetyReport: (input: {
+    targetType: 'listing' | 'seller' | 'message';
+    targetId: string;
+    targetLabel: string;
+    reason: ReportReason;
+    details: string;
+  }) => SafetyReport;
+  addSellerProduct: (input: NewListingInput) => Product;
+  updateSellerProduct: (productId: string, input: NewListingInput) => Product | null;
+  toggleProductAvailability: (productId: string) => void;
+  deleteSellerProduct: (productId: string) => void;
+  loginDemoUser: (user: DemoUser) => void;
+  updateDemoProfile: (updates: Partial<Omit<DemoUser, 'id'>>) => void;
+  updateNotificationPreferences: (updates: Partial<Omit<NotificationPreferences, 'essentialTransactions'>>) => void;
+  exportPersonalData: () => Record<string, unknown>;
+  deleteLocalProfileData: () => void;
+  saveAddress: (input: Omit<SavedAddress, 'id'> & { id?: string }) => SavedAddress;
+  deleteAddress: (addressId: string) => void;
+  setDefaultAddress: (addressId: string) => void;
+  logoutDemoUser: () => void;
+  resetDemoData: () => void;
+  showToast: (text: string, tone?: 'success' | 'info' | 'error') => void;
+  dismissToast: () => void;
+  cartCount: number;
+  cartSubtotal: number;
+  illustrativeDeliveryFee: number;
+  actionableBuyerOffersCount: number;
+  pendingSellerOffersCount: number;
+  unreadMessagesCount: number;
+}
+
+const MarketplaceContext = createContext<MarketplaceContextValue | null>(null);
+
+export const DEMO_SELLER_ID = 'seller-ama';
+
+export function MarketplaceProvider({ children }: { children: React.ReactNode }) {
+  const { consent, hasConsentFor } = useConsent();
+  const functionalConsent = hasConsentFor('functional');
+
+  const [products, setProducts] = useState<Product[]>(() => {
+    const stored = loadFromStorage<Product[]>(STORAGE_KEYS.products, INITIAL_PRODUCTS);
+    const seedPhotoMap = new Map(INITIAL_PRODUCTS.map((p) => [p.id, p.imageUrl]));
+    return stored.map((item) => {
+      const seedPhoto = seedPhotoMap.get(item.id);
+      const normalizedCond = normalizeCondition((item as { condition?: string }).condition);
+      if (
+        seedPhoto &&
+        (!item.imageUrl || item.imageUrl.startsWith('/src/assets/images/'))
+      ) {
+        return { ...item, condition: normalizedCond, imageUrl: seedPhoto };
+      }
+      return { ...item, condition: normalizedCond };
+    });
+  });
+  const [cart, setCart] = useState<CartItem[]>(() => loadFromStorage<CartItem[]>(STORAGE_KEYS.cart, []));
+  const [wishlist, setWishlist] = useState<string[]>(() =>
+    loadFromStorage<string[]>(STORAGE_KEYS.wishlist, ['prod-01', 'prod-04'])
+  );
+  const [recentlyViewed, setRecentlyViewed] = useState<string[]>(() =>
+    functionalConsent ? loadFromStorage<string[]>(STORAGE_KEYS.recentlyViewed, []) : []
+  );
+  const [orders, setOrders] = useState<Order[]>(() => {
+    const stored = loadFromStorage<Order[]>(STORAGE_KEYS.orders, INITIAL_ORDERS);
+    const seedPhotoMap = new Map(INITIAL_PRODUCTS.map((p) => [p.id, p.imageUrl]));
+    return stored.map((order) => ({
+      ...order,
+      items: order.items.map((item) => {
+        const seedPhoto = seedPhotoMap.get(item.productId);
+        if (
+          seedPhoto &&
+          (!item.imageUrl || item.imageUrl.startsWith('/src/assets/images/'))
+        ) {
+          return { ...item, imageUrl: seedPhoto };
+        }
+        return item;
+      }),
+    }));
+  });
+  const [offers, setOffers] = useState<Offer[]>(() =>
+    loadFromStorage<Offer[]>(STORAGE_KEYS.offers, INITIAL_OFFERS)
+  );
+  const [messages, setMessages] = useState<SellerChatMessage[]>(() => {
+    const stored = loadFromStorage<SellerChatMessage[]>(STORAGE_KEYS.messages, INITIAL_MESSAGES);
+    if (
+      stored.length === 2 &&
+      stored[0]?.id === 'msg-seed-1' &&
+      stored[1]?.id === 'msg-seed-2' &&
+      stored[1]?.read === undefined
+    ) {
+      return INITIAL_MESSAGES;
+    }
+    return stored;
+  });
+  const [reviews, setReviews] = useState<Review[]>(() =>
+    loadFromStorage<Review[]>(STORAGE_KEYS.reviews, INITIAL_REVIEWS)
+  );
+  const [safetyReports, setSafetyReports] = useState<SafetyReport[]>(() =>
+    loadFromStorage<SafetyReport[]>(STORAGE_KEYS.reports, [])
+  );
+  const [notificationPrefs, setNotificationPrefs] = useState<NotificationPreferences>(() =>
+    normalizeNotificationPreferences(
+      loadFromStorage<unknown>(STORAGE_KEYS.notificationPrefs, DEFAULT_NOTIFICATION_PREFERENCES)
+    )
+  );
+  const [user, setUser] = useState<DemoUser | null>(() =>
+    loadFromStorage<DemoUser | null>(STORAGE_KEYS.user, null)
+  );
+  const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>(() =>
+    loadFromStorage<SavedAddress[]>(STORAGE_KEYS.addresses, [])
+  );
+  const [selectedLocation, setSelectedLocationState] = useState<GhanaLocation | 'All Ghana'>(() =>
+    loadFromStorage<GhanaLocation | 'All Ghana'>(STORAGE_KEYS.location, 'All Ghana')
+  );
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [offerModalProductId, setOfferModalProductId] = useState<string | null>(null);
+  const activeChatSellerIdRef = useRef<string | null>(null);
+
+  const sellers = useMemo<Seller[]>(
+    () =>
+      INITIAL_SELLERS.map((s) =>
+        s.id === DEMO_SELLER_ID && user?.id === 'user-demo-ama'
+          ? {
+              ...s,
+              name: user.name || s.name,
+              shopName: user.shopName || s.shopName,
+              location: user.location || s.location,
+              bio: user.bio || s.bio,
+            }
+          : s
+      ),
+    [user]
+  );
+
+  const currentBuyerId = user?.id || 'buyer-demo';
+  const currentBuyerName = user?.name || 'Demo Shopper';
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.products, JSON.stringify(products));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [products]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.cart, JSON.stringify(cart));
+  }, [cart]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.wishlist, JSON.stringify(wishlist));
+  }, [wishlist]);
+
+  useEffect(() => {
+    if (!functionalConsent) {
+      if (recentlyViewed.length > 0) setRecentlyViewed([]);
+      try {
+        localStorage.removeItem(STORAGE_KEYS.recentlyViewed);
+      } catch {
+        // Ignore
+      }
+      return;
+    }
+    try {
+      localStorage.setItem(STORAGE_KEYS.recentlyViewed, JSON.stringify(recentlyViewed));
+    } catch {
+      // Ignore
+    }
+  }, [recentlyViewed, functionalConsent]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.orders, JSON.stringify(orders));
+  }, [orders]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.offers, JSON.stringify(offers));
+  }, [offers]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.messages, JSON.stringify(messages));
+  }, [messages]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.reviews, JSON.stringify(reviews));
+  }, [reviews]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.reports, JSON.stringify(safetyReports));
+  }, [safetyReports]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.notificationPrefs, JSON.stringify(notificationPrefs));
+  }, [notificationPrefs]);
+
+  useEffect(() => {
+    if (user) {
+      localStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user));
+    } else {
+      localStorage.removeItem(STORAGE_KEYS.user);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.addresses, JSON.stringify(savedAddresses));
+  }, [savedAddresses]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.location, JSON.stringify(selectedLocation));
+  }, [selectedLocation]);
+
+  const showToast = useCallback((text: string, tone: 'success' | 'info' | 'error' = 'success') => {
+    const id = Date.now();
+    setToast({ id, text, tone });
+    window.setTimeout(() => {
+      setToast((prev) => (prev?.id === id ? null : prev));
+    }, 3400);
+  }, []);
+
+  const dismissToast = useCallback(() => setToast(null), []);
+  const openOfferModal = useCallback((productId: string) => setOfferModalProductId(productId), []);
+  const closeOfferModal = useCallback(() => setOfferModalProductId(null), []);
+
+  const setSelectedLocation = useCallback((loc: GhanaLocation | 'All Ghana') => {
+    setSelectedLocationState(loc);
+  }, []);
+
+  const getProductById = useCallback(
+    (productId: string) => products.find((p) => p.id === productId),
+    [products]
+  );
+
+  const getSellerById = useCallback(
+    (sellerId: string) => sellers.find((s) => s.id === sellerId),
+    [sellers]
+  );
+
+  const getBuyerOfferForProduct = useCallback(
+    (productId: string) => {
+      const matching = offers
+        .filter((o) => o.productId === productId && o.buyerId === currentBuyerId)
+        .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+      return matching[0];
+    },
+    [offers, currentBuyerId]
+  );
+
+  const isProductReservedForAnotherBuyer = useCallback(
+    (productId: string) =>
+      checkReservedForAnotherBuyer(productId, currentBuyerId, products, offers),
+    [offers, products, currentBuyerId]
+  );
+
+  const addToCart = useCallback(
+    (productId: string, qty = 1): boolean => {
+      const product = products.find((p) => p.id === productId);
+      if (!product || product.stock <= 0 || product.active === false) {
+        showToast('This item is currently sold out.', 'error');
+        return false;
+      }
+
+      if (isProductReservedForAnotherBuyer(productId)) {
+        showToast('This single-piece listing already has an accepted offer.', 'error');
+        return false;
+      }
+
+      const buyerAcceptedOffer = getActiveAcceptedOfferForBuyer(
+        productId,
+        currentBuyerId,
+        offers
+      );
+
+      const existing = cart.find((item) => item.productId === productId);
+      const currentQty = existing ? existing.quantity : 0;
+      const nextQty = currentQty + qty;
+
+      if (nextQty > product.stock) {
+        showToast(`Only ${product.stock} in stock for this item.`, 'info');
+        return false;
+      }
+
+      setCart((prev) => {
+        if (existing) {
+          return prev.map((item) =>
+            item.productId === productId
+              ? {
+                  ...item,
+                  quantity: nextQty,
+                  agreedPrice: buyerAcceptedOffer?.agreedPrice ?? item.agreedPrice,
+                  offerId: buyerAcceptedOffer?.id ?? item.offerId,
+                }
+              : item
+          );
+        }
+        return [
+          ...prev,
+          {
+            productId,
+            quantity: qty,
+            agreedPrice: buyerAcceptedOffer?.agreedPrice,
+            offerId: buyerAcceptedOffer?.id,
+          },
+        ];
+      });
+
+      if (buyerAcceptedOffer?.agreedPrice) {
+        showToast(
+          `Added "${product.title}" at your agreed price (${formatCedi(buyerAcceptedOffer.agreedPrice)}).`,
+          'success'
+        );
+      } else {
+        showToast(`Added "${product.title}" to cart.`, 'success');
+      }
+      return true;
+    },
+    [cart, products, offers, currentBuyerId, isProductReservedForAnotherBuyer, showToast]
+  );
+
+  const addOfferToCart = useCallback(
+    (offerId: string): boolean => {
+      const offer = offers.find((o) => o.id === offerId);
+      if (!offer || offer.status !== 'Accepted' || offer.agreedPrice === undefined) {
+        showToast('This offer is not ready for checkout.', 'error');
+        return false;
+      }
+      if (offer.consumedByOrderRef) {
+        showToast('This accepted offer has already been used in an order.', 'info');
+        return false;
+      }
+
+      const product = products.find((p) => p.id === offer.productId);
+      if (!product || product.stock <= 0 || product.active === false) {
+        showToast('Sorry, this listing is no longer available in stock.', 'error');
+        return false;
+      }
+
+      setCart((prev) => {
+        const filtered = prev.filter((item) => item.productId !== product.id);
+        return [
+          ...filtered,
+          {
+            productId: product.id,
+            quantity: 1,
+            agreedPrice: offer.agreedPrice,
+            offerId: offer.id,
+          },
+        ];
+      });
+
+      showToast(`Locked in ${formatCedi(offer.agreedPrice)} for "${product.title}".`, 'success');
+      return true;
+    },
+    [offers, products, showToast]
+  );
+
+  const updateCartQty = useCallback(
+    (productId: string, qty: number) => {
+      const product = products.find((p) => p.id === productId);
+      if (!product) return;
+      if (qty <= 0) {
+        setCart((prev) => prev.filter((item) => item.productId !== productId));
+        return;
+      }
+      const cartItem = cart.find((c) => c.productId === productId);
+      if (cartItem?.offerId && qty > 1) {
+        showToast('Agreed offer pricing applies to 1 unit.', 'info');
+        return;
+      }
+      const clamped = Math.min(qty, Math.max(1, product.stock));
+      if (qty > product.stock) {
+        showToast(`Maximum available stock is ${product.stock}.`, 'info');
+      }
+      setCart((prev) =>
+        prev.map((item) => (item.productId === productId ? { ...item, quantity: clamped } : item))
+      );
+    },
+    [cart, products, showToast]
+  );
+
+  const removeFromCart = useCallback(
+    (productId: string) => {
+      setCart((prev) => prev.filter((item) => item.productId !== productId));
+      showToast('Item removed from cart.', 'info');
+    },
+    [showToast]
+  );
+
+  const clearCart = useCallback(() => {
+    setCart([]);
+  }, []);
+
+  const createOffer = useCallback(
+    (productId: string, amount: number, message?: string): Offer | null => {
+      const product = products.find((p) => p.id === productId);
+      const decision = createOfferDecision({
+        product,
+        offers,
+        buyerId: currentBuyerId,
+        buyerName: currentBuyerName,
+        amount,
+        message,
+      });
+
+      if (!decision.ok || !decision.value) {
+        showToast(decision.reason || 'Unable to send offer.', 'error');
+        return null;
+      }
+
+      const newOffer = decision.value;
+      setOffers((prev) => [newOffer, ...prev]);
+      showToast(`Offer of ${formatCedi(newOffer.currentProposedPrice)} sent.`, 'success');
+      return newOffer;
+    },
+    [products, offers, currentBuyerId, currentBuyerName, showToast]
+  );
+
+  const sellerAcceptOffer = useCallback(
+    (offerId: string, message?: string): boolean => {
+      const decision = acceptOfferDecision({
+        offerId,
+        actor: 'seller',
+        offers,
+        products,
+        message,
+      });
+
+      if (!decision.ok || !decision.value) {
+        if (decision.reason) showToast(decision.reason, 'error');
+        return false;
+      }
+
+      const { offers: nextOffers, acceptedOffer } = decision.value;
+      setOffers(nextOffers);
+      showToast(`Accepted offer at ${formatCedi(acceptedOffer.agreedPrice ?? acceptedOffer.currentProposedPrice)}.`, 'success');
+      return true;
+    },
+    [offers, products, showToast]
+  );
+
+  const sellerRejectOffer = useCallback(
+    (offerId: string, message?: string): boolean => {
+      const target = offers.find((o) => o.id === offerId);
+      if (!target || (target.status !== 'Pending' && target.status !== 'Countered')) return false;
+
+      const now = new Date().toISOString();
+      const ev: OfferEvent = {
+        id: `ev-${Date.now()}`,
+        actor: 'seller',
+        action: 'rejected',
+        amount: target.currentProposedPrice,
+        message: message?.trim() || undefined,
+        timestamp: now,
+      };
+
+      setOffers((prev) =>
+        prev.map((o) =>
+          o.id === offerId
+            ? {
+                ...o,
+                status: 'Rejected',
+                lastActionBy: 'seller',
+                updatedAt: now,
+                history: [...o.history, ev],
+              }
+            : o
+        )
+      );
+      showToast('Offer declined.', 'info');
+      return true;
+    },
+    [offers, showToast]
+  );
+
+  const sellerCounterOffer = useCallback(
+    (offerId: string, amount: number, message?: string): boolean => {
+      const target = offers.find((o) => o.id === offerId);
+      if (!target || (target.status !== 'Pending' && target.status !== 'Countered')) return false;
+      if (!Number.isFinite(amount) || amount <= 0) {
+        showToast('Enter a valid counteroffer amount.', 'error');
+        return false;
+      }
+
+      const product = products.find((p) => p.id === target.productId);
+      if (!product || product.stock <= 0 || product.active === false) {
+        showToast('Cannot counter: item is no longer in stock.', 'error');
+        return false;
+      }
+
+      const now = new Date().toISOString();
+      const rounded = Math.round(amount);
+      const ev: OfferEvent = {
+        id: `ev-${Date.now()}`,
+        actor: 'seller',
+        action: 'countered',
+        amount: rounded,
+        message: message?.trim() || undefined,
+        timestamp: now,
+      };
+
+      setOffers((prev) =>
+        prev.map((o) =>
+          o.id === offerId
+            ? {
+                ...o,
+                status: 'Countered',
+                currentProposedPrice: rounded,
+                lastActionBy: 'seller',
+                updatedAt: now,
+                history: [...o.history, ev],
+              }
+            : o
+        )
+      );
+
+      showToast(`Counteroffer of ${formatCedi(rounded)} sent to buyer.`, 'success');
+      return true;
+    },
+    [offers, products, showToast]
+  );
+
+  const buyerAcceptCounterOffer = useCallback(
+    (offerId: string): boolean => {
+      const decision = acceptOfferDecision({
+        offerId,
+        actor: 'buyer',
+        offers,
+        products,
+      });
+
+      if (!decision.ok || !decision.value) {
+        if (decision.reason) showToast(decision.reason, 'error');
+        return false;
+      }
+
+      const { offers: nextOffers, acceptedOffer } = decision.value;
+      setOffers(nextOffers);
+      showToast(`Agreed price ${formatCedi(acceptedOffer.agreedPrice ?? acceptedOffer.currentProposedPrice)} locked in.`, 'success');
+      return true;
+    },
+    [offers, products, showToast]
+  );
+
+  const buyerCounterOffer = useCallback(
+    (offerId: string, amount: number, message?: string): boolean => {
+      const target = offers.find((o) => o.id === offerId);
+      if (!target || target.status !== 'Countered' || target.lastActionBy !== 'seller') return false;
+      if (!Number.isFinite(amount) || amount <= 0) {
+        showToast('Enter a valid counteroffer amount.', 'error');
+        return false;
+      }
+
+      const now = new Date().toISOString();
+      const rounded = Math.round(amount);
+      const ev: OfferEvent = {
+        id: `ev-${Date.now()}`,
+        actor: 'buyer',
+        action: 'countered',
+        amount: rounded,
+        message: message?.trim() || undefined,
+        timestamp: now,
+      };
+
+      setOffers((prev) =>
+        prev.map((o) =>
+          o.id === offerId
+            ? {
+                ...o,
+                status: 'Pending',
+                currentProposedPrice: rounded,
+                lastActionBy: 'buyer',
+                updatedAt: now,
+                history: [...o.history, ev],
+              }
+            : o
+        )
+      );
+
+      showToast(`New offer of ${formatCedi(rounded)} sent to seller.`, 'success');
+      return true;
+    },
+    [offers, showToast]
+  );
+
+  const buyerRejectOrWithdrawOffer = useCallback(
+    (offerId: string, mode: 'reject' | 'withdraw'): boolean => {
+      const target = offers.find((o) => o.id === offerId);
+      if (!target || (target.status !== 'Pending' && target.status !== 'Countered')) return false;
+
+      const now = new Date().toISOString();
+      const ev: OfferEvent = {
+        id: `ev-${Date.now()}`,
+        actor: 'buyer',
+        action: mode === 'reject' ? 'rejected' : 'withdrawn',
+        amount: target.currentProposedPrice,
+        timestamp: now,
+      };
+
+      setOffers((prev) =>
+        prev.map((o) =>
+          o.id === offerId
+            ? {
+                ...o,
+                status: mode === 'reject' ? 'Rejected' : 'Withdrawn',
+                lastActionBy: 'buyer',
+                updatedAt: now,
+                history: [...o.history, ev],
+              }
+            : o
+        )
+      );
+      showToast(mode === 'reject' ? 'Counteroffer declined.' : 'Offer withdrawn.', 'info');
+      return true;
+    },
+    [offers, showToast]
+  );
+
+  const setActiveChatSeller = useCallback((sellerId: string | null) => {
+    activeChatSellerIdRef.current = sellerId;
+  }, []);
+
+  const markThreadRead = useCallback((sellerId: string) => {
+    setMessages((prev) => {
+      let changed = false;
+      const next = prev.map((m) => {
+        if (m.sellerId === sellerId && m.sender === 'seller' && m.read === false) {
+          changed = true;
+          return { ...m, read: true };
+        }
+        return m;
+      });
+      return changed ? next : prev;
+    });
+  }, []);
+
+  const markAllMessagesRead = useCallback(() => {
+    setMessages((prev) => {
+      let changed = false;
+      const next = prev.map((m) => {
+        if (m.sender === 'seller' && m.read === false) {
+          changed = true;
+          return { ...m, read: true };
+        }
+        return m;
+      });
+      return changed ? next : prev;
+    });
+  }, []);
+
+  const getUnreadCountForSeller = useCallback(
+    (sellerId: string) =>
+      messages.filter((m) => m.sellerId === sellerId && m.sender === 'seller' && m.read === false)
+        .length,
+    [messages]
+  );
+
+  const sendMessageToSeller = useCallback(
+    (sellerId: string, text: string, productId?: string) => {
+      const trimmed = text.trim();
+      if (!trimmed) return;
+      const seller = sellers.find((s) => s.id === sellerId);
+      const product = productId ? products.find((p) => p.id === productId) : undefined;
+      const now = new Date().toISOString();
+
+      const buyerMsg: SellerChatMessage = {
+        id: `msg-${Date.now()}`,
+        sellerId,
+        productId,
+        sender: 'buyer',
+        senderName: currentBuyerName,
+        text: trimmed,
+        timestamp: now,
+        read: true,
+      };
+
+      setMessages((prev) => [...prev, buyerMsg]);
+
+      const lower = trimmed.toLowerCase();
+      let replyText = `Thanks for reaching out! ${seller?.location || 'Local'} meetup and rider delivery are both available.`;
+      if (lower.includes('availab') || lower.includes('still')) {
+        replyText = product
+          ? `Yes, "${product.title}" is still available (${product.stock} left, ${product.condition}). Let me know if you'd like to lock it in!`
+          : `Yes, it’s still available in my closet! Happy to arrange pickup in ${seller?.location || 'Accra'} or rider delivery.`;
+      } else if (lower.includes('price') || lower.includes('offer') || lower.includes('discount') || lower.includes('last')) {
+        replyText = product?.negotiable
+          ? `This piece is open to reasonable offers—feel free to send one using Make an Offer on the listing!`
+          : `This piece is priced fairly for its condition, though I can help combine rider delivery in ${seller?.location || 'Accra'}.`;
+      } else if (lower.includes('size') || lower.includes('fit') || lower.includes('measur')) {
+        replyText = product
+          ? `It’s a ${product.size} (${product.condition}). Fits comfortably true to size—happy to hold it while you decide.`
+          : `Fits true to the listed tag size. Let me know if you need any specific measurements.`;
+      } else if (lower.includes('pickup') || lower.includes('deliver') || lower.includes('where') || lower.includes('meet')) {
+        replyText = `We can meet around ${seller?.location || 'Accra'}, or I can dispatch a rider the same day once checkout is confirmed.`;
+      }
+
+      window.setTimeout(() => {
+        const isViewingThread = activeChatSellerIdRef.current === sellerId;
+        const autoReply: SellerChatMessage = {
+          id: `msg-reply-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          sellerId,
+          productId,
+          sender: 'seller',
+          senderName: seller?.name || 'Seller',
+          text: replyText,
+          timestamp: new Date().toISOString(),
+          read: isViewingThread,
+        };
+        setMessages((prev) => [...prev, autoReply]);
+        if (!isViewingThread) {
+          showToast(`New message from ${seller?.name || 'Seller'}`, 'info');
+        }
+      }, 950);
+    },
+    [sellers, products, currentBuyerName, showToast]
+  );
+
+  const toggleWishlist = useCallback(
+    (productId: string) => {
+      setWishlist((prev) => {
+        const exists = prev.includes(productId);
+        const next = exists ? prev.filter((id) => id !== productId) : [productId, ...prev];
+        showToast(exists ? 'Removed from wishlist.' : 'Saved to wishlist.', 'info');
+        return next;
+      });
+    },
+    [showToast]
+  );
+
+  const isInWishlist = useCallback((productId: string) => wishlist.includes(productId), [wishlist]);
+
+  const recordProductView = useCallback(
+    (productId: string) => {
+      if (!functionalConsent) return;
+      setRecentlyViewed((prev) => [productId, ...prev.filter((id) => id !== productId)].slice(0, 6));
+    },
+    [functionalConsent]
+  );
+
+  const clearRecentlyViewed = useCallback(() => {
+    setRecentlyViewed([]);
+    try {
+      localStorage.removeItem(STORAGE_KEYS.recentlyViewed);
+    } catch {
+      // Ignore
+    }
+  }, []);
+
+  const cartCount = useMemo(() => cart.reduce((sum, item) => sum + item.quantity, 0), [cart]);
+
+  const cartSubtotal = useMemo(() => {
+    return cart.reduce((sum, item) => {
+      const product = products.find((p) => p.id === item.productId);
+      if (!product) return sum;
+      const unitPrice = item.agreedPrice ?? product.price;
+      return sum + unitPrice * item.quantity;
+    }, 0);
+  }, [cart, products]);
+
+  const illustrativeDeliveryFee = useMemo(() => {
+    if (cart.length === 0) return 0;
+    return cartSubtotal >= 350 ? 0 : 25;
+  }, [cart.length, cartSubtotal]);
+
+  const actionableBuyerOffersCount = useMemo(
+    () =>
+      offers.filter(
+        (o) =>
+          o.buyerId === currentBuyerId &&
+          !o.consumedByOrderRef &&
+          ((o.status === 'Countered' && o.lastActionBy === 'seller') || o.status === 'Accepted')
+      ).length,
+    [offers, currentBuyerId]
+  );
+
+  const pendingSellerOffersCount = useMemo(
+    () => offers.filter((o) => o.status === 'Pending' && o.lastActionBy === 'buyer').length,
+    [offers]
+  );
+
+  const unreadMessagesCount = useMemo(
+    () => messages.filter((m) => m.sender === 'seller' && m.read === false).length,
+    [messages]
+  );
+
+  const placeDemoOrder = useCallback(
+    (input: CheckoutInput): Order | null => {
+      const cartCheck = validateCartBeforeCheckout({
+        cart,
+        products,
+        offers,
+        buyerId: currentBuyerId,
+      });
+      if (!cartCheck.ok) {
+        if (cartCheck.reason) showToast(cartCheck.reason, 'error');
+        return null;
+      }
+
+      const orderItems = cart
+        .map((c) => {
+          const p = products.find((prod) => prod.id === c.productId);
+          if (!p) return null;
+          const unitPrice = c.agreedPrice ?? p.price;
+          return {
+            productId: p.id,
+            title: p.title,
+            price: unitPrice,
+            originalPrice: c.agreedPrice ? p.price : undefined,
+            offerId: c.offerId,
+            quantity: Math.min(c.quantity, Math.max(1, p.stock)),
+            size: p.size,
+            sellerId: p.sellerId,
+            location: p.location,
+            imageUrl: p.images?.[0] || p.imageUrl,
+            garmentArt: p.garmentArt,
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null);
+
+      if (orderItems.length === 0) return null;
+
+      const subtotal = orderItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
+      const deliveryFee = input.fulfillmentMode === 'pickup' ? 0 : subtotal >= 350 ? 0 : 25;
+      const total = subtotal + deliveryFee;
+
+      const newOrder: Order = {
+        reference: generateOrderReference(),
+        customerName: input.customerName.trim(),
+        phone: input.phone.trim(),
+        deliveryLocation: input.deliveryLocation,
+        deliveryAddress: input.deliveryAddress.trim(),
+        deliveryInstructions: input.deliveryInstructions?.trim() || undefined,
+        paymentMethod: input.paymentMethod,
+        items: orderItems,
+        subtotal,
+        deliveryFee,
+        total,
+        createdAt: new Date().toISOString(),
+        status: 'Confirmed (Demo)',
+      };
+
+      setOrders((prev) => [newOrder, ...prev]);
+
+      // Reduce mock stock and close offers if item becomes sold out
+      const now = new Date().toISOString();
+      const soldOutProductIds = new Set<string>();
+
+      setProducts((prev) =>
+        prev.map((prod) => {
+          const ordered = orderItems.find((oi) => oi.productId === prod.id);
+          if (!ordered) return prod;
+          const remaining = Math.max(0, prod.stock - ordered.quantity);
+          if (remaining === 0) soldOutProductIds.add(prod.id);
+          return {
+            ...prod,
+            stock: remaining,
+            active: remaining > 0,
+          };
+        })
+      );
+
+      setOffers((prev) =>
+        prev.map((o) => {
+          const matchedOrderItem = orderItems.find((oi) => oi.offerId === o.id);
+          if (matchedOrderItem) {
+            return { ...o, consumedByOrderRef: newOrder.reference, updatedAt: now };
+          }
+          if (
+            soldOutProductIds.has(o.productId) &&
+            (o.status === 'Pending' || o.status === 'Countered')
+          ) {
+            return {
+              ...o,
+              status: 'Expired',
+              updatedAt: now,
+              history: [
+                ...o.history,
+                {
+                  id: `ev-sold-${Date.now()}`,
+                  actor: 'seller',
+                  action: 'expired',
+                  amount: o.currentProposedPrice,
+                  message: 'Listing sold out.',
+                  timestamp: now,
+                },
+              ],
+            };
+          }
+          return o;
+        })
+      );
+
+      setCart([]);
+      showToast(`Order ${newOrder.reference} confirmed (Demo).`, 'success');
+      return newOrder;
+    },
+    [cart, products, offers, showToast]
+  );
+
+  const advanceOrderStatus = useCallback(
+    (reference: string) => {
+      setOrders((prev) =>
+        prev.map((order) => {
+          if (order.reference !== reference) return order;
+          const nextStatus: Order['status'] =
+            order.status === 'Confirmed (Demo)'
+              ? 'Preparing Rider (Demo)'
+              : 'Delivered (Demo)';
+          return { ...order, status: nextStatus };
+        })
+      );
+      showToast(`Updated demo status for ${reference}.`, 'info');
+    },
+    [showToast]
+  );
+
+  const getReviewsForProduct = useCallback(
+    (productId: string) =>
+      [...reviews]
+        .filter((r) => r.productId === productId)
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
+    [reviews]
+  );
+
+  const getReviewsForSeller = useCallback(
+    (sellerId: string) =>
+      [...reviews]
+        .filter((r) => r.sellerId === sellerId)
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
+    [reviews]
+  );
+
+  const getReviewForOrderItem = useCallback(
+    (orderReference: string, productId: string) =>
+      reviews.find((r) => r.orderReference === orderReference && r.productId === productId),
+    [reviews]
+  );
+
+  const getSellerRatingSummary = useCallback(
+    (sellerId: string) => {
+      const sellerReviews = reviews.filter((r) => r.sellerId === sellerId);
+      if (sellerReviews.length === 0) {
+        return { average: null, count: 0 };
+      }
+      const sum = sellerReviews.reduce((acc, r) => acc + r.rating, 0);
+      return {
+        average: Number((sum / sellerReviews.length).toFixed(1)),
+        count: sellerReviews.length,
+      };
+    },
+    [reviews]
+  );
+
+  const submitOrderReview = useCallback(
+    (input: {
+      orderReference: string;
+      productId: string;
+      rating: number;
+      fitFeedback?: FitFeedback;
+      comment: string;
+    }): Review | null => {
+      const order = orders.find((o) => o.reference === input.orderReference);
+      if (!order || order.status !== 'Delivered (Demo)') {
+        showToast('Reviews can only be submitted after delivery.', 'error');
+        return null;
+      }
+
+      const item = order.items.find((i) => i.productId === input.productId);
+      if (!item) {
+        showToast('Could not match that item to your delivered order.', 'error');
+        return null;
+      }
+
+      const trimmedComment = input.comment.trim();
+      if (trimmedComment.length < 5) {
+        showToast('Please write at least a short comment about your item.', 'error');
+        return null;
+      }
+
+      const safeRating = Math.min(5, Math.max(1, Math.round(input.rating)));
+      const now = new Date().toISOString();
+      const existing = reviews.find(
+        (r) => r.orderReference === input.orderReference && r.productId === input.productId
+      );
+
+      const savedReview: Review = {
+        id: existing?.id || `rev-${Date.now()}`,
+        orderReference: order.reference,
+        productId: item.productId,
+        productTitle: item.title,
+        sellerId: item.sellerId,
+        buyerName: user?.name || order.customerName || 'Demo Shopper',
+        buyerLocation: user?.location || order.deliveryLocation,
+        rating: safeRating,
+        fitFeedback: input.fitFeedback,
+        comment: trimmedComment,
+        createdAt: now,
+      };
+
+      setReviews((prev) => {
+        if (existing) {
+          return prev.map((r) => (r.id === existing.id ? savedReview : r));
+        }
+        return [savedReview, ...prev];
+      });
+
+      showToast(
+        existing ? 'Your review was updated.' : 'Your review has been posted.',
+        'success'
+      );
+      return savedReview;
+    },
+    [orders, reviews, user, showToast]
+  );
+
+  const submitSafetyReport = useCallback(
+    (input: {
+      targetType: 'listing' | 'seller' | 'message';
+      targetId: string;
+      targetLabel: string;
+      reason: ReportReason;
+      details: string;
+    }): SafetyReport => {
+      const record: SafetyReport = {
+        id: `rep-${Date.now()}`,
+        targetType: input.targetType,
+        targetId: input.targetId,
+        targetLabel: input.targetLabel,
+        reason: input.reason,
+        details: input.details.trim(),
+        createdAt: new Date().toISOString(),
+      };
+      setSafetyReports((prev) => [record, ...prev]);
+      showToast('Safety report recorded locally.', 'info');
+      return record;
+    },
+    [showToast]
+  );
+
+  const addSellerProduct = useCallback(
+    (input: NewListingInput): Product => {
+      const sellerId = DEMO_SELLER_ID;
+      const newProduct: Product = {
+        id: `prod-user-${Date.now()}`,
+        title: input.title.trim(),
+        description: input.description.trim(),
+        defects: input.defects?.trim() || undefined,
+        category: input.category,
+        gender: input.gender,
+        brand: input.brand.trim() || 'Local / Unbranded',
+        price: input.price,
+        previousPrice: input.previousPrice,
+        condition: normalizeCondition(input.condition),
+        size: input.size,
+        location: input.location,
+        sellerId,
+        stock: input.stock,
+        negotiable: input.negotiable,
+        popularity: 75,
+        createdAt: new Date().toISOString(),
+        deliveryOption: input.deliveryOption,
+        imageUrl: input.images?.[0] || input.imageUrl,
+        images: input.images && input.images.length > 0 ? input.images : input.imageUrl ? [input.imageUrl] : undefined,
+        garmentArt: input.garmentArt,
+        isUserListing: true,
+        active: input.stock > 0,
+      };
+
+      setProducts((prev) => [newProduct, ...prev]);
+      showToast(`"${newProduct.title}" is now live in the marketplace.`, 'success');
+      return newProduct;
+    },
+    [showToast]
+  );
+
+  const updateSellerProduct = useCallback(
+    (productId: string, input: NewListingInput): Product | null => {
+      let updatedRecord: Product | null = null;
+
+      setProducts((prev) =>
+        prev.map((prod) => {
+          if (prod.id !== productId) return prod;
+          const cleanImages =
+            input.images && input.images.length > 0
+              ? input.images
+              : input.imageUrl
+                ? [input.imageUrl]
+                : undefined;
+
+          updatedRecord = {
+            ...prod,
+            title: input.title.trim(),
+            description: input.description.trim(),
+            defects: input.defects?.trim() || undefined,
+            category: input.category,
+            gender: input.gender,
+            brand: input.brand.trim() || 'Local / Unbranded',
+            price: input.price,
+            previousPrice: input.previousPrice,
+            condition: normalizeCondition(input.condition),
+            size: input.size,
+            location: input.location,
+            stock: input.stock,
+            negotiable: input.negotiable,
+            deliveryOption: input.deliveryOption,
+            imageUrl: cleanImages?.[0],
+            images: cleanImages,
+            garmentArt: input.garmentArt,
+            active: input.stock > 0,
+          };
+          return updatedRecord;
+        })
+      );
+
+      if (updatedRecord) {
+        showToast('Listing changes saved.', 'success');
+      } else {
+        showToast('Could not find that listing to update.', 'error');
+      }
+      return updatedRecord;
+    },
+    [showToast]
+  );
+
+  const toggleProductAvailability = useCallback(
+    (productId: string) => {
+      setProducts((prev) =>
+        prev.map((prod) => {
+          if (prod.id !== productId) return prod;
+          const currentlyActive = prod.active !== false && prod.stock > 0;
+          return {
+            ...prod,
+            active: !currentlyActive,
+            stock: !currentlyActive ? Math.max(1, prod.stock) : 0,
+          };
+        })
+      );
+      showToast('Listing availability updated.', 'info');
+    },
+    [showToast]
+  );
+
+  const deleteSellerProduct = useCallback(
+    (productId: string) => {
+      setProducts((prev) => prev.filter((p) => p.id !== productId));
+      setCart((prev) => prev.filter((c) => c.productId !== productId));
+      setWishlist((prev) => prev.filter((w) => w !== productId));
+      showToast('Listing removed.', 'info');
+    },
+    [showToast]
+  );
+
+  const loginDemoUser = useCallback(
+    (demoUser: DemoUser) => {
+      setUser(demoUser);
+      showToast(`Signed in as ${demoUser.name} (Demo account).`, 'success');
+    },
+    [showToast]
+  );
+
+  const updateDemoProfile = useCallback(
+    (updates: Partial<Omit<DemoUser, 'id'>>) => {
+      setUser((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          ...updates,
+          name: updates.name !== undefined ? updates.name.trim() : prev.name,
+          email: updates.email !== undefined ? updates.email.trim() : prev.email,
+          phone: updates.phone !== undefined ? updates.phone.trim() : prev.phone,
+          shopName:
+            updates.shopName !== undefined ? updates.shopName.trim() || undefined : prev.shopName,
+          bio: updates.bio !== undefined ? updates.bio.trim() || undefined : prev.bio,
+        };
+      });
+      showToast('Profile details saved.', 'success');
+    },
+    [showToast]
+  );
+
+  const saveAddress = useCallback(
+    (input: Omit<SavedAddress, 'id'> & { id?: string }): SavedAddress => {
+      const addressRecord: SavedAddress = {
+        id: input.id || `addr-${Date.now()}`,
+        label: input.label.trim() || 'Home',
+        recipientName: input.recipientName.trim(),
+        phone: input.phone.trim(),
+        location: input.location,
+        address: input.address.trim(),
+        instructions: input.instructions?.trim() || undefined,
+        isDefault: Boolean(input.isDefault),
+      };
+
+      setSavedAddresses((prev) => {
+        const exists = prev.some((a) => a.id === addressRecord.id);
+        const shouldDefault = addressRecord.isDefault || prev.length === 0;
+        const normalized = shouldDefault
+          ? prev.map((a) => ({ ...a, isDefault: false }))
+          : prev;
+
+        const finalRecord = { ...addressRecord, isDefault: shouldDefault };
+        if (exists) {
+          return normalized.map((a) => (a.id === finalRecord.id ? finalRecord : a));
+        }
+        return [finalRecord, ...normalized];
+      });
+
+      showToast(input.id ? 'Address updated.' : 'Address saved.', 'success');
+      return addressRecord;
+    },
+    [showToast]
+  );
+
+  const deleteAddress = useCallback(
+    (addressId: string) => {
+      setSavedAddresses((prev) => {
+        const remaining = prev.filter((a) => a.id !== addressId);
+        if (remaining.length > 0 && !remaining.some((a) => a.isDefault)) {
+          remaining[0] = { ...remaining[0], isDefault: true };
+        }
+        return remaining;
+      });
+      showToast('Saved address removed.', 'info');
+    },
+    [showToast]
+  );
+
+  const setDefaultAddress = useCallback(
+    (addressId: string) => {
+      setSavedAddresses((prev) =>
+        prev.map((a) => ({ ...a, isDefault: a.id === addressId }))
+      );
+      showToast('Default delivery address updated.', 'info');
+    },
+    [showToast]
+  );
+
+  const updateNotificationPreferences = useCallback(
+    (updates: Partial<Omit<NotificationPreferences, 'essentialTransactions'>>) => {
+      setNotificationPrefs((prev) =>
+        normalizeNotificationPreferences({
+          ...prev,
+          ...updates,
+          essentialTransactions: true,
+        })
+      );
+      showToast('Notification preferences updated.', 'success');
+    },
+    [showToast]
+  );
+
+  const exportPersonalData = useCallback(() => {
+    return {
+      exportedAt: new Date().toISOString(),
+      prototypeNotice:
+        'Exported from THRIFTED local browser storage. No external server account data is stored.',
+      account: user,
+      savedAddresses,
+      notificationPreferences: notificationPrefs,
+      cookieConsent: consent,
+      cookieConsentKey: COOKIE_CONSENT_STORAGE_KEY,
+      wishlistProductIds: wishlist,
+      recentlyViewedProductIds: functionalConsent ? recentlyViewed : [],
+      cart,
+      orders,
+      offers,
+      messages,
+      reviews,
+      userCreatedListings: products.filter((p) => p.isUserListing),
+      safetyReports,
+    };
+  }, [
+    user,
+    savedAddresses,
+    notificationPrefs,
+    consent,
+    wishlist,
+    functionalConsent,
+    recentlyViewed,
+    cart,
+    orders,
+    offers,
+    messages,
+    reviews,
+    products,
+    safetyReports,
+  ]);
+
+  const deleteLocalProfileData = useCallback(() => {
+    setUser(null);
+    setSavedAddresses([]);
+    setNotificationPrefs(DEFAULT_NOTIFICATION_PREFERENCES);
+    setCart([]);
+    setWishlist([]);
+    setRecentlyViewed([]);
+    setSafetyReports([]);
+    setProducts((prev) => prev.filter((p) => !p.isUserListing));
+    setOrders([]);
+    setOffers([]);
+    setMessages([]);
+    clearRecentSearches();
+    try {
+      localStorage.removeItem(STORAGE_KEYS.user);
+      localStorage.removeItem(STORAGE_KEYS.addresses);
+      localStorage.removeItem(STORAGE_KEYS.notificationPrefs);
+      localStorage.removeItem(STORAGE_KEYS.cart);
+      localStorage.removeItem(STORAGE_KEYS.wishlist);
+      localStorage.removeItem(STORAGE_KEYS.recentlyViewed);
+      localStorage.removeItem(STORAGE_KEYS.reports);
+      localStorage.removeItem(STORAGE_KEYS.orders);
+      localStorage.removeItem(STORAGE_KEYS.offers);
+      localStorage.removeItem(STORAGE_KEYS.messages);
+    } catch {
+      // Ignore storage errors
+    }
+    showToast('Local demo account and personal profile data deleted.', 'info');
+  }, [showToast]);
+
+  const logoutDemoUser = useCallback(() => {
+    setUser(null);
+    showToast('Signed out of demo account.', 'info');
+  }, [showToast]);
+
+  const resetDemoData = useCallback(() => {
+    Object.values(STORAGE_KEYS).forEach((k) => {
+      try {
+        localStorage.removeItem(k);
+      } catch {
+        // Ignore
+      }
+    });
+    clearRecentSearches();
+    setProducts(INITIAL_PRODUCTS);
+    setCart([]);
+    setWishlist(['prod-01', 'prod-04']);
+    setRecentlyViewed([]);
+    setOrders(INITIAL_ORDERS);
+    setOffers(INITIAL_OFFERS);
+    setMessages(INITIAL_MESSAGES);
+    setReviews(INITIAL_REVIEWS);
+    setSafetyReports([]);
+    setNotificationPrefs(DEFAULT_NOTIFICATION_PREFERENCES);
+    setUser(null);
+    setSavedAddresses([]);
+    setSelectedLocationState('All Ghana');
+    showToast('Demo data restored to defaults.', 'info');
+  }, [showToast]);
+
+  const value: MarketplaceContextValue = {
+    products,
+    sellers,
+    cart,
+    wishlist,
+    recentlyViewed,
+    orders,
+    offers,
+    messages,
+    reviews,
+    safetyReports,
+    notificationPrefs,
+    user,
+    savedAddresses,
+    currentBuyerId,
+    currentBuyerName,
+    selectedLocation,
+    toast,
+    offerModalProductId,
+    openOfferModal,
+    closeOfferModal,
+    setSelectedLocation,
+    addToCart,
+    addOfferToCart,
+    updateCartQty,
+    removeFromCart,
+    clearCart,
+    toggleWishlist,
+    isInWishlist,
+    recordProductView,
+    clearRecentlyViewed,
+    getSellerById,
+    getProductById,
+    getBuyerOfferForProduct,
+    isProductReservedForAnotherBuyer,
+    createOffer,
+    sellerAcceptOffer,
+    sellerRejectOffer,
+    sellerCounterOffer,
+    buyerAcceptCounterOffer,
+    buyerCounterOffer,
+    buyerRejectOrWithdrawOffer,
+    sendMessageToSeller,
+    markThreadRead,
+    markAllMessagesRead,
+    getUnreadCountForSeller,
+    setActiveChatSeller,
+    placeDemoOrder,
+    advanceOrderStatus,
+    getReviewsForProduct,
+    getReviewsForSeller,
+    getReviewForOrderItem,
+    getSellerRatingSummary,
+    submitOrderReview,
+    submitSafetyReport,
+    addSellerProduct,
+    updateSellerProduct,
+    toggleProductAvailability,
+    deleteSellerProduct,
+    loginDemoUser,
+    updateDemoProfile,
+    updateNotificationPreferences,
+    exportPersonalData,
+    deleteLocalProfileData,
+    saveAddress,
+    deleteAddress,
+    setDefaultAddress,
+    logoutDemoUser,
+    resetDemoData,
+    showToast,
+    dismissToast,
+    cartCount,
+    cartSubtotal,
+    illustrativeDeliveryFee,
+    actionableBuyerOffersCount,
+    pendingSellerOffersCount,
+    unreadMessagesCount,
+  };
+
+  return <MarketplaceContext.Provider value={value}>{children}</MarketplaceContext.Provider>;
+}
+
+export function useMarketplace(): MarketplaceContextValue {
+  const ctx = useContext(MarketplaceContext);
+  if (!ctx) {
+    throw new Error('useMarketplace must be used inside MarketplaceProvider');
+  }
+  return ctx;
+}
