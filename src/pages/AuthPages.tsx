@@ -1,34 +1,38 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { GHANA_LOCATIONS } from '../data/mockData';
-import { useMarketplace } from '../context/MarketplaceContext';
 import { isValidGhanaPhone } from '../lib/format';
 import { Link, useRouter } from '../lib/router';
 import { GhanaLocation } from '../types/marketplace';
-import { ProfilePage } from './ProfilePage';
+import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 
 export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
-  const { user, loginDemoUser } = useMarketplace();
+  const { user, loading, signInWithEmail, registerWithEmail, signInWithGoogle } = useFirebaseAuth();
   const { navigate } = useRouter();
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [phone, setPhone] = useState('024 555 0192');
   const [location, setLocation] = useState<GhanaLocation>('Accra');
   const [shopName, setShopName] = useState('');
   const [error, setError] = useState('');
 
-  if (user) {
-    return <ProfilePage />;
-  }
+  useEffect(() => {
+    if (!loading && user) navigate('/profile');
+  }, [loading, user, navigate]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (mode === 'register' && name.trim().length < 2) {
-      setError('Enter your name to create a demo profile.');
+      setError('Enter your name to create an account.');
       return;
     }
     if (!email.includes('@')) {
       setError('Enter a valid email address.');
+      return;
+    }
+    if (password.length < 6) {
+      setError('Password must be at least 6 characters.');
       return;
     }
     if (mode === 'register' && !isValidGhanaPhone(phone)) {
@@ -37,28 +41,26 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
     }
 
     setError('');
-    loginDemoUser({
-      id: `user-${Date.now()}`,
-      name: mode === 'register' ? name.trim() : email.split('@')[0] || 'Kwabena Demo',
-      email: email.trim(),
-      phone: phone.trim() || '024 555 0192',
-      location,
-      shopName: shopName.trim() || undefined,
-    });
-    navigate('/profile');
+    try {
+      if (mode === 'register') {
+        await registerWithEmail(name.trim(), email.trim(), password);
+      } else {
+        await signInWithEmail(email.trim(), password);
+      }
+      navigate('/profile');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Authentication failed.');
+    }
   };
 
-  const handleQuickDemo = () => {
-    loginDemoUser({
-      id: 'user-demo-ama',
-      name: 'Ama Kwarteng',
-      email: 'ama.kwarteng@example.com',
-      phone: '024 555 0192',
-      location: 'Madina',
-      shopName: 'Madina Thrift Rack',
-      bio: 'Everyday tops, clean denim, and campus staples around Accra & Madina.',
-    });
-    navigate('/profile');
+  const handleGoogle = async () => {
+    setError('');
+    try {
+      await signInWithGoogle();
+      navigate('/profile');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Google sign-in failed.');
+    }
   };
 
   return (
@@ -66,10 +68,10 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
       <div className="bg-brand-surface border border-brand-border rounded-2xl p-6 sm:p-8 space-y-5">
         <div>
           <h1 className="font-display font-bold text-2xl text-brand-ink">
-            {mode === 'login' ? 'Sign in to THRIFTED' : 'Create a demo account'}
+            {mode === 'login' ? 'Sign in to THRIFTED' : 'Create an account'}
           </h1>
           <p className="text-xs text-brand-muted mt-1 leading-relaxed">
-            Authentication is simulated locally in your browser until email &amp; Google sign-in are connected on the backend.
+            Sign in securely with Firebase email/password or Google.
           </p>
         </div>
 
@@ -100,6 +102,20 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
+              className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2.5 text-base sm:text-sm text-brand-ink"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="auth-password" className="block text-xs font-semibold text-brand-ink mb-1">
+              Password
+            </label>
+            <input
+              id="auth-password"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
               className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2.5 text-base sm:text-sm text-brand-ink"
             />
           </div>
@@ -165,25 +181,25 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
             type="submit"
             className="w-full min-h-[44px] py-2.5 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-sm font-semibold transition-colors cursor-pointer"
           >
-            {mode === 'login' ? 'Continue (Demo Sign In)' : 'Create Demo Profile'}
+            {mode === 'login' ? 'Sign in' : 'Create account'}
           </button>
 
           <button
             type="button"
-            onClick={handleQuickDemo}
+            onClick={handleGoogle}
             className="w-full min-h-[44px] py-2.5 rounded-lg border border-brand-border bg-brand-cream hover:border-brand-green text-xs font-semibold text-brand-ink transition-colors cursor-pointer"
           >
-            Quick sign in as Ama Kwarteng (Demo)
+            Continue with Google
           </button>
         </form>
 
         <div className="pt-3 border-t border-brand-border text-xs text-brand-muted flex items-center justify-between">
-          <span>{mode === 'login' ? 'New to THRIFTED?' : 'Already have a demo profile?'}</span>
+          <span>{mode === 'login' ? 'New to THRIFTED?' : 'Already have an account?'}</span>
           <Link
             to={mode === 'login' ? '/register' : '/login'}
             className="font-semibold text-brand-green hover:underline"
           >
-            {mode === 'login' ? 'Create demo account' : 'Sign in'}
+            {mode === 'login' ? 'Create account' : 'Sign in'}
           </Link>
         </div>
       </div>

@@ -1,15 +1,16 @@
 import { Heart, Handshake, MessageSquare, Package, ShoppingBag, User } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useMarketplace } from '../context/MarketplaceContext';
+import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 import { Link, useRouter } from '../lib/router';
 import { BrandLogo } from './BrandLogo';
 
 export function Header() {
+  const { user: firebaseUser } = useFirebaseAuth();
   const {
     cartCount,
     wishlist,
     orders,
-    user,
     actionableBuyerOffersCount,
     pendingSellerOffersCount,
     unreadMessagesCount,
@@ -106,7 +107,7 @@ export function Header() {
           </Link>
 
           <div className="hidden md:flex items-center gap-1.5 text-xs text-brand-muted whitespace-nowrap">
-            {user ? (
+            {firebaseUser ? (
               <Link
                 to="/profile"
                 ariaCurrent={pathname === '/profile' ? 'page' : undefined}
@@ -115,7 +116,7 @@ export function Header() {
                 }`}
               >
                 <User className="w-4 h-4" aria-hidden="true" />
-                <span>{user.name.split(' ')[0]}</span>
+                <span>{firebaseUser.displayName?.split(' ')[0] || firebaseUser.email?.split('@')[0] || 'Account'}</span>
               </Link>
             ) : (
               <>

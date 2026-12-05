@@ -177,7 +177,6 @@ interface MarketplaceContextValue {
   updateSellerProduct: (productId: string, input: NewListingInput) => Product | null;
   toggleProductAvailability: (productId: string) => void;
   deleteSellerProduct: (productId: string) => void;
-  loginDemoUser: (user: DemoUser) => void;
   updateDemoProfile: (updates: Partial<Omit<DemoUser, 'id'>>) => void;
   updateNotificationPreferences: (updates: Partial<Omit<NotificationPreferences, 'essentialTransactions'>>) => void;
   exportPersonalData: () => Record<string, unknown>;
@@ -185,7 +184,6 @@ interface MarketplaceContextValue {
   saveAddress: (input: Omit<SavedAddress, 'id'> & { id?: string }) => SavedAddress;
   deleteAddress: (addressId: string) => void;
   setDefaultAddress: (addressId: string) => void;
-  logoutDemoUser: () => void;
   resetDemoData: () => void;
   showToast: (text: string, tone?: 'success' | 'info' | 'error') => void;
   dismissToast: () => void;
@@ -1314,14 +1312,6 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     [showToast]
   );
 
-  const loginDemoUser = useCallback(
-    (demoUser: DemoUser) => {
-      setUser(demoUser);
-      showToast(`Signed in as ${demoUser.name} (Demo account).`, 'success');
-    },
-    [showToast]
-  );
-
   const updateDemoProfile = useCallback(
     (updates: Partial<Omit<DemoUser, 'id'>>) => {
       setUser((prev) => {
@@ -1480,11 +1470,6 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     showToast('Local demo account and personal profile data deleted.', 'info');
   }, [showToast]);
 
-  const logoutDemoUser = useCallback(() => {
-    setUser(null);
-    showToast('Signed out of demo account.', 'info');
-  }, [showToast]);
-
   const resetDemoData = useCallback(() => {
     Object.values(STORAGE_KEYS).forEach((k) => {
       try {
@@ -1569,7 +1554,6 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     updateSellerProduct,
     toggleProductAvailability,
     deleteSellerProduct,
-    loginDemoUser,
     updateDemoProfile,
     updateNotificationPreferences,
     exportPersonalData,
@@ -1577,7 +1561,6 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     saveAddress,
     deleteAddress,
     setDefaultAddress,
-    logoutDemoUser,
     resetDemoData,
     showToast,
     dismissToast,

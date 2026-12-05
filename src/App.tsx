@@ -12,6 +12,7 @@ import { OfferModal } from './components/OfferModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { AccessibilityProvider, useAccessibility } from './context/AccessibilityContext';
 import { ConsentProvider } from './context/ConsentContext';
+import { FirebaseAuthProvider } from './context/FirebaseAuthContext';
 import { MarketplaceProvider, useMarketplace } from './context/MarketplaceContext';
 import { preloadMarketplaceImages } from './data/mockData';
 import { POLICY_DOCUMENTS, PolicySlug } from './data/policiesContent';
@@ -241,13 +242,15 @@ function AppShell() {
 
   return (
     <MotionConfig reducedMotion={preferences.reduceMotion ? 'always' : 'user'}>
-      <RouterProvider>
-        <ConsentProvider>
-          <MarketplaceProvider>
-            <AppRoutes />
-          </MarketplaceProvider>
-        </ConsentProvider>
-      </RouterProvider>
+      <FirebaseAuthProvider>
+        <RouterProvider>
+          <ConsentProvider>
+            <MarketplaceProvider>
+              <AppRoutes />
+            </MarketplaceProvider>
+          </ConsentProvider>
+        </RouterProvider>
+      </FirebaseAuthProvider>
     </MotionConfig>
   );
 }

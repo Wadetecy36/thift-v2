@@ -28,10 +28,28 @@ import { isValidGhanaPhone } from '../lib/format';
 import { Link } from '../lib/router';
 import { GhanaLocation, SavedAddress } from '../types/marketplace';
 import { AndroidApkDownloadLink, PWAInstallButton } from '../components/PWAInstallButton';
+import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 
 const ADDRESS_LABELS = ['Home', 'Campus / Hostel', 'Work', 'Other'];
 
+function getProfileLocation(
+  value: string | null | undefined,
+  fallback: GhanaLocation = 'Accra'
+): GhanaLocation {
+  return GHANA_LOCATIONS.find((location) => location === value) ?? fallback;
+}
+
 export function ProfilePage() {
+  const {
+    user: firebaseUser,
+    loading: authLoading,
+    profile,
+    profileLoading,
+    profileError: profileLoadError,
+    retryProfileSync,
+    saveProfile,
+    signOut,
+  } = useFirebaseAuth();
   const { openAccessibilityModal } = useAccessibility();
   const { consent, openPreferences, withdrawOptionalConsent } = useConsent();
   const {
@@ -39,7 +57,6 @@ export function ProfilePage() {
     savedAddresses,
     notificationPrefs,
     safetyReports,
-    loginDemoUser,
     updateDemoProfile,
     updateNotificationPreferences,
     exportPersonalData,
@@ -47,73 +64,83 @@ export function ProfilePage() {
     saveAddress,
     deleteAddress,
     setDefaultAddress,
-    logoutDemoUser,
   } = useMarketplace();
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
 
-  // Editable profile fields
-  const [name, setName] = useState(user?.name || '');
-  const [email, setEmail] = useState(user?.email || '');
-  const [phone, setPhone] = useState(user?.phone || '');
-  const [location, setLocation] = useState<GhanaLocation>(user?.location || 'Accra');
+  const [name, setName] = useState('');
+  const email = firebaseUser?.email ?? profile?.email ?? '';
+  const [phone, setPhone] = useState('');
+  const [location, setLocation] = useState<GhanaLocation>('Accra');
   const [shopName, setShopName] = useState(user?.shopName || '');
   const [bio, setBio] = useState(user?.bio || '');
-  const [profileError, setProfileError] = useState('');
+  const [profileSaveError, setProfileSaveError] = useState('');
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileSaved, setProfileSaved] = useState(false);
 
   useEffect(() => {
-    setName(user?.name || '');
-    setEmail(user?.email || '');
-    setPhone(user?.phone || '');
-    setLocation(user?.location || 'Accra');
+    setName(profile?.full_name || firebaseUser?.displayName || '');
+    setPhone(profile?.phone || '');
+    setLocation(getProfileLocation(profile?.default_location));
     setShopName(user?.shopName || '');
     setBio(user?.bio || '');
-    setProfileError('');
-  }, [user]);
+    setProfileSaveError('');
+    setProfileSaved(false);
+  }, [profile, firebaseUser, user]);
 
   // Saved address form state
   const [addressFormOpen, setAddressFormOpen] = useState(false);
   const [editingAddressId, setEditingAddressId] = useState<string | undefined>(undefined);
   const [addrLabel, setAddrLabel] = useState('Home');
-  const [addrRecipient, setAddrRecipient] = useState(user?.name || '');
-  const [addrPhone, setAddrPhone] = useState(user?.phone || '');
-  const [addrLocation, setAddrLocation] = useState<GhanaLocation>(user?.location || 'Accra');
+  const [addrRecipient, setAddrRecipient] = useState(profile?.full_name || user?.name || '');
+  const [addrPhone, setAddrPhone] = useState(profile?.phone || user?.phone || '');
+  const [addrLocation, setAddrLocation] = useState<GhanaLocation>(
+    getProfileLocation(profile?.default_location, user?.location)
+  );
   const [addrStreet, setAddrStreet] = useState('');
   const [addrInstructions, setAddrInstructions] = useState('');
   const [addrDefault, setAddrDefault] = useState(false);
   const [addrError, setAddrError] = useState('');
 
-  const handleProfileSave = (e: React.FormEvent) => {
+  const handleProfileSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (name.trim().length < 2) {
-      setProfileError('Enter your full name (at least 2 characters).');
+      setProfileSaveError('Enter your full name (at least 2 characters).');
       return;
     }
-    if (!email.includes('@')) {
-      setProfileError('Enter a valid email address.');
+    if (name.trim().length > 120) {
+      setProfileSaveError('Your full name must be 120 characters or fewer.');
       return;
     }
     if (!isValidGhanaPhone(phone)) {
-      setProfileError('Enter a valid 10-digit Ghanaian mobile number (e.g. 024 555 0192).');
+      setProfileSaveError('Enter a valid 10-digit Ghanaian mobile number (e.g. 024 555 0192).');
       return;
     }
 
-    setProfileError('');
-    updateDemoProfile({
-      name,
-      email,
-      phone,
-      location,
-      shopName,
-      bio,
-    });
+    const phoneDigits = phone.replace(/\D/g, '');
+    setProfileSaveError('');
+    setProfileSaved(false);
+    setProfileSaving(true);
+    try {
+      await saveProfile({
+        full_name: name.trim(),
+        phone: phoneDigits.startsWith('233') ? `+${phoneDigits}` : phoneDigits,
+        default_location: location,
+      });
+      updateDemoProfile({ shopName, bio });
+      setProfileSaved(true);
+    } catch {
+      setProfileSaveError('We could not save your profile. Check your connection and try again.');
+    } finally {
+      setProfileSaving(false);
+    }
   };
 
   const openNewAddressForm = () => {
     setEditingAddressId(undefined);
     setAddrLabel('Home');
-    setAddrRecipient(user?.name || '');
-    setAddrPhone(user?.phone || '');
-    setAddrLocation(user?.location || 'Accra');
+    setAddrRecipient(profile?.full_name || user?.name || '');
+    setAddrPhone(profile?.phone || user?.phone || '');
+    setAddrLocation(getProfileLocation(profile?.default_location, user?.location));
     setAddrStreet('');
     setAddrInstructions('');
     setAddrDefault(savedAddresses.length === 0);
@@ -162,18 +189,6 @@ export function ProfilePage() {
     });
     setAddressFormOpen(false);
     setEditingAddressId(undefined);
-  };
-
-  const handleQuickDemoSignIn = () => {
-    loginDemoUser({
-      id: 'user-demo-ama',
-      name: 'Ama Kwarteng',
-      email: 'ama.kwarteng@example.com',
-      phone: '024 555 0192',
-      location: 'Madina',
-      shopName: 'Madina Thrift Rack',
-      bio: 'Everyday tops, clean denim, and campus staples around Accra & Madina.',
-    });
   };
 
   const handleDownloadDataExport = () => {
@@ -244,25 +259,50 @@ export function ProfilePage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left: Personal Profile */}
         <section className="lg:col-span-6 bg-brand-surface border border-brand-border rounded-2xl p-5 sm:p-6 space-y-5">
-          {user ? (
+          {authLoading ? (
+            <p role="status" className="py-4 text-sm text-brand-muted">Checking your account…</p>
+          ) : firebaseUser && profileLoading ? (
+            <p role="status" className="py-4 text-sm text-brand-muted">Loading your account profile…</p>
+          ) : firebaseUser && profileLoadError ? (
+            <div className="space-y-3 py-2">
+              <p role="alert" className="text-sm text-brand-danger">{profileLoadError}</p>
+              <button
+                type="button"
+                onClick={retryProfileSync}
+                className="min-h-[44px] px-4 py-2 rounded-lg border border-brand-border text-sm font-semibold text-brand-ink hover:border-brand-green"
+              >
+                Try again
+              </button>
+            </div>
+          ) : firebaseUser && profile ? (
             <>
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="w-11 h-11 rounded-xl bg-brand-green-soft text-brand-green flex items-center justify-center shrink-0">
-                    <UserCheck className="w-5 h-5" />
-                  </div>
+                  {profile.avatar_url ? (
+                    <img
+                      src={profile.avatar_url}
+                      alt=""
+                      className="w-11 h-11 rounded-xl object-cover shrink-0"
+                    />
+                  ) : (
+                    <div className="w-11 h-11 rounded-xl bg-brand-green-soft text-brand-green flex items-center justify-center shrink-0">
+                      <UserCheck className="w-5 h-5" />
+                    </div>
+                  )}
                   <div>
                     <h2 className="font-display font-bold text-lg text-brand-ink">
                       Account details
                     </h2>
                     <p className="text-xs text-brand-muted">
-                      Stored locally now; syncs to Google/email sign-in once backend is connected.
+                      {firebaseUser?.emailVerified
+                        ? 'Signed in with a verified Firebase account.'
+                        : 'Signed in with Firebase. Verify your email for account recovery.'}
                     </p>
                   </div>
                 </div>
                 <button
                   type="button"
-                  onClick={logoutDemoUser}
+                  onClick={() => void signOut()}
                   className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-brand-border text-xs font-semibold text-brand-muted hover:text-brand-orange cursor-pointer"
                 >
                   <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
@@ -302,15 +342,16 @@ export function ProfilePage() {
 
                 <div>
                   <label htmlFor="prof-email" className="block text-xs font-semibold text-brand-ink mb-1">
-                    Email address *
+                    Email address
                   </label>
                   <input
                     id="prof-email"
                     type="email"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    readOnly
                     className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2 text-sm text-brand-ink"
                   />
+                  <p className="mt-1 text-[11px] text-brand-muted">Managed by your Firebase sign-in account.</p>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -361,21 +402,40 @@ export function ProfilePage() {
                   />
                 </div>
 
-                {profileError && (
+                {profileSaveError && (
                   <p role="alert" className="text-xs font-medium text-brand-danger">
-                    {profileError}
+                    {profileSaveError}
+                  </p>
+                )}
+                {profileSaved && (
+                  <p role="status" className="text-xs font-medium text-brand-green">
+                    Profile changes saved.
                   </p>
                 )}
 
                 <button
                   type="submit"
+                  disabled={profileSaving}
                   className="min-h-[44px] inline-flex items-center justify-center gap-2 w-full py-2.5 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-sm font-semibold transition-colors cursor-pointer"
                 >
                   <Save className="w-4 h-4" aria-hidden="true" />
-                  Save profile changes
+                  {profileSaving ? 'Saving profile…' : 'Save profile changes'}
                 </button>
               </form>
             </>
+          ) : firebaseUser ? (
+            <div className="space-y-3 py-2">
+              <p role="alert" className="text-sm text-brand-danger">
+                Your account profile is unavailable right now.
+              </p>
+              <button
+                type="button"
+                onClick={retryProfileSync}
+                className="min-h-[44px] px-4 py-2 rounded-lg border border-brand-border text-sm font-semibold text-brand-ink hover:border-brand-green"
+              >
+                Try again
+              </button>
+            </div>
           ) : (
             <div className="space-y-4 py-2">
               <div className="flex items-start gap-3">
@@ -387,19 +447,12 @@ export function ProfilePage() {
                     Sign in to edit your profile
                   </h2>
                   <p className="text-xs text-brand-muted mt-1 leading-relaxed">
-                    Create a local demo profile or use one-click demo sign-in to edit your details. Your saved addresses on the right still work at checkout even before signing in.
+                    Sign in with Firebase to keep account access separate from browser demo data. Your saved addresses remain available as local checkout data.
                   </p>
                 </div>
               </div>
 
               <div className="flex flex-wrap gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={handleQuickDemoSignIn}
-                  className="px-4 py-2.5 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-xs font-semibold cursor-pointer"
-                >
-                  Quick demo sign-in
-                </button>
                 <Link
                   to="/login"
                   className="px-4 py-2.5 rounded-lg border border-brand-border bg-brand-cream text-xs font-semibold text-brand-ink hover:border-brand-green"
@@ -410,7 +463,7 @@ export function ProfilePage() {
                   to="/register"
                   className="px-4 py-2.5 rounded-lg border border-brand-border bg-brand-surface text-xs font-semibold text-brand-ink hover:border-brand-green"
                 >
-                  Create demo profile
+                  Create account
                 </Link>
               </div>
             </div>

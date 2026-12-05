@@ -1,0 +1,33 @@
+project_id = "fatpbzvkmqamfuemrcrc"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+shadow_port = 54320
+
+[db.migrations]
+enabled = true
+
+[db.seed]
+enabled = false
+
+[studio]
+enabled = true
+port = 54323
+
+[auth]
+enabled = true
+
+[auth.third_party.firebase]
+enabled = true
+project_id = "thrifted-173b8"
+
+[storage]
+enabled = true
+file_size_limit = "5MiB"
