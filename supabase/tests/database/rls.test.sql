@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select plan(62);
+select plan(73);
 
 create or replace function pg_temp.try_insert_cross_seller_profile()
 returns integer
@@ -960,6 +960,99 @@ select is(
   public.is_thrifted_admin(),
   false,
   'registered administrator UID with wrong JWT audience fails is_thrifted_admin()'
+);
+
+-- Explicit anon-role JWT validation, privilege, and edge-case coverage
+reset role;
+set local role anon;
+select set_config('request.jwt.claims', '', true);
+select is(
+  public.is_thrifted_firebase_jwt(),
+  false,
+  'unauthenticated anon gets strict false (not null) from is_thrifted_firebase_jwt()'
+);
+select is(
+  (select count(*)::integer from public.categories),
+  8,
+  'unauthenticated anon can read active storefront categories'
+);
+select is(
+  (select count(*)::integer from public.favorites),
+  0,
+  'unauthenticated anon cannot read private favorites'
+);
+select ok(
+  has_table_privilege('anon', 'public.favorites', 'SELECT'),
+  'anon role has explicit SELECT grant on public.favorites for Firebase-authenticated users'
+);
+select ok(
+  not has_table_privilege('anon', 'public.categories', 'INSERT')
+    and not has_table_privilege('anon', 'public.categories', 'UPDATE')
+    and not has_table_privilege('anon', 'public.categories', 'DELETE'),
+  'anon role has no write privileges on public.categories'
+);
+select ok(
+  not has_table_privilege('anon', 'public.admin_users', 'INSERT')
+    and not has_table_privilege('anon', 'public.admin_users', 'UPDATE')
+    and not has_table_privilege('anon', 'public.admin_users', 'DELETE'),
+  'anon role has no write privileges on public.admin_users'
+);
+
+reset role;
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"DXKaXE98rVNVhAgPApxIZDdNgNJ2","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select ok(
+  not ((current_setting('request.jwt.claims', true))::jsonb ? 'role')
+    and public.is_thrifted_firebase_jwt() is true,
+  'registered owner JWT without role claim passes is_thrifted_firebase_jwt() under anon'
+);
+select is(
+  pg_temp.try_insert_admin('second-admin-from-client'),
+  0,
+  'client role cannot insert rows into admin_users even with owner JWT'
+);
+
+reset role;
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"DXKaXE98rVNVhAgPApxIZDdNgNJ2","iss":"https://evil.example/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  public.is_thrifted_admin(),
+  false,
+  'registered administrator UID with wrong JWT issuer fails is_thrifted_admin()'
+);
+
+reset role;
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  public.is_thrifted_admin(),
+  false,
+  'missing JWT subject fails is_thrifted_admin()'
+);
+
+reset role;
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"   ","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  public.is_thrifted_admin(),
+  false,
+  'empty or whitespace JWT subject fails is_thrifted_admin()'
 );
 
 select * from finish();
