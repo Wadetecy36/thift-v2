@@ -2,12 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { GHANA_LOCATIONS } from '../data/mockData';
 import { isValidGhanaPhone } from '../lib/format';
 import { Link, useRouter } from '../lib/router';
+import { sanitizePostLoginRedirect } from '../lib/supabase/admin';
 import { GhanaLocation } from '../types/marketplace';
 import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 
 export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const { user, loading, signInWithEmail, registerWithEmail, signInWithGoogle } = useFirebaseAuth();
-  const { navigate } = useRouter();
+  const { navigate, query } = useRouter();
+  const postLoginTarget = sanitizePostLoginRedirect(query.get('next'));
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -18,8 +20,8 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!loading && user) navigate('/profile');
-  }, [loading, user, navigate]);
+    if (!loading && user) navigate(postLoginTarget);
+  }, [loading, user, navigate, postLoginTarget]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -47,7 +49,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
       } else {
         await signInWithEmail(email.trim(), password);
       }
-      navigate('/profile');
+      navigate(postLoginTarget);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed.');
     }
@@ -57,7 +59,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
     setError('');
     try {
       await signInWithGoogle();
-      navigate('/profile');
+      navigate(postLoginTarget);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Google sign-in failed.');
     }

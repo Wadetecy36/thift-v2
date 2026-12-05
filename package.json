@@ -18,8 +18,8 @@
     "supabase:types": "supabase gen types typescript --local > src/types/database.types.ts",
     "supabase:db-test": "supabase db test supabase/tests/database/rls.test.sql",
     "firebase:claims-backfill": "tsx scripts/backfill-firebase-role-claims.ts",
-    "firebase:claims-backfill:dry-run": "FIREBASE_PROJECT_ID=thrifted-173b8 bun run firebase:claims-backfill",
-    "firebase:claims-backfill:execute": "FIREBASE_PROJECT_ID=thrifted-173b8 bun run firebase:claims-backfill --execute"
+    "firebase:claims-backfill:dry-run": "FIREBASE_PROJECT_ID=thrifted-173b8 npm run firebase:claims-backfill",
+    "firebase:claims-backfill:execute": "FIREBASE_PROJECT_ID=thrifted-173b8 npm run firebase:claims-backfill -- --execute"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",

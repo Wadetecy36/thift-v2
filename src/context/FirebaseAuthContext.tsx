@@ -44,11 +44,18 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
   const [profileSyncAttempt, setProfileSyncAttempt] = useState(0);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(getFirebaseAuth(), (nextUser) => {
-      setUser(nextUser);
+    try {
+      const unsubscribe = onAuthStateChanged(getFirebaseAuth(), (nextUser) => {
+        setUser(nextUser);
+        setLoading(false);
+      });
+      return unsubscribe;
+    } catch (error) {
+      console.warn('[THRIFTED] Firebase Auth unavailable — running in guest/demo mode.', error);
+      setUser(null);
       setLoading(false);
-    });
-    return unsubscribe;
+      return undefined;
+    }
   }, []);
 
   useEffect(() => {

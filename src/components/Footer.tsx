@@ -1,26 +1,15 @@
 import {
-  Accessibility,
-  Cookie,
   FileText,
   LifeBuoy,
   MapPin,
-  Play,
-  RotateCcw,
   ShoppingBag,
   Wallet,
 } from 'lucide-react';
 import { GHANA_LOCATIONS } from '../data/mockData';
-import { useAccessibility } from '../context/AccessibilityContext';
-import { useConsent } from '../context/ConsentContext';
-import { useMarketplace } from '../context/MarketplaceContext';
 import { Link } from '../lib/router';
 import { BrandLogo } from './BrandLogo';
-import { AndroidApkDownloadLink, PWAInstallButton } from './PWAInstallButton';
 
 export function Footer() {
-  const { resetDemoData } = useMarketplace();
-  const { openAccessibilityModal } = useAccessibility();
-  const { openPreferences } = useConsent();
 
   return (
     <footer className="bg-brand-surface border-t border-brand-border mt-16">
@@ -220,43 +209,6 @@ export function Footer() {
                   </li>
                 ))}
               </ul>
-            </div>
-
-            <div className="pt-3 border-t border-brand-border flex flex-wrap gap-2">
-              <AndroidApkDownloadLink />
-              <PWAInstallButton />
-              <button
-                type="button"
-                onClick={openPreferences}
-                className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-brand-border text-xs font-semibold text-brand-ink hover:bg-brand-cream transition-colors cursor-pointer"
-              >
-                <Cookie className="w-3.5 h-3.5 text-brand-green" aria-hidden="true" />
-                Cookie Settings
-              </button>
-              <button
-                type="button"
-                onClick={openAccessibilityModal}
-                className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-brand-border text-xs font-semibold text-brand-ink hover:bg-brand-cream transition-colors cursor-pointer"
-              >
-                <Accessibility className="w-3.5 h-3.5 text-brand-green" aria-hidden="true" />
-                Accessibility
-              </button>
-              <button
-                type="button"
-                onClick={resetDemoData}
-                className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-brand-border text-xs font-medium text-brand-ink hover:bg-brand-cream transition-colors cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5 text-brand-muted" aria-hidden="true" />
-                Reset Demo Data
-              </button>
-              <button
-                type="button"
-                onClick={() => window.dispatchEvent(new CustomEvent('thrifted:replay-intro'))}
-                className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-brand-border text-xs font-medium text-brand-ink hover:bg-brand-cream transition-colors cursor-pointer"
-              >
-                <Play className="w-3.5 h-3.5 text-brand-green" aria-hidden="true" />
-                Replay Intro
-              </button>
             </div>
           </div>
         </div>

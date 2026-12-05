@@ -43,6 +43,20 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"admin_users": {
+                  Row: {
+                    "created_at": string,"firebase_uid": string,"is_active": boolean,"notes": string | null,"role": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"firebase_uid": string,"is_active"?: boolean,"notes"?: string | null,"role"?: string,"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"firebase_uid"?: string,"is_active"?: boolean,"notes"?: string | null,"role"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"categories": {
                   Row: {
                     "created_at": string,"id": string,"is_active": boolean,"name": string,"slug": string,"sort_order": number,"updated_at": string
@@ -189,6 +203,9 @@ isOneToOne: true
             [_ in never]: never
           }
           Functions: {
+            "is_thrifted_admin":
+{ Args: Record<PropertyKey, never>; Returns: boolean
+                           },
             "is_thrifted_firebase_jwt":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            }

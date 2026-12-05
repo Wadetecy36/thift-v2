@@ -18,6 +18,7 @@ import { preloadMarketplaceImages } from './data/mockData';
 import { POLICY_DOCUMENTS, PolicySlug } from './data/policiesContent';
 import { RouterProvider, useRouter } from './lib/router';
 import { AddProductPage } from './pages/AddProductPage';
+import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { AuthPage } from './pages/AuthPages';
 import { CartPage } from './pages/CartPage';
 import { CheckoutPage } from './pages/CheckoutPage';
@@ -58,6 +59,7 @@ function getRouteLabel(pathname: string): string {
   if (pathname === '/login') return 'Sign In — THRIFTED Ghana';
   if (pathname === '/register') return 'Create Account — THRIFTED Ghana';
   if (pathname === '/profile') return 'Profile & Settings — THRIFTED Ghana';
+  if (pathname === '/admin') return 'Master Admin Dashboard — THRIFTED Ghana';
   if (pathname === '/about') return 'About THRIFTED — THRIFTED Ghana';
   if (pathname === '/contact') return 'Contact & Support — THRIFTED Ghana';
   if (pathname === '/help') return 'Help Centre & FAQs — THRIFTED Ghana';
@@ -164,6 +166,7 @@ function AppRoutes() {
     if (pathname === '/login') return <AuthPage mode="login" />;
     if (pathname === '/register') return <AuthPage mode="register" />;
     if (pathname === '/profile') return <ProfilePage />;
+    if (pathname === '/admin') return <AdminDashboardPage />;
     if (pathname === '/about') return <AboutPage />;
     if (pathname === '/contact') return <ContactPage />;
     if (pathname === '/help') return <HelpCentrePage />;
@@ -210,22 +213,43 @@ function AppRoutes() {
           {routeAnnouncement}
         </div>
 
-        <Header />
-        <main id="main-content" tabIndex={-1} className="flex-1 focus:outline-none">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={pathname || '/'}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-            >
-              {renderPage()}
-            </motion.div>
-          </AnimatePresence>
-        </main>
-        <Footer />
-        <MobileBottomNav />
+        <div
+          role="region"
+          aria-label="Temporary domain information"
+          className="bg-brand-ink text-white text-xs font-mono px-4 py-2 flex flex-wrap items-center justify-center gap-x-6 gap-y-1 border-b border-white/15"
+        >
+          <span>
+            <strong className="text-brand-yellow">Origin:</strong>{' '}
+            <code className="select-all">{window.location.origin}</code>
+          </span>
+          <span>
+            <strong className="text-brand-yellow">Hostname:</strong>{' '}
+            <code className="select-all">{window.location.hostname}</code>
+          </span>
+        </div>
+
+        {pathname === '/admin' ? (
+          <AdminDashboardPage />
+        ) : (
+          <>
+            <Header />
+            <main id="main-content" tabIndex={-1} className="flex-1 focus:outline-none">
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={pathname || '/'}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                >
+                  {renderPage()}
+                </motion.div>
+              </AnimatePresence>
+            </main>
+            <Footer />
+            <MobileBottomNav />
+          </>
+        )}
         <OfferModal />
         <AccessibilityModal />
         <CookiePreferencesModal />

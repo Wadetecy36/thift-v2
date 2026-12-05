@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select plan(50);
+select plan(62);
 
 create or replace function pg_temp.try_insert_cross_seller_profile()
 returns integer
@@ -204,6 +204,61 @@ begin
   set metadata = '{"mimetype":"image/webp","test":"updated"}'::jsonb
   where bucket_id = 'product-images'
     and name = target_name;
+  if found then
+    return 1;
+  end if;
+  return 0;
+exception
+  when insufficient_privilege then
+    return 0;
+end;
+$$;
+
+create or replace function pg_temp.try_insert_admin(target_uid text)
+returns integer
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+begin
+  insert into public.admin_users (firebase_uid, role, is_active)
+  values (target_uid, 'super_admin', true);
+  return 1;
+exception
+  when insufficient_privilege then
+    return 0;
+end;
+$$;
+
+create or replace function pg_temp.try_update_admin(target_uid text)
+returns integer
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+begin
+  update public.admin_users
+  set is_active = false
+  where firebase_uid = target_uid;
+  if found then
+    return 1;
+  end if;
+  return 0;
+exception
+  when insufficient_privilege then
+    return 0;
+end;
+$$;
+
+create or replace function pg_temp.try_delete_admin(target_uid text)
+returns integer
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+begin
+  delete from public.admin_users
+  where firebase_uid = target_uid;
   if found then
     return 1;
   end if;
@@ -811,6 +866,100 @@ select is(
    where id = 'product-images'),
   5242880::bigint,
   'product image bucket enforces a 5 MiB limit'
+);
+
+-- Administrator authorization table and is_thrifted_admin() tests
+select is(
+  (select count(*)::integer
+   from public.admin_users
+   where firebase_uid = 'DXKaXE98rVNVhAgPApxIZDdNgNJ2'
+     and role = 'super_admin'
+     and is_active is true),
+  1,
+  'initial business owner Firebase UID is registered as an active super_admin'
+);
+
+set local role anon;
+select is(
+  public.is_thrifted_admin(),
+  false,
+  'unauthenticated anon is not an administrator'
+);
+select is(
+  (select count(*)::integer from public.admin_users),
+  0,
+  'unauthenticated anon cannot read admin_users'
+);
+select is(
+  pg_temp.try_insert_admin('unauthenticated-attacker'),
+  0,
+  'unauthenticated anon cannot insert into admin_users'
+);
+
+reset role;
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"firebase-seller-a","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  public.is_thrifted_admin(),
+  false,
+  'ordinary authenticated Firebase user is not an administrator'
+);
+select is(
+  (select count(*)::integer from public.admin_users),
+  0,
+  'ordinary authenticated Firebase user cannot read admin_users'
+);
+select is(
+  pg_temp.try_insert_admin('firebase-seller-a'),
+  0,
+  'ordinary authenticated Firebase user cannot grant themselves admin permissions'
+);
+select is(
+  pg_temp.try_update_admin('DXKaXE98rVNVhAgPApxIZDdNgNJ2'),
+  0,
+  'ordinary authenticated Firebase user cannot update admin_users'
+);
+select is(
+  pg_temp.try_delete_admin('DXKaXE98rVNVhAgPApxIZDdNgNJ2'),
+  0,
+  'ordinary authenticated Firebase user cannot delete admin_users'
+);
+
+reset role;
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"DXKaXE98rVNVhAgPApxIZDdNgNJ2","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  public.is_thrifted_admin(),
+  true,
+  'registered initial administrator passes is_thrifted_admin()'
+);
+select is(
+  (select count(*)::integer
+   from public.admin_users
+   where firebase_uid = 'DXKaXE98rVNVhAgPApxIZDdNgNJ2'),
+  1,
+  'registered administrator can read own active admin record'
+);
+
+reset role;
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"DXKaXE98rVNVhAgPApxIZDdNgNJ2","iss":"https://securetoken.google.com/thrifted-173b8","aud":"wrong-project"}',
+  true
+);
+select is(
+  public.is_thrifted_admin(),
+  false,
+  'registered administrator UID with wrong JWT audience fails is_thrifted_admin()'
 );
 
 select * from finish();
