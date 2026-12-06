@@ -188,9 +188,9 @@ export function ProductDetailPage({ productId }: { productId: string }) {
 
       {/* Main Two-Column PDP */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Left: Compact Gallery Stage + Lazy Modal Triggers */}
-        <div className="lg:col-span-7 space-y-2.5">
-          <div className="relative aspect-[4/3] rounded-xl overflow-hidden border border-brand-border bg-brand-stone group">
+        {/* Left: Tall Fashion Gallery Stage */}
+        <div className="lg:col-span-7 space-y-3">
+          <div className="relative aspect-[4/5] sm:aspect-square max-h-[640px] w-full rounded-2xl overflow-hidden bg-brand-stone group">
             <button
               type="button"
               onClick={() => openGallery('full', activePhotoIndex)}
@@ -262,10 +262,10 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                   type="button"
                   onClick={() => setActivePhotoIndex(idx)}
                   aria-label={`Show photo ${idx + 1}`}
-                  className={`w-16 h-12 rounded-lg overflow-hidden border shrink-0 bg-brand-stone cursor-pointer transition-all ${
+                  className={`w-16 h-20 rounded-xl overflow-hidden border shrink-0 bg-brand-stone cursor-pointer transition-all ${
                     activePhotoIndex === idx
-                      ? 'border-brand-green ring-2 ring-brand-green/35'
-                      : 'border-brand-border opacity-75 hover:opacity-100'
+                      ? 'border-brand-green ring-2 ring-brand-green/30'
+                      : 'border-transparent opacity-70 hover:opacity-100'
                   }`}
                 >
                   <img
@@ -281,11 +281,13 @@ export function ProductDetailPage({ productId }: { productId: string }) {
           )}
         </div>
 
-        {/* Right: Contiguous Purchase & Negotiation Module */}
-        <div className="lg:col-span-5 bg-brand-surface border border-brand-border rounded-xl p-5 sm:p-6 space-y-5 lg:sticky lg:top-20">
+        {/* Right: Elevated Purchase & Negotiation Card */}
+        <div className="lg:col-span-5 bg-brand-surface border border-brand-border rounded-2xl p-5 sm:p-6 space-y-5 lg:sticky lg:top-24 shadow-xs">
           <div className="space-y-2">
             <div className="flex items-center gap-2 text-xs text-brand-muted flex-wrap">
-              <span className="font-bold text-brand-green">{product.condition}</span>
+              <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300 font-bold">
+                {product.condition}
+              </span>
               <span aria-hidden="true">·</span>
               <span>{product.brand}</span>
               <span aria-hidden="true">·</span>
@@ -294,16 +296,16 @@ export function ProductDetailPage({ productId }: { productId: string }) {
               <span>Listed {formatRelativeDate(product.createdAt)}</span>
             </div>
 
-            <h1 className="font-display font-bold text-2xl sm:text-3xl text-brand-ink leading-tight">
+            <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-brand-ink leading-tight">
               {product.title}
             </h1>
 
             <div className="flex items-baseline gap-3 pt-1 flex-wrap">
-              <span className="font-display font-extrabold text-2xl sm:text-3xl text-brand-ink tabular-nums">
+              <span className="font-display font-extrabold text-2xl sm:text-3xl text-brand-green dark:text-violet-300 tabular-nums">
                 {formatCedi(hasAgreedOffer ? buyerOffer.agreedPrice! : product.price)}
               </span>
               {hasAgreedOffer ? (
-                <span className="text-xs font-semibold text-brand-green">
+                <span className="text-xs font-semibold text-brand-green dark:text-violet-300">
                   Agreed price (Asking: <span className="line-through tabular-nums">{formatCedi(product.price)}</span>)
                 </span>
               ) : product.previousPrice && product.previousPrice > product.price ? (
@@ -311,7 +313,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                   <span className="text-base text-brand-muted line-through tabular-nums">
                     {formatCedi(product.previousPrice)}
                   </span>
-                  <span className="text-xs font-semibold text-brand-orange tabular-nums">
+                  <span className="px-2 py-0.5 rounded-md bg-brand-orange text-white text-xs font-extrabold tabular-nums">
                     Save {formatCedi(product.previousPrice - product.price)}
                   </span>
                 </>

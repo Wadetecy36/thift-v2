@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
-import { CATEGORIES, PHOTO_ASSETS } from '../data/mockData';
+import { useRef } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { CATEGORIES } from '../data/mockData';
 import { Category, Gender } from '../types/marketplace';
+import { CATEGORY_THEMES, CategoryIllustration } from './ThriftedIllustrations';
 
 export interface ShowcaseFilterPatch {
   category?: string;
@@ -13,15 +14,6 @@ export interface ShowcaseFilterPatch {
   resetFirst?: boolean;
 }
 
-interface ShowcaseTile {
-  id: string;
-  label: string;
-  imageUrl: string;
-  imageClassName?: string;
-  patch: ShowcaseFilterPatch;
-  isActive: (state: ShowcaseCurrentState) => boolean;
-}
-
 export interface ShowcaseCurrentState {
   category: string;
   gender: string;
@@ -30,164 +22,6 @@ export interface ShowcaseCurrentState {
   maxPrice: string;
   sortBy: string;
 }
-
-const SHOWCASE_TILES: ShowcaseTile[] = [
-  {
-    id: 'women',
-    label: 'Women',
-    imageUrl: PHOTO_ASSETS.floralMidi,
-    patch: { resetFirst: true, gender: 'Women' },
-    isActive: (s) => s.gender === 'Women' && s.category === 'All' && !s.searchTerm,
-  },
-  {
-    id: 'men',
-    label: 'Men',
-    imageUrl: PHOTO_ASSETS.linenShirt,
-    patch: { resetFirst: true, gender: 'Men' },
-    isActive: (s) => s.gender === 'Men' && s.category === 'All' && !s.searchTerm,
-  },
-  {
-    id: 'new-in',
-    label: 'New In',
-    imageUrl: PHOTO_ASSETS.streetwearHoodie,
-    patch: { resetFirst: true, sortBy: 'newest' },
-    isActive: (s) =>
-      s.category === 'All' &&
-      s.gender === 'All' &&
-      !s.searchTerm &&
-      !s.negotiableOnly &&
-      !s.maxPrice &&
-      s.sortBy === 'newest',
-  },
-  {
-    id: 'dresses',
-    label: 'Dresses',
-    imageUrl: PHOTO_ASSETS.floralMidi,
-    imageClassName: 'object-center scale-105',
-    patch: { resetFirst: true, category: "Women's Clothing", searchTerm: 'dress' },
-    isActive: (s) => s.searchTerm.toLowerCase() === 'dress',
-  },
-  {
-    id: 'shoes',
-    label: 'Shoes',
-    imageUrl: PHOTO_ASSETS.sneakersRetro,
-    patch: { resetFirst: true, category: 'Shoes' },
-    isActive: (s) => s.category === 'Shoes' && !s.searchTerm,
-  },
-  {
-    id: 'bags',
-    label: 'Bags',
-    imageUrl: PHOTO_ASSETS.leatherBag,
-    patch: { resetFirst: true, category: 'Bags' },
-    isActive: (s) => s.category === 'Bags' && !s.searchTerm,
-  },
-  {
-    id: 'jackets',
-    label: 'Denim & Jackets',
-    imageUrl: PHOTO_ASSETS.denimJacket,
-    patch: { resetFirst: true, searchTerm: 'jacket' },
-    isActive: (s) => s.searchTerm.toLowerCase() === 'jacket',
-  },
-  {
-    id: 'vintage',
-    label: 'Vintage',
-    imageUrl: PHOTO_ASSETS.windbreakerVintage,
-    patch: { resetFirst: true, category: 'Vintage' },
-    isActive: (s) => s.category === 'Vintage' && !s.searchTerm,
-  },
-  {
-    id: 'streetwear',
-    label: 'Streetwear',
-    imageUrl: PHOTO_ASSETS.streetwearHoodie,
-    imageClassName: 'object-left scale-110',
-    patch: { resetFirst: true, category: 'Streetwear' },
-    isActive: (s) => s.category === 'Streetwear' && !s.searchTerm,
-  },
-  {
-    id: 'sportswear',
-    label: 'Sportswear',
-    imageUrl: PHOTO_ASSETS.retroJersey,
-    patch: { resetFirst: true, category: 'Sportswear' },
-    isActive: (s) => s.category === 'Sportswear' && !s.searchTerm,
-  },
-  {
-    id: 'accessories',
-    label: 'Accessories',
-    imageUrl: PHOTO_ASSETS.accessoriesSet,
-    patch: { resetFirst: true, category: 'Accessories' },
-    isActive: (s) => s.category === 'Accessories' && !s.searchTerm,
-  },
-  {
-    id: 'tops',
-    label: 'Tops & Shirts',
-    imageUrl: PHOTO_ASSETS.linenShirt,
-    imageClassName: 'object-top scale-105',
-    patch: { resetFirst: true, searchTerm: 'shirt' },
-    isActive: (s) => s.searchTerm.toLowerCase() === 'shirt',
-  },
-  {
-    id: 'trousers',
-    label: 'Trousers & Cargos',
-    imageUrl: PHOTO_ASSETS.cargoTrousers,
-    patch: { resetFirst: true, searchTerm: 'trousers' },
-    isActive: (s) => s.searchTerm.toLowerCase() === 'trousers',
-  },
-  {
-    id: 'skirts',
-    label: 'Skirts',
-    imageUrl: PHOTO_ASSETS.floralMidi,
-    imageClassName: 'object-bottom scale-110',
-    patch: { resetFirst: true, searchTerm: 'skirt' },
-    isActive: (s) => s.searchTerm.toLowerCase() === 'skirt',
-  },
-  {
-    id: 'loafers',
-    label: 'Loafers & Flats',
-    imageUrl: PHOTO_ASSETS.suedeLoafers,
-    patch: { resetFirst: true, category: 'Shoes', searchTerm: 'loafer' },
-    isActive: (s) => s.searchTerm.toLowerCase() === 'loafer',
-  },
-  {
-    id: 'totes',
-    label: 'Totes & Packs',
-    imageUrl: PHOTO_ASSETS.leatherBag,
-    imageClassName: 'object-center scale-110',
-    patch: { resetFirst: true, category: 'Bags', searchTerm: 'tote' },
-    isActive: (s) => s.searchTerm.toLowerCase() === 'tote',
-  },
-  {
-    id: 'caps',
-    label: 'Caps & Hats',
-    imageUrl: PHOTO_ASSETS.accessoriesSet,
-    imageClassName: 'object-top scale-115',
-    patch: { resetFirst: true, category: 'Accessories', searchTerm: 'cap' },
-    isActive: (s) => s.searchTerm.toLowerCase() === 'cap',
-  },
-  {
-    id: 'shorts',
-    label: 'Shorts',
-    imageUrl: PHOTO_ASSETS.cargoTrousers,
-    imageClassName: 'object-center scale-110',
-    patch: { resetFirst: true, searchTerm: 'shorts' },
-    isActive: (s) => s.searchTerm.toLowerCase() === 'shorts',
-  },
-  {
-    id: 'offers',
-    label: 'Make an Offer',
-    imageUrl: PHOTO_ASSETS.denimJacket,
-    imageClassName: 'object-center scale-105',
-    patch: { resetFirst: true, negotiableOnly: true },
-    isActive: (s) => s.negotiableOnly,
-  },
-  {
-    id: 'under-150',
-    label: 'Under GH₵ 150',
-    imageUrl: PHOTO_ASSETS.retroJersey,
-    imageClassName: 'object-center scale-105',
-    patch: { resetFirst: true, maxPrice: '150', sortBy: 'lowest' },
-    isActive: (s) => s.maxPrice === '150',
-  },
-];
 
 interface TopNavItem {
   id: string;
@@ -198,32 +32,45 @@ interface TopNavItem {
 
 const TOP_NAV_ITEMS: TopNavItem[] = [
   {
-    id: 'new-in',
-    label: 'New In',
+    id: 'all',
+    label: 'All finds',
     patch: { resetFirst: true, sortBy: 'newest' },
     isActive: (s) =>
       s.category === 'All' &&
       s.gender === 'All' &&
       !s.searchTerm &&
       !s.negotiableOnly &&
-      !s.maxPrice &&
-      s.sortBy === 'newest',
+      !s.maxPrice,
   },
   {
+    id: 'women',
+    label: 'Women',
+    patch: { resetFirst: true, gender: 'Women' },
+    isActive: (s) => s.gender === 'Women' && s.category === 'All' && !s.searchTerm,
+  },
+  {
+    id: 'men',
+    label: 'Men',
+    patch: { resetFirst: true, gender: 'Men' },
+    isActive: (s) => s.gender === 'Men' && s.category === 'All' && !s.searchTerm,
+  },
+  ...CATEGORIES.filter((c) => c !== "Women's Clothing" && c !== "Men's Clothing").map(
+    (cat: Category) => ({
+      id: `nav-${cat}`,
+      label: cat,
+      patch: { resetFirst: true, category: cat },
+      isActive: (s: ShowcaseCurrentState) => s.category === cat && !s.searchTerm,
+    })
+  ),
+  {
     id: 'under-150',
-    label: 'Deals Under GH₵ 150',
+    label: 'Under GH₵ 150',
     patch: { resetFirst: true, maxPrice: '150', sortBy: 'lowest' },
     isActive: (s) => s.maxPrice === '150',
   },
-  ...CATEGORIES.map((cat: Category) => ({
-    id: `nav-${cat}`,
-    label: cat,
-    patch: { resetFirst: true, category: cat },
-    isActive: (s: ShowcaseCurrentState) => s.category === cat && !s.searchTerm,
-  })),
   {
-    id: 'nav-offer',
-    label: 'Make an Offer',
+    id: 'negotiable',
+    label: 'Open to offers',
     patch: { resetFirst: true, negotiableOnly: true },
     isActive: (s) => s.negotiableOnly,
   },
@@ -235,239 +82,232 @@ interface CategoryShowcaseProps {
   onApplyFilter: (patch: ShowcaseFilterPatch) => void;
 }
 
+/**
+ * Compact single-row horizontal category strip for quick filtering.
+ */
 export function CategoryShowcase({
   currentState,
-  categoryCounts,
   onApplyFilter,
 }: CategoryShowcaseProps) {
   const navScrollRef = useRef<HTMLDivElement>(null);
-  const gridScrollRef = useRef<HTMLDivElement>(null);
-  const dropdownRef = useRef<HTMLDivElement>(null);
-  const [dropdownOpen, setDropdownOpen] = useState(false);
-  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
-  useEffect(() => {
-    const handleOutside = (e: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-        setDropdownOpen(false);
-      }
-    };
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setDropdownOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleOutside);
-    window.addEventListener('keydown', handleKey);
-    return () => {
-      document.removeEventListener('mousedown', handleOutside);
-      window.removeEventListener('keydown', handleKey);
-    };
-  }, []);
-
-  const scrollContainer = (el: HTMLDivElement | null, direction: -1 | 1, factor = 0.75) => {
+  const scrollNav = (direction: -1 | 1) => {
+    const el = navScrollRef.current;
     if (!el) return;
-    const distance = Math.max(220, el.clientWidth * factor);
-    el.scrollBy({ left: direction * distance, behavior: 'smooth' });
+    el.scrollBy({ left: direction * Math.max(220, el.clientWidth * 0.6), behavior: 'smooth' });
   };
 
   return (
-    <section
-      aria-label="Browse categories"
-      className="bg-brand-surface text-brand-ink border-b border-brand-border"
+    <nav
+      aria-label="Shop by category"
+      className="bg-brand-surface border-b border-brand-border"
     >
-      {/* Top Horizontal Category Link Bar */}
-      <div className="bg-brand-cream border-b border-brand-border">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 min-h-[44px] flex items-center gap-2">
-          {/* Categories Dropdown Trigger */}
-          <div ref={dropdownRef} className="relative shrink-0">
-            <button
-              type="button"
-              onClick={() => setDropdownOpen((o) => !o)}
-              aria-expanded={dropdownOpen}
-              aria-haspopup="menu"
-              className="min-h-[44px] sm:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold text-brand-ink hover:text-brand-green hover:bg-brand-surface transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <span>Categories</span>
-              <ChevronDown
-                className={`w-3.5 h-3.5 text-brand-muted transition-transform duration-150 ${
-                  dropdownOpen ? 'rotate-180' : ''
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 flex items-center gap-2">
+        <div
+          ref={navScrollRef}
+          className="flex-1 flex items-center gap-5 sm:gap-6 overflow-x-auto no-scrollbar scroll-smooth"
+        >
+          {TOP_NAV_ITEMS.map((item) => {
+            const active = item.isActive(currentState);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onApplyFilter(item.patch)}
+                className={`min-h-[42px] py-2.5 text-[13px] whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
+                  active
+                    ? 'border-brand-green text-brand-green font-bold'
+                    : 'border-transparent text-brand-muted hover:text-brand-ink font-medium'
                 }`}
-                aria-hidden="true"
-              />
-            </button>
-
-            {dropdownOpen && (
-              <div
-                role="menu"
-                className="absolute left-0 top-full mt-1 w-64 rounded-xl bg-brand-surface border border-brand-border shadow-xl py-1.5 z-40"
               >
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    onApplyFilter({ resetFirst: true });
-                    setDropdownOpen(false);
-                  }}
-                  className="w-full min-h-[44px] sm:min-h-0 px-3.5 py-2 text-left text-xs font-semibold text-brand-ink hover:bg-brand-cream flex items-center justify-between cursor-pointer"
-                >
-                  <span>All Thrift Finds</span>
-                  <span className="text-brand-muted text-[11px] font-medium">Reset</span>
-                </button>
-                <div className="my-1 border-t border-brand-border" />
-                {CATEGORIES.map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      onApplyFilter({ resetFirst: true, category: cat });
-                      setDropdownOpen(false);
-                    }}
-                    className={`w-full min-h-[44px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 text-left text-xs flex items-center justify-between transition-colors cursor-pointer ${
-                      currentState.category === cat
-                        ? 'bg-brand-green-soft/60 text-brand-green font-semibold'
-                        : 'text-brand-ink hover:bg-brand-cream'
-                    }`}
-                  >
-                    <span>{cat}</span>
-                    <span className="text-[11px] text-brand-muted tabular-nums">
-                      {categoryCounts[cat] || 0}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <span className="h-3.5 w-px bg-brand-border shrink-0" aria-hidden="true" />
-
-          {/* Scrollable Horizontal Category Links */}
-          <div
-            ref={navScrollRef}
-            className="flex-1 flex items-center gap-3 sm:gap-5 overflow-x-auto no-scrollbar scroll-smooth"
-          >
-            {TOP_NAV_ITEMS.map((item) => {
-              const active = item.isActive(currentState);
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => onApplyFilter(item.patch)}
-                  className={`min-h-[44px] sm:min-h-0 py-2.5 text-xs whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
-                    active
-                      ? 'border-brand-green text-brand-green font-semibold'
-                      : 'border-transparent text-brand-muted hover:text-brand-ink font-medium'
-                  }`}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Right Bar Scroll Arrows */}
-          <div className="hidden sm:flex items-center gap-0.5 shrink-0 pl-1">
-            <button
-              type="button"
-              onClick={() => scrollContainer(navScrollRef.current, -1, 0.55)}
-              aria-label="Scroll category bar left"
-              className="p-1.5 rounded hover:bg-brand-stone text-brand-muted hover:text-brand-ink transition-colors cursor-pointer"
-            >
-              <ChevronLeft className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollContainer(navScrollRef.current, 1, 0.55)}
-              aria-label="Scroll category bar right"
-              className="p-1.5 rounded hover:bg-brand-stone text-brand-muted hover:text-brand-ink transition-colors cursor-pointer"
-            >
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
+                {item.label}
+              </button>
+            );
+          })}
         </div>
-      </div>
 
-      {/* 2-Row Circular Visual Category Showcase Carousel */}
-      <div className="relative bg-brand-surface">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 py-5 sm:py-6 relative">
-          {/* Left Carousel Arrow */}
+        <div className="hidden md:flex items-center gap-0.5 shrink-0">
           <button
             type="button"
-            onClick={() => scrollContainer(gridScrollRef.current, -1, 0.72)}
-            aria-label="Previous categories"
-            className="hidden sm:flex items-center justify-center w-10 h-10 rounded-full bg-brand-surface hover:border-brand-green text-brand-ink border border-brand-border shadow-sm absolute left-2 top-1/2 -translate-y-1/2 z-10 transition-colors cursor-pointer"
+            onClick={() => scrollNav(-1)}
+            aria-label="Scroll categories left"
+            className="p-1.5 rounded-md text-brand-muted hover:text-brand-ink hover:bg-brand-cream transition-colors cursor-pointer"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
-
-          {/* Right Carousel Arrow */}
           <button
             type="button"
-            onClick={() => scrollContainer(gridScrollRef.current, 1, 0.72)}
-            aria-label="Next categories"
-            className="hidden sm:flex items-center justify-center w-10 h-10 rounded-full bg-brand-surface hover:border-brand-green text-brand-ink border border-brand-border shadow-sm absolute right-2 top-1/2 -translate-y-1/2 z-10 transition-colors cursor-pointer"
+            onClick={() => scrollNav(1)}
+            aria-label="Scroll categories right"
+            className="p-1.5 rounded-md text-brand-muted hover:text-brand-ink hover:bg-brand-cream transition-colors cursor-pointer"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
+        </div>
+      </div>
+    </nav>
+  );
+}
 
-          {/* 2-Row Scrollable Circular Grid */}
-          <div
-            ref={gridScrollRef}
-            className="grid grid-rows-2 grid-flow-col auto-cols-[calc((100%-2.25rem)/4)] sm:auto-cols-[calc((100%-5rem)/6)] lg:auto-cols-[calc((100%-7rem)/8)] gap-x-3 sm:gap-x-4 gap-y-4 sm:gap-y-5 overflow-x-auto no-scrollbar scroll-smooth sm:px-8"
+/**
+ * Mobile & tablet colourful Jiji-inspired illustrated category shortcut grid.
+ */
+export function CategoryShortcutGrid({
+  currentCategory,
+  categoryCounts,
+  totalCount,
+  onApplyFilter,
+}: {
+  currentCategory: string;
+  categoryCounts: Record<string, number>;
+  totalCount: number;
+  onApplyFilter: (patch: ShowcaseFilterPatch) => void;
+}) {
+  return (
+    <section aria-label="Quick category shortcuts" className="lg:hidden">
+      <div className="flex items-center justify-between mb-2.5 px-0.5">
+        <h2 className="font-display font-bold text-base text-brand-ink">Categories</h2>
+        {currentCategory !== 'All' && (
+          <button
+            type="button"
+            onClick={() => onApplyFilter({ resetFirst: true })}
+            className="text-xs font-bold text-brand-green hover:underline cursor-pointer"
           >
-            {SHOWCASE_TILES.map((tile) => {
-              const active = tile.isActive(currentState);
-              const imgFailed = Boolean(failedImages[tile.id]);
-              return (
-                <button
-                  key={tile.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => onApplyFilter(tile.patch)}
-                  className="group flex flex-col items-center text-center cursor-pointer rounded-xl p-1"
+            Show all ({totalCount})
+          </button>
+        )}
+      </div>
+
+      <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+        {CATEGORIES.map((cat) => {
+          const active = currentCategory === cat;
+          const count = categoryCounts[cat] ?? 0;
+          const theme = CATEGORY_THEMES[cat];
+          const shortLabel = cat
+            .replace("'s Clothing", '')
+            .replace('Clothing', '')
+            .trim();
+
+          return (
+            <button
+              key={cat}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onApplyFilter({ resetFirst: true, category: cat })}
+              className={`group rounded-2xl p-2.5 bg-brand-surface border text-center flex flex-col items-center gap-1.5 transition-all cursor-pointer ${
+                active
+                  ? `border-transparent ${theme.activeRing} shadow-sm`
+                  : 'border-brand-border hover:border-brand-green hover:shadow-xs'
+              }`}
+            >
+              <span
+                className={`w-12 h-12 rounded-xl flex items-center justify-center transition-colors ${theme.tileBg} ${theme.tileHover}`}
+              >
+                <CategoryIllustration category={cat} className="w-9 h-9" />
+              </span>
+              <span
+                className={`text-[11px] sm:text-xs font-bold leading-tight line-clamp-1 ${
+                  active ? theme.accentText : 'text-brand-ink'
+                }`}
+              >
+                {shortLabel}
+              </span>
+              <span className="text-[10px] text-brand-muted tabular-nums leading-none">
+                {count} {count === 1 ? 'ad' : 'ads'}
+              </span>
+            </button>
+          );
+        })}
+
+        <button
+          type="button"
+          onClick={() => onApplyFilter({ resetFirst: true, maxPrice: '150', sortBy: 'lowest' })}
+          className="group rounded-2xl p-2.5 bg-brand-surface border border-brand-border hover:border-brand-orange text-center flex flex-col items-center gap-1.5 transition-all cursor-pointer sm:hidden"
+        >
+          <span className="w-12 h-12 rounded-xl flex items-center justify-center bg-amber-100/90 dark:bg-amber-500/20">
+            <CategoryIllustration category="Deals" className="w-9 h-9" />
+          </span>
+          <span className="text-[11px] font-bold leading-tight text-brand-ink line-clamp-1">
+            Under ₵150
+          </span>
+          <span className="text-[10px] text-amber-700 dark:text-amber-300 font-semibold leading-none">
+            Deals
+          </span>
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Illustrated category strip exported for reuse across browse/shop views.
+ */
+export function CategoryVisualBand({
+  currentCategory,
+  categoryCounts,
+  onApplyFilter,
+}: {
+  currentCategory: string;
+  categoryCounts: Record<string, number>;
+  onApplyFilter: (patch: ShowcaseFilterPatch) => void;
+}) {
+  return (
+    <section
+      aria-label="Explore by category"
+      className="bg-brand-surface border-y border-brand-border py-10 sm:py-12"
+    >
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-5">
+        <div className="flex items-baseline justify-between gap-4">
+          <h2 className="font-display font-bold text-lg sm:text-xl text-brand-ink">
+            Explore by category
+          </h2>
+          {currentCategory !== 'All' && (
+            <button
+              type="button"
+              onClick={() => onApplyFilter({ resetFirst: true })}
+              className="text-xs font-bold text-brand-green hover:underline cursor-pointer"
+            >
+              View all categories
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
+          {CATEGORIES.map((cat) => {
+            const active = currentCategory === cat;
+            const count = categoryCounts[cat] ?? 0;
+            const theme = CATEGORY_THEMES[cat];
+            return (
+              <button
+                key={cat}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onApplyFilter({ resetFirst: true, category: cat })}
+                className={`group text-center flex flex-col items-center p-3 rounded-2xl border bg-brand-cream/60 transition-all cursor-pointer ${
+                  active
+                    ? `border-transparent ${theme.activeRing}`
+                    : 'border-brand-border hover:border-brand-green hover:-translate-y-0.5'
+                }`}
+              >
+                <span
+                  className={`w-14 h-14 rounded-2xl flex items-center justify-center transition-colors ${theme.tileBg} ${theme.tileHover}`}
                 >
-                  <div
-                    className={`w-16 h-16 sm:w-[76px] sm:h-[76px] rounded-full overflow-hidden bg-brand-stone transition-all duration-200 flex items-center justify-center ${
-                      active
-                        ? 'ring-2 ring-brand-green ring-offset-2 ring-offset-brand-surface scale-105'
-                        : 'ring-1 ring-brand-border group-hover:ring-2 group-hover:ring-brand-green/60 group-hover:scale-105'
-                    }`}
-                  >
-                    {!imgFailed ? (
-                      <img
-                        src={tile.imageUrl}
-                        alt=""
-                        loading="eager"
-                        decoding="async"
-                        referrerPolicy="no-referrer"
-                        onError={() =>
-                          setFailedImages((prev) => ({ ...prev, [tile.id]: true }))
-                        }
-                        className={`w-full h-full object-cover transition-transform duration-200 group-hover:scale-105 ${
-                          tile.imageClassName || ''
-                        }`}
-                      />
-                    ) : (
-                      <span className="font-display font-bold text-sm text-brand-green">
-                        {tile.label.slice(0, 2).toUpperCase()}
-                      </span>
-                    )}
-                  </div>
-                  <span
-                    className={`mt-2 text-[11px] sm:text-xs leading-tight line-clamp-2 max-w-[88px] transition-colors ${
-                      active
-                        ? 'text-brand-green font-semibold'
-                        : 'text-brand-ink/90 group-hover:text-brand-green font-medium'
-                    }`}
-                  >
-                    {tile.label}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+                  <CategoryIllustration category={cat} className="w-10 h-10" />
+                </span>
+                <span
+                  className={`mt-2.5 text-xs font-bold leading-tight line-clamp-1 ${
+                    active ? theme.accentText : 'text-brand-ink group-hover:text-brand-green'
+                  }`}
+                >
+                  {cat}
+                </span>
+                <span className="text-[11px] text-brand-muted tabular-nums mt-0.5">
+                  {count} {count === 1 ? 'item' : 'items'}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
     </section>

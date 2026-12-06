@@ -1,94 +1,66 @@
-import {
-  FileText,
-  LifeBuoy,
-  MapPin,
-  ShoppingBag,
-  Wallet,
-} from 'lucide-react';
 import { GHANA_LOCATIONS } from '../data/mockData';
 import { Link } from '../lib/router';
 import { BrandLogo } from './BrandLogo';
 
 export function Footer() {
-
   return (
-    <footer className="bg-brand-surface border-t border-brand-border mt-16">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-8 lg:gap-6">
+    <footer className="bg-[#220B4D] dark:bg-[#0B0814] text-white border-t border-white/10 mt-16">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-14">
+        <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-12 gap-8 lg:gap-8">
           {/* Brand Summary */}
-          <div className="lg:col-span-3 space-y-4">
+          <div className="col-span-2 lg:col-span-4 space-y-4 max-w-sm">
             <Link to="/" ariaLabel="THRIFTED Home" className="inline-flex items-center">
-              <BrandLogo size="sm" tone="dark" />
+              <BrandLogo size="sm" tone="light" />
             </Link>
-            <p className="type-support text-brand-muted leading-relaxed">
-              Ghana’s peer-to-peer marketplace for affordable pre-owned clothing, shoes, bags, and accessories across Accra, Kumasi, Takoradi, and beyond.
+            <p className="text-sm text-violet-100/80 leading-relaxed">
+              Pre-loved clothing, shoes, bags, and accessories bought and sold by people across Accra, Kumasi, Takoradi, Tema, and beyond.
             </p>
-            <div className="rounded-xl bg-brand-cream border border-brand-border p-3 space-y-1.5 text-xs text-brand-muted">
-              <div className="flex items-center gap-2 font-semibold text-brand-ink">
-                <Wallet className="w-3.5 h-3.5 text-brand-green shrink-0" aria-hidden="true" />
-                <span>Simulated MoMo Checkout (GH₵)</span>
-              </div>
-              <p className="leading-snug">
-                MTN MoMo · Telecel Cash · AT Money. Local browser prototype storage only.
-              </p>
+            <div className="inline-flex flex-wrap items-center gap-2 pt-1 text-xs font-medium text-brand-yellow">
+              <span className="px-2.5 py-1 rounded-md bg-white/10 border border-white/10">MTN MoMo</span>
+              <span className="px-2.5 py-1 rounded-md bg-white/10 border border-white/10">Telecel Cash</span>
+              <span className="px-2.5 py-1 rounded-md bg-white/10 border border-white/10">AT Money (GH₵)</span>
             </div>
           </div>
 
-          {/* Marketplace */}
+          {/* Shop & Sell */}
           <div className="lg:col-span-2">
-            <h3 className="font-display font-semibold text-sm text-brand-ink mb-3.5 flex items-center gap-1.5">
-              <ShoppingBag className="w-3.5 h-3.5 text-brand-green shrink-0" aria-hidden="true" />
-              <span>Marketplace</span>
+            <h3 className="font-display font-bold text-sm text-brand-yellow mb-3.5 tracking-wide">
+              Marketplace
             </h3>
-            <ul className="space-y-2 text-sm text-brand-muted">
+            <ul className="space-y-2.5 text-sm text-violet-100/80">
               <li>
-                <Link to="/" className="hover:text-brand-green transition-colors">
-                  Browse Listings
+                <Link to="/" className="hover:text-brand-yellow transition-colors">
+                  Browse finds
                 </Link>
               </li>
               <li>
-                <Link to="/shop" className="hover:text-brand-green transition-colors">
-                  Shop All Categories
+                <Link to="/shop" className="hover:text-brand-yellow transition-colors">
+                  All categories
                 </Link>
               </li>
               <li>
-                <Link to="/sell" className="hover:text-brand-green transition-colors">
-                  Sell on THRIFTED
+                <Link to="/sell" className="hover:text-brand-yellow transition-colors">
+                  How to sell
                 </Link>
               </li>
               <li>
-                <Link to="/seller/dashboard" className="hover:text-brand-green transition-colors">
-                  Seller Dashboard
+                <Link to="/seller/add" className="hover:text-brand-yellow transition-colors">
+                  List an item
                 </Link>
               </li>
               <li>
-                <Link to="/seller/add" className="hover:text-brand-green transition-colors">
-                  List a New Item
+                <Link to="/seller/dashboard" className="hover:text-brand-yellow transition-colors">
+                  Seller hub
                 </Link>
               </li>
               <li>
-                <Link to="/offers" className="hover:text-brand-green transition-colors">
-                  My Offers
+                <Link to="/offers" className="hover:text-brand-yellow transition-colors">
+                  Offers
                 </Link>
               </li>
               <li>
-                <Link to="/messages" className="hover:text-brand-green transition-colors">
-                  Messages
-                </Link>
-              </li>
-              <li>
-                <Link to="/orders" className="hover:text-brand-green transition-colors">
-                  My Orders
-                </Link>
-              </li>
-              <li>
-                <Link to="/wishlist" className="hover:text-brand-green transition-colors">
-                  Saved Wishlist
-                </Link>
-              </li>
-              <li>
-                <Link to="/cart" className="hover:text-brand-green transition-colors">
-                  Shopping Cart
+                <Link to="/orders" className="hover:text-brand-yellow transition-colors">
+                  My orders
                 </Link>
               </li>
             </ul>
@@ -96,44 +68,38 @@ export function Footer() {
 
           {/* Support */}
           <div className="lg:col-span-2">
-            <h3 className="font-display font-semibold text-sm text-brand-ink mb-3.5 flex items-center gap-1.5">
-              <LifeBuoy className="w-3.5 h-3.5 text-brand-green shrink-0" aria-hidden="true" />
-              <span>Support</span>
+            <h3 className="font-display font-bold text-sm text-brand-yellow mb-3.5 tracking-wide">
+              Support
             </h3>
-            <ul className="space-y-2 text-sm text-brand-muted">
+            <ul className="space-y-2.5 text-sm text-violet-100/80">
               <li>
-                <Link to="/help" className="hover:text-brand-green transition-colors">
-                  Help Centre &amp; FAQs
+                <Link to="/help" className="hover:text-brand-yellow transition-colors">
+                  Help centre
                 </Link>
               </li>
               <li>
-                <Link to="/contact" className="hover:text-brand-green transition-colors">
-                  Contact Us
+                <Link to="/contact" className="hover:text-brand-yellow transition-colors">
+                  Contact us
                 </Link>
               </li>
               <li>
-                <Link to="/about" className="hover:text-brand-green transition-colors">
+                <Link to="/about" className="hover:text-brand-yellow transition-colors">
                   About THRIFTED
                 </Link>
               </li>
               <li>
-                <Link to="/dispute-resolution" className="hover:text-brand-green transition-colors">
-                  Dispute Resolution
+                <Link to="/dispute-resolution" className="hover:text-brand-yellow transition-colors">
+                  Dispute resolution
                 </Link>
               </li>
               <li>
-                <Link to="/profile" className="hover:text-brand-green transition-colors">
-                  Profile &amp; Privacy Controls
+                <Link to="/profile" className="hover:text-brand-yellow transition-colors">
+                  Account &amp; privacy
                 </Link>
               </li>
               <li>
-                <Link to="/login" className="hover:text-brand-green transition-colors">
-                  Sign In
-                </Link>
-              </li>
-              <li>
-                <Link to="/register" className="hover:text-brand-green transition-colors">
-                  Register
+                <Link to="/login" className="hover:text-brand-yellow transition-colors">
+                  Sign in
                 </Link>
               </li>
             </ul>
@@ -141,95 +107,77 @@ export function Footer() {
 
           {/* Policies */}
           <div className="lg:col-span-2">
-            <h3 className="font-display font-semibold text-sm text-brand-ink mb-3.5 flex items-center gap-1.5">
-              <FileText className="w-3.5 h-3.5 text-brand-green shrink-0" aria-hidden="true" />
-              <span>Policies</span>
+            <h3 className="font-display font-bold text-sm text-brand-yellow mb-3.5 tracking-wide">
+              Policies
             </h3>
-            <ul className="space-y-2 text-sm text-brand-muted">
+            <ul className="space-y-2.5 text-sm text-violet-100/80">
               <li>
-                <Link to="/terms" className="hover:text-brand-green transition-colors">
-                  Terms of Service
+                <Link to="/terms" className="hover:text-brand-yellow transition-colors">
+                  Terms of service
                 </Link>
               </li>
               <li>
-                <Link to="/privacy" className="hover:text-brand-green transition-colors">
-                  Privacy Policy
+                <Link to="/privacy" className="hover:text-brand-yellow transition-colors">
+                  Privacy policy
                 </Link>
               </li>
               <li>
-                <Link to="/cookies" className="hover:text-brand-green transition-colors">
-                  Cookie Policy
+                <Link to="/buyer-policy" className="hover:text-brand-yellow transition-colors">
+                  Buyer protection
                 </Link>
               </li>
               <li>
-                <Link to="/buyer-policy" className="hover:text-brand-green transition-colors">
-                  Buyer Policy
+                <Link to="/seller-policy" className="hover:text-brand-yellow transition-colors">
+                  Seller policy
                 </Link>
               </li>
               <li>
-                <Link to="/seller-policy" className="hover:text-brand-green transition-colors">
-                  Seller Policy
+                <Link to="/returns" className="hover:text-brand-yellow transition-colors">
+                  Returns &amp; refunds
                 </Link>
               </li>
               <li>
-                <Link to="/returns" className="hover:text-brand-green transition-colors">
-                  Returns &amp; Refunds
-                </Link>
-              </li>
-              <li>
-                <Link to="/prohibited-items" className="hover:text-brand-green transition-colors">
-                  Prohibited Items
-                </Link>
-              </li>
-              <li>
-                <Link to="/community-guidelines" className="hover:text-brand-green transition-colors">
-                  Community Guidelines
+                <Link to="/community-guidelines" className="hover:text-brand-yellow transition-colors">
+                  Community rules
                 </Link>
               </li>
             </ul>
           </div>
 
-          {/* Ghana Locations & Controls */}
-          <div className="lg:col-span-3 space-y-4">
-            <div>
-              <h3 className="font-display font-semibold text-sm text-brand-ink mb-3.5 flex items-center gap-1.5">
-                <MapPin className="w-3.5 h-3.5 text-brand-green shrink-0" aria-hidden="true" />
-                <span>Popular Locations</span>
-              </h3>
-              <ul className="grid grid-cols-2 gap-x-3 gap-y-2 text-sm text-brand-muted">
-                {GHANA_LOCATIONS.map((loc) => (
-                  <li key={loc}>
-                    <Link
-                      to={`/?location=${encodeURIComponent(loc)}`}
-                      className="group inline-flex items-center gap-1.5 hover:text-brand-green transition-colors"
-                    >
-                      <MapPin className="w-3 h-3 text-brand-green/60 group-hover:text-brand-green shrink-0 transition-colors" aria-hidden="true" />
-                      <span className="truncate">{loc}</span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
+          {/* Ghana Locations */}
+          <div className="lg:col-span-2">
+            <h3 className="font-display font-bold text-sm text-brand-yellow mb-3.5 tracking-wide">
+              Locations
+            </h3>
+            <ul className="space-y-2 text-sm text-violet-100/80">
+              {GHANA_LOCATIONS.map((loc) => (
+                <li key={loc}>
+                  <Link
+                    to={`/?location=${encodeURIComponent(loc)}`}
+                    className="hover:text-brand-yellow transition-colors"
+                  >
+                    {loc}
+                  </Link>
+                </li>
+              ))}
+            </ul>
           </div>
         </div>
 
-        {/* Bottom Legal & Prototype Disclosure Strip */}
-        <div className="mt-10 pt-6 border-t border-brand-border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-brand-muted">
-          <p>
-            © {new Date().getFullYear()} THRIFTED Ghana. Interactive marketplace prototype — data and payments are simulated locally in your browser.
-          </p>
-          <div className="flex flex-wrap items-center gap-4">
-            <Link to="/terms" className="hover:text-brand-green transition-colors">
+        <div className="mt-12 pt-6 border-t border-white/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-violet-200/70">
+          <p>© {new Date().getFullYear()} THRIFTED Ghana. All rights reserved.</p>
+          <div className="flex flex-wrap items-center gap-5">
+            <Link to="/terms" className="hover:text-brand-yellow transition-colors">
               Terms
             </Link>
-            <Link to="/privacy" className="hover:text-brand-green transition-colors">
+            <Link to="/privacy" className="hover:text-brand-yellow transition-colors">
               Privacy
             </Link>
-            <Link to="/cookies" className="hover:text-brand-green transition-colors">
+            <Link to="/cookies" className="hover:text-brand-yellow transition-colors">
               Cookies
             </Link>
-            <Link to="/help" className="hover:text-brand-green transition-colors">
-              Help Centre
+            <Link to="/prohibited-items" className="hover:text-brand-yellow transition-colors">
+              Prohibited items
             </Link>
           </div>
         </div>

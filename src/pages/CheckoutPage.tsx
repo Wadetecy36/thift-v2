@@ -145,8 +145,8 @@ export function CheckoutPage() {
         </h1>
       </div>
 
-      <div className="mb-6 rounded-xl bg-brand-stone border border-brand-border p-4 flex items-start gap-3">
-        <ShieldAlert className="w-5 h-5 text-brand-orange shrink-0 mt-0.5" />
+      <div className="mb-7 rounded-xl bg-brand-cream px-4 py-3.5 flex items-start gap-3">
+        <ShieldAlert className="w-4 h-4 text-brand-muted shrink-0 mt-0.5" aria-hidden="true" />
         <div className="text-xs sm:text-sm text-brand-ink space-y-0.5">
           <p className="font-semibold">Simulated Mobile Money Checkout — No Real Payment Processed</p>
           <p className="text-brand-muted">

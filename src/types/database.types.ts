@@ -97,6 +97,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"listing_costs": {
+                  Row: {
+                    "acquisition_cost_pesewas": number,"cleaning_repair_cost_pesewas": number,"created_at": string,"currency": string,"listing_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "acquisition_cost_pesewas"?: number,"cleaning_repair_cost_pesewas"?: number,"created_at"?: string,"currency"?: string,"listing_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "acquisition_cost_pesewas"?: number,"cleaning_repair_cost_pesewas"?: number,"created_at"?: string,"currency"?: string,"listing_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "listing_costs_listing_id_fkey"
+      columns: ["listing_id"]
+isOneToOne: true
+      referencedRelation: "listings"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"listing_images": {
                   Row: {
                     "created_at": string,"id": string,"listing_id": string,"position": number,"storage_path": string,"updated_at": string

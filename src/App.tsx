@@ -14,6 +14,7 @@ import { AccessibilityProvider, useAccessibility } from './context/Accessibility
 import { ConsentProvider } from './context/ConsentContext';
 import { FirebaseAuthProvider } from './context/FirebaseAuthContext';
 import { MarketplaceProvider, useMarketplace } from './context/MarketplaceContext';
+import { ThemeProvider } from './context/ThemeContext';
 import { preloadMarketplaceImages } from './data/mockData';
 import { POLICY_DOCUMENTS, PolicySlug } from './data/policiesContent';
 import { RouterProvider, useRouter } from './lib/router';
@@ -190,7 +191,7 @@ function AppRoutes() {
   return (
     <>
       <LoadingScreen visible={showSplash} onComplete={handleSplashComplete} />
-      <div className="min-h-screen flex flex-col bg-brand-cream text-brand-ink pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0">
+      <div className="min-h-screen flex flex-col bg-brand-cream text-brand-ink transition-colors duration-200 pb-[calc(3.75rem+env(safe-area-inset-bottom))] md:pb-0">
         {/* Skip Links for Keyboard & Screen Reader Users */}
         <div className="sr-only focus-within:not-sr-only focus-within:fixed focus-within:top-2 focus-within:left-2 focus-within:z-[60] focus-within:flex focus-within:flex-wrap focus-within:gap-2">
           <a
@@ -281,8 +282,10 @@ function AppShell() {
 
 export default function App() {
   return (
-    <AccessibilityProvider>
-      <AppShell />
-    </AccessibilityProvider>
+    <ThemeProvider>
+      <AccessibilityProvider>
+        <AppShell />
+      </AccessibilityProvider>
+    </ThemeProvider>
   );
 }

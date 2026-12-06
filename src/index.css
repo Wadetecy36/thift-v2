@@ -1,18 +1,65 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
-@theme {
-  --color-brand-green: #6D28D9;
-  --color-brand-green-dark: #2E1065;
-  --color-brand-green-soft: #EDE9FE;
-  --color-brand-cream: #FAF8F5;
-  --color-brand-surface: #FFFFFF;
-  --color-brand-stone: #F3EFEA;
-  --color-brand-orange: #C81940;
-  --color-brand-danger: #C81940;
-  --color-brand-yellow: #FACC15;
-  --color-brand-ink: #18181B;
-  --color-brand-muted: #5A5A66;
-  --color-brand-border: #E5E1EC;
+/* Semantic Light & Dark Theme Tokens — zero !important inversion hacks */
+:root {
+  --th-primary: #6D28D9;
+  --th-primary-hover: #5B21B6;
+  --th-primary-deep: #2E1065;
+  --th-primary-soft: #EDE9FE;
+
+  --th-bg: #F3F0F8;
+  --th-surface: #FFFFFF;
+  --th-surface-alt: #FAF8FD;
+  --th-stone: #ECE8F4;
+
+  --th-accent-yellow: #FACC15;
+  --th-accent-coral: #E11D48;
+  --th-accent-emerald: #059669;
+  --th-accent-teal: #0284C7;
+  --th-accent-amber: #D97706;
+
+  --th-ink: #181424;
+  --th-muted: #58526B;
+  --th-border: #DDD6EA;
+}
+
+.dark {
+  --th-primary: #8B5CF6;
+  --th-primary-hover: #7C3AED;
+  --th-primary-deep: #1B0E38;
+  --th-primary-soft: #2A1D4A;
+
+  --th-bg: #110D1C;
+  --th-surface: #1A1529;
+  --th-surface-alt: #221B35;
+  --th-stone: #27203C;
+
+  --th-accent-yellow: #FACC15;
+  --th-accent-coral: #FB7185;
+  --th-accent-emerald: #34D399;
+  --th-accent-teal: #38BDF8;
+  --th-accent-amber: #FBBF24;
+
+  --th-ink: #F4F1FA;
+  --th-muted: #A9A0C2;
+  --th-border: #332B4C;
+}
+
+@theme inline {
+  --color-brand-green: var(--th-primary);
+  --color-brand-green-dark: var(--th-primary-deep);
+  --color-brand-green-soft: var(--th-primary-soft);
+  --color-brand-cream: var(--th-bg);
+  --color-brand-surface: var(--th-surface);
+  --color-brand-stone: var(--th-stone);
+  --color-brand-orange: var(--th-accent-coral);
+  --color-brand-danger: var(--th-accent-coral);
+  --color-brand-yellow: var(--th-accent-yellow);
+  --color-brand-emerald: var(--th-accent-emerald);
+  --color-brand-ink: var(--th-ink);
+  --color-brand-muted: var(--th-muted);
+  --color-brand-border: var(--th-border);
 
   --font-display: "Plus Jakarta Sans", "DM Sans", system-ui, -apple-system, sans-serif;
   --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
@@ -21,8 +68,8 @@
 
 @layer base {
   html {
-    background-color: #FAF8F5;
-    color: #18181B;
+    background-color: var(--th-bg);
+    color: var(--th-ink);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -32,15 +79,17 @@
   body {
     margin: 0;
     min-height: 100vh;
-    background-color: #FAF8F5;
-    color: #18181B;
+    background-color: var(--th-bg);
+    color: var(--th-ink);
     overflow-x: hidden;
-    -webkit-tap-highlight-color: rgba(109, 40, 217, 0.14);
+    transition: background-color 180ms ease, color 180ms ease;
+    -webkit-tap-highlight-color: rgba(109, 40, 217, 0.16);
   }
 
   h1, h2, h3, h4 {
     font-family: var(--font-display);
     text-wrap: balance;
+    letter-spacing: -0.02em;
   }
 
   a,
@@ -56,35 +105,40 @@
   select:focus-visible,
   textarea:focus-visible,
   [tabindex]:focus-visible {
-    outline: 2px solid #6D28D9;
+    outline: 2px solid var(--th-primary);
     outline-offset: 2px;
+  }
+
+  select option {
+    background-color: var(--th-surface);
+    color: var(--th-ink);
   }
 }
 
-/* Reusable Marketplace Typography Hierarchy Tokens (DM Sans / Plus Jakarta Sans) */
+/* Reusable Marketplace Typography Hierarchy Tokens */
 @layer components {
   .type-h1 {
     font-family: var(--font-display);
     font-size: 1.75rem;
-    line-height: 1.2;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    color: var(--color-brand-ink);
+    line-height: 1.15;
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    color: var(--th-ink);
   }
 
   @media (min-width: 640px) {
     .type-h1 {
-      font-size: 2rem;
+      font-size: 2.25rem;
     }
   }
 
   .type-h2 {
     font-family: var(--font-display);
     font-size: 1.25rem;
-    line-height: 1.3;
-    font-weight: 600;
-    letter-spacing: -0.015em;
-    color: var(--color-brand-ink);
+    line-height: 1.25;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--th-ink);
   }
 
   @media (min-width: 640px) {
@@ -97,22 +151,23 @@
     font-family: var(--font-sans);
     font-size: 0.875rem;
     line-height: 1.35;
-    font-weight: 500;
-    color: var(--color-brand-ink);
+    font-weight: 600;
+    color: var(--th-ink);
   }
 
   @media (min-width: 640px) {
     .type-product-title {
-      font-size: 1rem;
+      font-size: 0.9375rem;
     }
   }
 
   .type-price {
     font-family: var(--font-display);
     font-size: 1rem;
-    line-height: 1.25;
-    font-weight: 700;
+    line-height: 1.2;
+    font-weight: 800;
     font-variant-numeric: tabular-nums;
+    color: var(--th-primary);
   }
 
   @media (min-width: 640px) {
@@ -123,56 +178,32 @@
 
   .type-body {
     font-family: var(--font-sans);
-    font-size: 0.875rem;
+    font-size: 0.9375rem;
     line-height: 1.6;
     font-weight: 400;
-    color: var(--color-brand-ink);
-  }
-
-  @media (min-width: 640px) {
-    .type-body {
-      font-size: 1rem;
-    }
+    color: var(--th-ink);
   }
 
   .type-support {
     font-family: var(--font-sans);
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     line-height: 1.45;
-    color: var(--color-brand-muted);
-  }
-
-  @media (min-width: 640px) {
-    .type-support {
-      font-size: 0.875rem;
-    }
+    color: var(--th-muted);
   }
 
   .type-label {
     font-family: var(--font-sans);
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     line-height: 1.35;
-    font-weight: 500;
-    color: var(--color-brand-ink);
-  }
-
-  @media (min-width: 640px) {
-    .type-label {
-      font-size: 0.875rem;
-    }
+    font-weight: 600;
+    color: var(--th-ink);
   }
 
   .type-btn {
     font-family: var(--font-sans);
     font-size: 0.875rem;
     line-height: 1.2;
-    font-weight: 600;
-  }
-
-  @media (min-width: 640px) {
-    .type-btn {
-      font-size: 0.9375rem;
-    }
+    font-weight: 700;
   }
 }
 
@@ -191,12 +222,18 @@ html.a11y-large-text {
 }
 
 html.a11y-high-contrast {
-  --color-brand-green: #4C1D95;
-  --color-brand-green-dark: #1E0B4B;
-  --color-brand-orange: #9F1239;
-  --color-brand-danger: #9F1239;
-  --color-brand-muted: #27272A;
-  --color-brand-border: #3F3F46;
+  --th-primary: #4C1D95;
+  --th-primary-deep: #1E0B4B;
+  --th-accent-coral: #9F1239;
+  --th-muted: #27272A;
+  --th-border: #3F3F46;
+}
+
+html.dark.a11y-high-contrast {
+  --th-primary: #C4B5FD;
+  --th-accent-coral: #FDA4AF;
+  --th-muted: #E4E4E7;
+  --th-border: #A1A1AA;
 }
 
 html.a11y-high-contrast a:focus-visible,
@@ -205,7 +242,7 @@ html.a11y-high-contrast input:focus-visible,
 html.a11y-high-contrast select:focus-visible,
 html.a11y-high-contrast textarea:focus-visible,
 html.a11y-high-contrast [tabindex]:focus-visible {
-  outline: 3px solid #18181B;
+  outline: 3px solid var(--th-ink);
   outline-offset: 2px;
   box-shadow: 0 0 0 5px #FACC15;
 }

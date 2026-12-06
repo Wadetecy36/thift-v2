@@ -19,6 +19,8 @@ import {
   validateCartBeforeCheckout,
 } from '../lib/marketplaceRules';
 import { clearRecentSearches } from '../lib/recommendations';
+import { readSupabaseConfig, type SupabaseEnvironment } from '../lib/supabase/client';
+import { fetchPublicStorefrontCatalog } from '../lib/supabase/inventory';
 import {
   CartItem,
   Category,
@@ -109,6 +111,10 @@ export interface CheckoutInput {
 interface MarketplaceContextValue {
   products: Product[];
   sellers: Seller[];
+  catalogLoading: boolean;
+  catalogError: string | null;
+  catalogSource: 'supabase' | 'local';
+  refreshStorefrontCatalog: () => Promise<void>;
   cart: CartItem[];
   wishlist: string[];
   recentlyViewed: string[];
@@ -199,11 +205,29 @@ const MarketplaceContext = createContext<MarketplaceContextValue | null>(null);
 
 export const DEMO_SELLER_ID = 'seller-ama';
 
+function isSupabaseConfigured(): boolean {
+  try {
+    readSupabaseConfig(import.meta.env as unknown as SupabaseEnvironment);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function MarketplaceProvider({ children }: { children: React.ReactNode }) {
   const { consent, hasConsentFor } = useConsent();
   const functionalConsent = hasConsentFor('functional');
+  const supabaseEnabled = useMemo(() => isSupabaseConfigured(), []);
+  const catalogSource: 'supabase' | 'local' = supabaseEnabled ? 'supabase' : 'local';
+
+  const [catalogLoading, setCatalogLoading] = useState<boolean>(supabaseEnabled);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [liveSellers, setLiveSellers] = useState<Seller[]>([]);
 
   const [products, setProducts] = useState<Product[]>(() => {
+    if (supabaseEnabled) {
+      return [];
+    }
     const stored = loadFromStorage<Product[]>(STORAGE_KEYS.products, INITIAL_PRODUCTS);
     const seedPhotoMap = new Map(INITIAL_PRODUCTS.map((p) => [p.id, p.imageUrl]));
     return stored.map((item) => {
@@ -281,32 +305,60 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const [offerModalProductId, setOfferModalProductId] = useState<string | null>(null);
   const activeChatSellerIdRef = useRef<string | null>(null);
 
-  const sellers = useMemo<Seller[]>(
-    () =>
-      INITIAL_SELLERS.map((s) =>
-        s.id === DEMO_SELLER_ID && user?.id === 'user-demo-ama'
-          ? {
-              ...s,
-              name: user.name || s.name,
-              shopName: user.shopName || s.shopName,
-              location: user.location || s.location,
-              bio: user.bio || s.bio,
-            }
-          : s
-      ),
-    [user]
-  );
+  const refreshStorefrontCatalog = useCallback(async () => {
+    if (!supabaseEnabled) return;
+    setCatalogLoading(true);
+    setCatalogError(null);
+    try {
+      const catalog = await fetchPublicStorefrontCatalog();
+      setProducts(catalog.products);
+      setLiveSellers(catalog.sellers);
+    } catch (err) {
+      setCatalogError(
+        err instanceof Error
+          ? err.message
+          : 'Could not load published products from Supabase.'
+      );
+      setProducts([]);
+    } finally {
+      setCatalogLoading(false);
+    }
+  }, [supabaseEnabled]);
+
+  useEffect(() => {
+    if (supabaseEnabled) {
+      void refreshStorefrontCatalog();
+    }
+  }, [supabaseEnabled, refreshStorefrontCatalog]);
+
+  const sellers = useMemo<Seller[]>(() => {
+    if (supabaseEnabled) {
+      return liveSellers;
+    }
+    return INITIAL_SELLERS.map((s) =>
+      s.id === DEMO_SELLER_ID && user?.id === 'user-demo-ama'
+        ? {
+            ...s,
+            name: user.name || s.name,
+            shopName: user.shopName || s.shopName,
+            location: user.location || s.location,
+            bio: user.bio || s.bio,
+          }
+        : s
+    );
+  }, [supabaseEnabled, liveSellers, user]);
 
   const currentBuyerId = user?.id || 'buyer-demo';
   const currentBuyerName = user?.name || 'Demo Shopper';
 
   useEffect(() => {
+    if (supabaseEnabled) return;
     try {
       localStorage.setItem(STORAGE_KEYS.products, JSON.stringify(products));
     } catch {
       // Ignore quota errors
     }
-  }, [products]);
+  }, [products, supabaseEnabled]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.cart, JSON.stringify(cart));
@@ -1498,6 +1550,10 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const value: MarketplaceContextValue = {
     products,
     sellers,
+    catalogLoading,
+    catalogError,
+    catalogSource,
+    refreshStorefrontCatalog,
     cart,
     wishlist,
     recentlyViewed,

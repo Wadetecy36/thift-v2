@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { ArrowRight, Handshake, MapPin, ShoppingBag, Trash2 } from 'lucide-react';
+import { ArrowRight, Handshake, MapPin, Trash2 } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { formatCedi } from '../lib/format';
 import { getRecommendationsForSeeds } from '../lib/recommendations';
@@ -8,6 +8,7 @@ import { Product } from '../types/marketplace';
 import { ProductCard } from '../components/ProductCard';
 import { ProductMedia } from '../components/ProductMedia';
 import { RecentlyViewedShelf } from '../components/RecentlyViewedShelf';
+import { EmptyCartIllustration } from '../components/ThriftedIllustrations';
 
 export function CartPage() {
   const {
@@ -59,17 +60,15 @@ export function CartPage() {
   if (detailedItems.length === 0) {
     return (
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 space-y-12">
-        <div className="max-w-xl mx-auto py-6 text-center space-y-4">
-          <div className="w-12 h-12 rounded-xl bg-brand-green-soft text-brand-green flex items-center justify-center mx-auto">
-            <ShoppingBag className="w-6 h-6" />
-          </div>
-          <h1 className="font-display font-bold text-2xl text-brand-ink">Your cart is empty</h1>
+        <div className="max-w-xl mx-auto rounded-3xl bg-brand-surface border border-brand-border px-6 py-10 sm:p-12 text-center space-y-4 shadow-xs">
+          <EmptyCartIllustration className="w-32 h-26 mx-auto" />
+          <h1 className="font-display font-extrabold text-2xl text-brand-ink">Your cart is empty</h1>
           <p className="text-sm text-brand-muted max-w-md mx-auto">
             Browse clothing, shoes, bags, and vintage pieces listed by sellers across Ghana.
           </p>
           <Link
             to="/"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-sm font-semibold transition-colors"
+            className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-brand-green hover:bg-brand-green-dark text-white text-sm font-bold transition-colors"
           >
             Browse listings
             <ArrowRight className="w-4 h-4" />
@@ -93,18 +92,18 @@ export function CartPage() {
       <div>
         <h1 className="font-display font-bold text-2xl sm:text-3xl text-brand-ink mb-6">Shopping Cart</h1>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          <div className="lg:col-span-8 space-y-4">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+          <div className="lg:col-span-8 bg-brand-surface border border-brand-border rounded-2xl divide-y divide-brand-border px-4 sm:px-6 shadow-xs">
             {detailedItems.map(({ product, quantity, agreedPrice, offerId }) => {
               const unitPrice = agreedPrice ?? product.price;
               return (
                 <div
                   key={product.id}
-                  className="bg-brand-surface border border-brand-border rounded-xl p-4 flex gap-4 items-start"
+                  className="py-5 flex gap-4 sm:gap-5 items-start"
                 >
                   <Link
                     to={`/product/${product.id}`}
-                    className="w-24 sm:w-28 aspect-[4/3] rounded-lg overflow-hidden bg-brand-stone shrink-0 border border-brand-border"
+                    className="w-24 sm:w-28 aspect-[4/5] rounded-xl overflow-hidden bg-brand-stone shrink-0"
                   >
                     <ProductMedia
                       imageUrl={product.images?.[0] || product.imageUrl}
@@ -197,7 +196,7 @@ export function CartPage() {
             })}
           </div>
 
-          <aside className="lg:col-span-4 bg-brand-surface border border-brand-border rounded-xl p-5 sm:p-6 space-y-4 lg:sticky lg:top-20">
+          <aside className="lg:col-span-4 bg-brand-surface border border-brand-border rounded-2xl p-6 space-y-4 lg:sticky lg:top-24 shadow-xs">
             <h2 className="font-display font-bold text-lg text-brand-ink">Order summary</h2>
 
             <div className="space-y-2.5 text-sm border-b border-brand-border pb-4">

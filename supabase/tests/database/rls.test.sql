@@ -1,7 +1,35 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select plan(73);
+select plan(81);
+
+create or replace function pg_temp.try_upsert_listing_cost(
+  target_listing_id uuid,
+  acq_pesewas integer,
+  clean_pesewas integer
+)
+returns integer
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+begin
+  insert into public.listing_costs (
+    listing_id,
+    acquisition_cost_pesewas,
+    cleaning_repair_cost_pesewas,
+    currency
+  )
+  values (target_listing_id, acq_pesewas, clean_pesewas, 'GHS')
+  on conflict (listing_id) do update
+    set acquisition_cost_pesewas = excluded.acquisition_cost_pesewas,
+        cleaning_repair_cost_pesewas = excluded.cleaning_repair_cost_pesewas;
+  return 1;
+exception
+  when insufficient_privilege then
+    return 0;
+end;
+$$;
 
 create or replace function pg_temp.try_insert_cross_seller_profile()
 returns integer
@@ -1053,6 +1081,71 @@ select is(
   public.is_thrifted_admin(),
   false,
   'empty or whitespace JWT subject fails is_thrifted_admin()'
+);
+
+-- Live inventory internal cost ledger (`public.listing_costs`) and admin visibility tests
+reset role;
+set local role anon;
+select set_config('request.jwt.claims', '', true);
+select is(
+  (select count(*)::integer from public.listing_costs),
+  0,
+  'unauthenticated anon cannot read public.listing_costs'
+);
+select is(
+  pg_temp.try_upsert_listing_cost('20000000-0000-0000-0000-000000000001', 3500, 500),
+  0,
+  'unauthenticated anon cannot insert into public.listing_costs'
+);
+
+reset role;
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"firebase-seller-a","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  (select count(*)::integer from public.listing_costs),
+  0,
+  'ordinary Firebase user cannot read public.listing_costs even for own listing'
+);
+select is(
+  pg_temp.try_upsert_listing_cost('20000000-0000-0000-0000-000000000001', 3500, 500),
+  0,
+  'ordinary Firebase user cannot insert or update public.listing_costs'
+);
+
+reset role;
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"DXKaXE98rVNVhAgPApxIZDdNgNJ2","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  pg_temp.try_upsert_listing_cost('20000000-0000-0000-0000-000000000001', 3500, 500),
+  1,
+  'registered administrator can insert public.listing_costs under anon role'
+);
+select is(
+  (select acquisition_cost_pesewas
+   from public.listing_costs
+   where listing_id = '20000000-0000-0000-0000-000000000001'),
+  3500,
+  'registered administrator can read public.listing_costs'
+);
+select is(
+  pg_temp.try_upsert_listing_cost('20000000-0000-0000-0000-000000000001', 3500, 750),
+  1,
+  'registered administrator can update public.listing_costs'
+);
+select is(
+  (select count(*)::integer
+   from public.listings
+   where id = '20000000-0000-0000-0000-000000000002'),
+  1,
+  'registered administrator can read another sellers non-public listing'
 );
 
 select * from finish();

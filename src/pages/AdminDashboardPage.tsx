@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   BarChart3,
@@ -7,18 +7,29 @@ import {
   Loader2,
   LogOut,
   Menu,
+  Moon,
+  Plus,
   Receipt,
   RefreshCw,
   Settings,
   ShieldAlert,
   ShieldCheck,
   ShoppingBag,
+  Sun,
   Users,
   Wallet,
   X,
 } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
+import { AdminInventoryPanel } from '../components/admin/AdminInventoryPanel';
+import { AdminProductForm } from '../components/admin/AdminProductForm';
 import { useFirebaseAuth } from '../context/FirebaseAuthContext';
+import { useMarketplace } from '../context/MarketplaceContext';
+import { useTheme } from '../context/ThemeContext';
+import {
+  computeInventorySummaryMetrics,
+  formatPesewasAsGhs,
+} from '../lib/inventoryMath';
 import { Link, useRouter } from '../lib/router';
 import {
   checkCurrentAdminAuthorization,
@@ -26,6 +37,20 @@ import {
   type AdminAuthorizationStatus,
   type AdminRecord,
 } from '../lib/supabase/admin';
+import {
+  createAdminProduct,
+  deleteAdminProduct,
+  fetchAdminCategories,
+  fetchAdminInventory,
+  updateAdminProduct,
+  updateAdminProductStatus,
+  updateAdminProductStock,
+  type AdminInventoryItem,
+  type DbCategory,
+  type InventoryImageMutation,
+  type ListingStatus,
+  type SaveAdminProductInput,
+} from '../lib/supabase/inventory';
 
 export type AdminSectionId =
   | 'overview'
@@ -49,35 +74,23 @@ export const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
   {
     id: 'overview',
     label: 'Overview',
-    description: 'Central workspace for THRIFTED operations and administrator status.',
+    description: 'Central workspace for THRIFTED operations and live inventory health.',
     icon: LayoutDashboard,
-    plannedModules: [
-      'Live order volume and fulfillment queue once orders move to PostgreSQL.',
-      'Active listing moderation alerts and recent seller submissions.',
-      'Daily settlement and payout readiness summary in GHS.',
-    ],
+    plannedModules: [],
   },
   {
     id: 'inventory',
     label: 'Inventory',
-    description: 'Track stock levels, single-item reservations, and warehouse or bale intake.',
+    description: 'Search, filter, update stock, publish, archive, or remove live Supabase listings.',
     icon: Boxes,
-    plannedModules: [
-      'Stock ledger synced with published and reserved listings.',
-      'Low-stock and sold-out archival controls.',
-      'Batch intake and condition verification logs.',
-    ],
+    plannedModules: [],
   },
   {
     id: 'products',
     label: 'Products',
-    description: 'Review, moderate, and organize marketplace listings and categories.',
+    description: 'Create and edit second-hand products with photos, costs, margins, and stock.',
     icon: ShoppingBag,
-    plannedModules: [
-      'Moderation queue for draft, published, paused, and removed listings.',
-      'Category taxonomy and condition standard controls.',
-      'Product image review backed by private Storage ownership rules.',
-    ],
+    plannedModules: [],
   },
   {
     id: 'orders',
@@ -147,6 +160,8 @@ function formatRoleLabel(role: string | undefined): string {
 
 export function AdminDashboardPage() {
   const { user, loading: authLoading, signOut } = useFirebaseAuth();
+  const { showToast, refreshStorefrontCatalog } = useMarketplace();
+  const { isDark, toggleTheme } = useTheme();
   const { query, navigate } = useRouter();
 
   const [adminStatus, setAdminStatus] = useState<AdminAuthorizationStatus>('loading');
@@ -154,6 +169,13 @@ export function AdminDashboardPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [checkAttempt, setCheckAttempt] = useState(0);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  // Live Supabase inventory & categories state
+  const [categories, setCategories] = useState<DbCategory[]>([]);
+  const [inventoryItems, setInventoryItems] = useState<AdminInventoryItem[]>([]);
+  const [inventoryLoading, setInventoryLoading] = useState(false);
+  const [inventoryError, setInventoryError] = useState<string | null>(null);
+  const [editingItem, setEditingItem] = useState<AdminInventoryItem | null>(null);
 
   const requestedSection = query.get('section');
   const activeSectionId: AdminSectionId = isAdminSectionId(requestedSection)
@@ -205,6 +227,27 @@ export function AdminDashboardPage() {
     };
   }, [authLoading, user, checkAttempt]);
 
+  const loadLiveInventory = useCallback(async () => {
+    setInventoryLoading(true);
+    setInventoryError(null);
+    try {
+      const [cats, items] = await Promise.all([
+        fetchAdminCategories(),
+        fetchAdminInventory(),
+      ]);
+      setCategories(cats);
+      setInventoryItems(items);
+    } catch (err) {
+      setInventoryError(
+        err instanceof Error
+          ? err.message
+          : 'Could not load live inventory from Supabase.'
+      );
+    } finally {
+      setInventoryLoading(false);
+    }
+  }, []);
+
   const decision = resolveAdminRouteDecision({
     authLoading,
     user,
@@ -214,10 +257,21 @@ export function AdminDashboardPage() {
   });
 
   useEffect(() => {
+    if (decision.kind === 'authorized') {
+      void loadLiveInventory();
+    }
+  }, [decision.kind, loadLiveInventory]);
+
+  useEffect(() => {
     if (decision.kind === 'redirect-login') {
       navigate(decision.target);
     }
   }, [decision, navigate]);
+
+  const metrics = useMemo(
+    () => computeInventorySummaryMetrics(inventoryItems),
+    [inventoryItems]
+  );
 
   const handleRetry = useCallback(() => {
     setCheckAttempt((attempt) => attempt + 1);
@@ -226,9 +280,119 @@ export function AdminDashboardPage() {
   const handleSelectSection = useCallback(
     (sectionId: AdminSectionId) => {
       setMobileNavOpen(false);
+      if (sectionId !== 'products') {
+        setEditingItem(null);
+      }
       navigate(sectionId === 'overview' ? '/admin' : `/admin?section=${sectionId}`);
     },
     [navigate]
+  );
+
+  const handleStartCreateProduct = useCallback(() => {
+    setEditingItem(null);
+    setMobileNavOpen(false);
+    navigate('/admin?section=products');
+  }, [navigate]);
+
+  const handleStartEditProduct = useCallback(
+    (item: AdminInventoryItem) => {
+      setEditingItem(item);
+      setMobileNavOpen(false);
+      navigate('/admin?section=products');
+    },
+    [navigate]
+  );
+
+  const handleSaveProduct = useCallback(
+    async (
+      input: SaveAdminProductInput,
+      imageMutation: InventoryImageMutation<File>,
+      editingId?: string
+    ) => {
+      const saved = editingId
+        ? await updateAdminProduct(editingId, input, imageMutation)
+        : await createAdminProduct(input, imageMutation);
+
+      setInventoryItems((prev) => {
+        if (editingId) {
+          return prev.map((row) => (row.id === saved.id ? saved : row));
+        }
+        return [saved, ...prev];
+      });
+      setEditingItem(null);
+      void refreshStorefrontCatalog();
+      showToast(
+        editingId
+          ? `Updated "${saved.title}".`
+          : saved.status === 'published'
+            ? `Published "${saved.title}" to the live storefront.`
+            : `Saved "${saved.title}" as draft.`,
+        'success'
+      );
+      navigate('/admin?section=inventory');
+    },
+    [navigate, refreshStorefrontCatalog, showToast]
+  );
+
+  const handleUpdateStock = useCallback(
+    async (item: AdminInventoryItem, nextStock: number) => {
+      try {
+        const updated = await updateAdminProductStock(item.id, nextStock);
+        setInventoryItems((prev) =>
+          prev.map((row) => (row.id === updated.id ? updated : row))
+        );
+        void refreshStorefrontCatalog();
+        showToast(`Stock for "${updated.title}" set to ${updated.stock}.`, 'success');
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'Failed to update stock.',
+          'error'
+        );
+      }
+    },
+    [refreshStorefrontCatalog, showToast]
+  );
+
+  const handleUpdateStatus = useCallback(
+    async (item: AdminInventoryItem, nextStatus: ListingStatus) => {
+      try {
+        const updated = await updateAdminProductStatus(item.id, nextStatus);
+        setInventoryItems((prev) =>
+          prev.map((row) => (row.id === updated.id ? updated : row))
+        );
+        void refreshStorefrontCatalog();
+        const label =
+          nextStatus === 'published'
+            ? 'published'
+            : nextStatus === 'removed'
+              ? 'archived'
+              : nextStatus;
+        showToast(`"${updated.title}" marked as ${label}.`, 'success');
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'Failed to update status.',
+          'error'
+        );
+      }
+    },
+    [refreshStorefrontCatalog, showToast]
+  );
+
+  const handleDeleteProduct = useCallback(
+    async (item: AdminInventoryItem) => {
+      try {
+        await deleteAdminProduct(item.id);
+        setInventoryItems((prev) => prev.filter((row) => row.id !== item.id));
+        void refreshStorefrontCatalog();
+        showToast(`Deleted "${item.title}" and its stored images.`, 'info');
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'Failed to delete product.',
+          'error'
+        );
+      }
+    },
+    [refreshStorefrontCatalog, showToast]
   );
 
   const handleSignOut = useCallback(async () => {
@@ -348,7 +512,7 @@ export function AdminDashboardPage() {
           className="w-full max-w-lg bg-brand-surface border border-brand-border rounded-2xl p-8 space-y-6 shadow-sm"
         >
           <div className="flex items-start gap-4">
-            <div className="w-12 h-12 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 shrink-0 flex items-center justify-center">
+            <div className="w-12 h-12 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 text-amber-800 dark:text-amber-300 shrink-0 flex items-center justify-center">
               <ShieldAlert className="w-6 h-6" aria-hidden="true" />
             </div>
             <div className="space-y-1.5">
@@ -389,13 +553,13 @@ export function AdminDashboardPage() {
       {/* Desktop Sidebar */}
       <aside
         aria-label="Admin navigation"
-        className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-brand-green-dark text-white border-r border-white/10"
+        className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-[#220B4D] dark:bg-[#130926] text-white border-r border-white/10"
       >
         <div className="px-5 py-5 border-b border-white/10 flex items-center justify-between">
           <Link to="/" ariaLabel="THRIFTED storefront home" className="focus:outline-none">
             <BrandLogo size="sm" tone="light" />
           </Link>
-          <span className="text-[11px] font-mono uppercase tracking-wider px-2 py-0.5 rounded bg-brand-yellow text-brand-green-dark font-semibold">
+          <span className="text-[11px] font-mono uppercase tracking-wider px-2 py-0.5 rounded bg-brand-yellow text-[#181424] font-bold">
             Admin
           </span>
         </div>
@@ -410,14 +574,27 @@ export function AdminDashboardPage() {
                 type="button"
                 onClick={() => handleSelectSection(item.id)}
                 aria-current={isActive ? 'page' : undefined}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer min-h-[44px] ${
+                className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer min-h-[44px] ${
                   isActive
-                    ? 'bg-white text-brand-green-dark font-semibold shadow-sm'
+                    ? 'bg-white text-[#2E1065] font-bold shadow-sm'
                     : 'text-white/80 hover:text-white hover:bg-white/10'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" aria-hidden={true} />
-                <span>{item.label}</span>
+                <span className="flex items-center gap-3">
+                  <Icon className="w-4 h-4 shrink-0" aria-hidden={true} />
+                  <span>{item.label}</span>
+                </span>
+                {item.id === 'inventory' && inventoryItems.length > 0 && (
+                  <span
+                    className={`text-[11px] font-mono px-1.5 py-0.5 rounded ${
+                      isActive
+                        ? 'bg-brand-green-soft text-brand-green-dark'
+                        : 'bg-white/15 text-white'
+                    }`}
+                  >
+                    {metrics.totalListings}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -463,12 +640,12 @@ export function AdminDashboardPage() {
           />
           <aside
             aria-label="Mobile admin navigation"
-            className="relative w-72 max-w-[85vw] bg-brand-green-dark text-white flex flex-col shadow-xl"
+            className="relative w-72 max-w-[85vw] bg-[#220B4D] dark:bg-[#130926] text-white flex flex-col shadow-xl"
           >
             <div className="px-4 py-4 border-b border-white/10 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <BrandLogo size="sm" tone="light" />
-                <span className="text-[11px] font-mono uppercase tracking-wider px-2 py-0.5 rounded bg-brand-yellow text-brand-green-dark font-semibold">
+                <span className="text-[11px] font-mono uppercase tracking-wider px-2 py-0.5 rounded bg-brand-yellow text-[#181424] font-bold">
                   Admin
                 </span>
               </div>
@@ -541,13 +718,40 @@ export function AdminDashboardPage() {
                 Master Admin Dashboard
               </p>
               <h1 className="font-display font-bold text-lg sm:text-xl text-brand-ink truncate mt-1">
-                {activeSection.label}
+                {activeSectionId === 'products'
+                  ? editingItem
+                    ? 'Edit Product'
+                    : 'Create Product'
+                  : activeSection.label}
               </h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
-            <span className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-brand-green-soft text-brand-green-dark">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              className="w-10 h-10 rounded-lg border border-brand-border bg-brand-cream hover:border-brand-green text-brand-ink inline-flex items-center justify-center transition-colors cursor-pointer"
+            >
+              {isDark ? (
+                <Sun className="w-4 h-4 text-brand-yellow" aria-hidden="true" />
+              ) : (
+                <Moon className="w-4 h-4 text-brand-green" aria-hidden="true" />
+              )}
+            </button>
+            {activeSectionId !== 'products' && (
+              <button
+                type="button"
+                onClick={handleStartCreateProduct}
+                className="hidden sm:inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg bg-brand-green text-white text-xs font-semibold hover:bg-brand-green-dark transition-colors cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                Add product
+              </button>
+            )}
+            <span className="hidden md:inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-brand-green-soft text-brand-green-dark dark:text-violet-200">
               <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
               {roleLabel}
             </span>
@@ -560,104 +764,317 @@ export function AdminDashboardPage() {
           </div>
         </header>
 
-        <main id="main-content" tabIndex={-1} className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto space-y-6 focus:outline-none">
-          <section className="bg-brand-surface border border-brand-border rounded-2xl p-6 sm:p-8 space-y-5">
-            <div className="flex items-start gap-4">
-              <div className="w-12 h-12 rounded-xl bg-brand-green-soft text-brand-green shrink-0 flex items-center justify-center">
-                <ActiveIcon className="w-6 h-6" aria-hidden={true} />
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto space-y-6 focus:outline-none"
+        >
+          {/* LIVE OVERVIEW */}
+          {activeSectionId === 'overview' && (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-display font-bold text-xl text-brand-ink">
+                    Live Inventory Overview
+                  </h2>
+                  <p className="text-xs text-brand-muted mt-0.5">
+                    Calculated directly from Supabase <code className="font-mono">listings</code>{' '}
+                    and <code className="font-mono">listing_costs</code> (integer pesewas, GHS).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void loadLiveInventory()}
+                  disabled={inventoryLoading}
+                  className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-xl border border-brand-border bg-brand-surface text-xs font-semibold text-brand-ink hover:bg-brand-stone cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${inventoryLoading ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  Refresh
+                </button>
               </div>
-              <div className="space-y-1.5 min-w-0">
-                <h2 className="font-display font-bold text-xl sm:text-2xl text-brand-ink">
-                  {activeSection.label}
-                </h2>
-                <p className="text-sm text-brand-muted leading-relaxed max-w-2xl">
-                  {activeSection.description}
-                </p>
-              </div>
-            </div>
 
-            <div className="rounded-xl bg-brand-stone border border-brand-border p-5 space-y-3">
-              <p className="text-xs font-semibold uppercase tracking-wider text-brand-muted">
-                Foundation shell — awaiting live data integration
-              </p>
-              <p className="text-sm text-brand-ink leading-relaxed">
-                No placeholder business metrics are displayed here. Connect the corresponding
-                PostgreSQL tables and RLS policies to activate live figures in this workspace.
-              </p>
-              <ul className="space-y-2 pt-1 text-sm text-brand-muted">
-                {activeSection.plannedModules.map((moduleText) => (
-                  <li key={moduleText} className="flex items-start gap-2.5">
-                    <span
-                      className="mt-2 w-1.5 h-1.5 rounded-full bg-brand-green shrink-0"
-                      aria-hidden="true"
-                    />
-                    <span>{moduleText}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </section>
+              {inventoryError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-brand-danger"
+                >
+                  {inventoryError}
+                </div>
+              )}
+
+              <section
+                aria-label="Live inventory metrics"
+                className="bg-brand-surface border border-brand-border rounded-xl overflow-hidden grid grid-cols-2 lg:grid-cols-6 divide-y lg:divide-y-0 divide-x divide-brand-border"
+              >
+                <div className="px-4 py-3.5 space-y-0.5">
+                  <div className="text-xs text-brand-muted">Active listings</div>
+                  <div className="font-display font-bold text-xl text-brand-ink tabular-nums">
+                    {inventoryLoading ? '—' : metrics.totalListings}
+                  </div>
+                  <div className="text-[11px] text-brand-muted tabular-nums">
+                    {metrics.totalUnitsInStock} units
+                  </div>
+                </div>
+
+                <div className="px-4 py-3.5 space-y-0.5">
+                  <div className="text-xs text-brand-muted">Published</div>
+                  <div className="font-display font-bold text-xl text-emerald-700 tabular-nums">
+                    {inventoryLoading ? '—' : metrics.publishedCount}
+                  </div>
+                  <div className="text-[11px] text-brand-muted">Live if stock &gt; 0</div>
+                </div>
+
+                <div className="px-4 py-3.5 space-y-0.5">
+                  <div className="text-xs text-brand-muted">Draft / paused</div>
+                  <div className="font-display font-bold text-xl text-amber-700 tabular-nums">
+                    {inventoryLoading ? '—' : metrics.draftOrUnpublishedCount}
+                  </div>
+                  <div className="text-[11px] text-brand-muted">Hidden</div>
+                </div>
+
+                <div className="px-4 py-3.5 space-y-0.5">
+                  <div className="text-xs text-brand-muted">Out of stock</div>
+                  <div
+                    className={`font-display font-bold text-xl tabular-nums ${
+                      metrics.outOfStockCount > 0 ? 'text-brand-danger' : 'text-brand-ink'
+                    }`}
+                  >
+                    {inventoryLoading ? '—' : metrics.outOfStockCount}
+                  </div>
+                  <div className="text-[11px] text-brand-muted">Stock = 0</div>
+                </div>
+
+                <div className="px-4 py-3.5 space-y-0.5">
+                  <div className="text-xs text-brand-muted">Total cost</div>
+                  <div className="font-display font-bold text-lg text-brand-ink tabular-nums">
+                    {inventoryLoading
+                      ? '—'
+                      : formatPesewasAsGhs(metrics.totalInventoryCostPesewas)}
+                  </div>
+                  <div className="text-[11px] text-brand-muted tabular-nums">
+                    Acq. {inventoryLoading ? '—' : formatPesewasAsGhs(metrics.totalAcquisitionCostPesewas)}
+                  </div>
+                </div>
+
+                <div className="px-4 py-3.5 space-y-0.5">
+                  <div className="text-xs text-brand-muted">Potential profit</div>
+                  <div
+                    className={`font-display font-bold text-lg tabular-nums ${
+                      metrics.totalPotentialGrossProfitPesewas < 0
+                        ? 'text-brand-danger'
+                        : 'text-brand-green-dark'
+                    }`}
+                  >
+                    {inventoryLoading
+                      ? '—'
+                      : formatPesewasAsGhs(metrics.totalPotentialGrossProfitPesewas)}
+                  </div>
+                  <div className="text-[11px] text-brand-muted tabular-nums">
+                    Rev. {inventoryLoading ? '—' : formatPesewasAsGhs(metrics.totalPotentialRevenuePesewas)}
+                  </div>
+                </div>
+              </section>
+
+              {/* Recent Live Listings Table (Direct jump to edit/inventory) */}
+              <section className="bg-brand-surface border border-brand-border rounded-xl overflow-hidden">
+                <div className="px-4 sm:px-5 py-3.5 border-b border-brand-border flex flex-wrap items-center justify-between gap-3">
+                  <h3 className="font-display font-semibold text-sm text-brand-ink">
+                    Recent inventory items
+                  </h3>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleSelectSection('inventory')}
+                      className="min-h-[36px] px-3 py-1.5 rounded-lg border border-brand-border text-xs font-medium text-brand-ink hover:bg-brand-cream cursor-pointer transition-colors"
+                    >
+                      View all ({metrics.totalListings})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleStartCreateProduct}
+                      className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-xs font-semibold cursor-pointer transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      Add product
+                    </button>
+                  </div>
+                </div>
+
+                {inventoryLoading ? (
+                  <div className="px-5 py-8 text-sm text-brand-muted text-center">
+                    Loading live inventory…
+                  </div>
+                ) : inventoryItems.length === 0 ? (
+                  <div className="px-5 py-10 text-center space-y-2.5">
+                    <p className="text-sm font-medium text-brand-ink">No products in inventory yet</p>
+                    <p className="text-xs text-brand-muted max-w-sm mx-auto">
+                      Add your first second-hand piece with photos, costs, and stock to publish it to the storefront.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead className="bg-brand-cream/80 text-xs text-brand-muted border-b border-brand-border">
+                        <tr>
+                          <th className="px-4 py-2.5 font-medium">Product</th>
+                          <th className="px-4 py-2.5 font-medium">Status</th>
+                          <th className="px-4 py-2.5 font-medium text-right">Stock</th>
+                          <th className="px-4 py-2.5 font-medium text-right">Price</th>
+                          <th className="px-4 py-2.5 font-medium text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-brand-border">
+                        {inventoryItems.slice(0, 6).map((item) => (
+                          <tr key={item.id} className="hover:bg-brand-cream/40 transition-colors">
+                            <td className="px-4 py-2.5">
+                              <div className="font-medium text-brand-ink truncate max-w-[260px]">
+                                {item.title}
+                              </div>
+                              <div className="text-xs text-brand-muted">
+                                {item.categoryName} · Size {item.size}
+                              </div>
+                            </td>
+                            <td className="px-4 py-2.5 text-xs capitalize text-brand-muted">
+                              <span
+                                className={
+                                  item.status === 'published'
+                                    ? 'text-emerald-700 font-medium'
+                                    : item.status === 'draft'
+                                      ? 'text-amber-700 font-medium'
+                                      : 'text-brand-muted'
+                                }
+                              >
+                                {item.status}
+                              </span>
+                            </td>
+                            <td className="px-4 py-2.5 text-right tabular-nums text-xs font-medium text-brand-ink">
+                              {item.stock}
+                            </td>
+                            <td className="px-4 py-2.5 text-right tabular-nums text-xs font-semibold text-brand-ink">
+                              {formatPesewasAsGhs(item.pricePesewas)}
+                            </td>
+                            <td className="px-4 py-2.5 text-right">
+                              <button
+                                type="button"
+                                onClick={() => handleStartEditProduct(item)}
+                                className="text-xs font-semibold text-brand-green hover:underline cursor-pointer"
+                              >
+                                Edit
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            </>
+          )}
+
+          {/* LIVE INVENTORY */}
+          {activeSectionId === 'inventory' && (
+            <AdminInventoryPanel
+              items={inventoryItems}
+              categories={categories}
+              loading={inventoryLoading}
+              error={inventoryError}
+              onRefresh={() => void loadLiveInventory()}
+              onCreateNew={handleStartCreateProduct}
+              onEdit={handleStartEditProduct}
+              onUpdateStock={handleUpdateStock}
+              onUpdateStatus={handleUpdateStatus}
+              onDelete={handleDeleteProduct}
+            />
+          )}
+
+          {/* LIVE PRODUCT CREATION / EDITING */}
+          {activeSectionId === 'products' && user && (
+            <AdminProductForm
+              key={editingItem ? editingItem.id : 'create-new'}
+              categories={categories}
+              editingItem={editingItem}
+              currentUserUid={user.uid}
+              onSave={handleSaveProduct}
+              onCancel={() => {
+                setEditingItem(null);
+                navigate('/admin?section=inventory');
+              }}
+            />
+          )}
+
+          {/* REMAINING FOUNDATION SHELLS (Orders, Customers, Finances, Analytics, Settings) */}
+          {activeSectionId !== 'overview' &&
+            activeSectionId !== 'inventory' &&
+            activeSectionId !== 'products' && (
+              <section className="bg-brand-surface border border-brand-border rounded-xl p-6 space-y-5">
+                <div className="flex items-start gap-3.5 pb-4 border-b border-brand-border">
+                  <div className="w-10 h-10 rounded-lg bg-brand-green-soft text-brand-green shrink-0 flex items-center justify-center">
+                    <ActiveIcon className="w-5 h-5" aria-hidden={true} />
+                  </div>
+                  <div className="space-y-1 min-w-0">
+                    <h2 className="font-display font-bold text-lg text-brand-ink">
+                      {activeSection.label}
+                    </h2>
+                    <p className="text-sm text-brand-muted leading-relaxed max-w-2xl">
+                      {activeSection.description}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5 text-sm">
+                  <p className="text-xs font-semibold text-brand-muted">
+                    Not yet connected to live backend tables
+                  </p>
+                  <p className="text-brand-ink leading-relaxed max-w-2xl">
+                    No placeholder figures are shown here. Planned operational capabilities:
+                  </p>
+                  <ul className="space-y-1.5 pt-1 text-sm text-brand-muted list-disc pl-5">
+                    {activeSection.plannedModules.map((moduleText) => (
+                      <li key={moduleText}>{moduleText}</li>
+                    ))}
+                  </ul>
+                </div>
+              </section>
+            )}
 
           {(activeSectionId === 'overview' || activeSectionId === 'settings') && (
             <section
               aria-labelledby="admin-session-heading"
-              className="bg-brand-surface border border-brand-border rounded-2xl p-6 space-y-4"
+              className="bg-brand-surface border border-brand-border rounded-xl overflow-hidden"
             >
-              <div className="flex items-center justify-between gap-4">
+              <div className="px-4 sm:px-5 py-3 border-b border-brand-border flex items-center justify-between gap-4">
                 <h3
                   id="admin-session-heading"
-                  className="font-display font-semibold text-base text-brand-ink"
+                  className="font-display font-semibold text-sm text-brand-ink"
                 >
-                  Verified Administrator Session
+                  Administrator session
                 </h3>
-                <span className="text-xs font-mono text-brand-green-dark bg-brand-green-soft px-2.5 py-1 rounded-md">
-                  Database verified
+                <span className="text-xs font-medium text-emerald-700">
+                  Verified · {roleLabel}
                 </span>
               </div>
-              <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-sm">
-                <div className="rounded-xl bg-brand-cream border border-brand-border px-4 py-3">
-                  <dt className="text-xs text-brand-muted">Canonical Firebase UID</dt>
-                  <dd className="font-mono text-xs text-brand-ink mt-1 break-all select-all">
+              <dl className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-brand-border text-sm">
+                <div className="px-4 py-3">
+                  <dt className="text-xs text-brand-muted">Firebase UID</dt>
+                  <dd className="font-mono text-xs text-brand-ink mt-0.5 break-all select-all">
                     {user?.uid ?? '—'}
                   </dd>
                 </div>
-                <div className="rounded-xl bg-brand-cream border border-brand-border px-4 py-3">
-                  <dt className="text-xs text-brand-muted">Assigned Role</dt>
-                  <dd className="font-semibold text-brand-ink mt-1">{roleLabel}</dd>
+                <div className="px-4 py-3">
+                  <dt className="text-xs text-brand-muted">Assigned role</dt>
+                  <dd className="text-xs font-semibold text-brand-ink mt-0.5">{roleLabel}</dd>
                 </div>
-                <div className="rounded-xl bg-brand-cream border border-brand-border px-4 py-3">
-                  <dt className="text-xs text-brand-muted">Authorization Source</dt>
-                  <dd className="font-mono text-xs text-brand-ink mt-1">
+                <div className="px-4 py-3">
+                  <dt className="text-xs text-brand-muted">Authorization source</dt>
+                  <dd className="font-mono text-xs text-brand-ink mt-0.5">
                     public.is_thrifted_admin()
                   </dd>
                 </div>
               </dl>
-            </section>
-          )}
-
-          {activeSectionId === 'overview' && (
-            <section aria-label="Workspace sections" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {ADMIN_NAV_ITEMS.filter((item) => item.id !== 'overview').map((item) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleSelectSection(item.id)}
-                    className="text-left bg-brand-surface border border-brand-border rounded-2xl p-5 hover:border-brand-green transition-colors cursor-pointer space-y-2.5"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 rounded-lg bg-brand-stone text-brand-green-dark flex items-center justify-center shrink-0">
-                        <Icon className="w-4 h-4" aria-hidden={true} />
-                      </div>
-                      <span className="font-display font-semibold text-base text-brand-ink">
-                        {item.label}
-                      </span>
-                    </div>
-                    <p className="text-xs text-brand-muted leading-relaxed">{item.description}</p>
-                  </button>
-                );
-              })}
             </section>
           )}
         </main>
