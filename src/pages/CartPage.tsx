@@ -1,10 +1,12 @@
 import { useMemo } from 'react';
 import { ArrowRight, Handshake, MapPin, Trash2 } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
+import { resolveProductConditionGrade } from '../lib/conditionSystem';
 import { formatCedi } from '../lib/format';
 import { getRecommendationsForSeeds } from '../lib/recommendations';
 import { Link } from '../lib/router';
 import { Product } from '../types/marketplace';
+import { ConditionBadge } from '../components/ConditionBadge';
 import { ProductCard } from '../components/ProductCard';
 import { ProductMedia } from '../components/ProductMedia';
 import { RecentlyViewedShelf } from '../components/RecentlyViewedShelf';
@@ -132,16 +134,16 @@ export function CartPage() {
                       </div>
                     </div>
 
-                    <p className="text-xs text-brand-muted flex items-center gap-1.5 flex-wrap">
-                      <span>{product.condition}</span>
+                    <div className="text-xs text-brand-muted flex items-center gap-1.5 flex-wrap">
+                      <ConditionBadge grade={resolveProductConditionGrade(product)} size="xs" />
                       <span aria-hidden="true">·</span>
-                      <span>Size {product.size}</span>
+                      <span className="font-mono">Size {product.size}</span>
                       <span aria-hidden="true">·</span>
                       <span className="inline-flex items-center gap-0.5">
                         <MapPin className="w-3 h-3 text-brand-green" />
                         {product.location}
                       </span>
-                    </p>
+                    </div>
 
                     {agreedPrice !== undefined && (
                       <p className="inline-flex items-center gap-1 text-xs font-semibold text-brand-green">

@@ -42,13 +42,13 @@ export function MobileBottomNav() {
     <>
       <nav
         aria-label="Mobile bottom navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 min-h-14 pb-[env(safe-area-inset-bottom)] bg-brand-surface/95 backdrop-blur-md border-t border-brand-border grid grid-cols-5 items-center shadow-[0_-4px_16px_rgba(46,16,101,0.06)] dark:shadow-[0_-4px_16px_rgba(0,0,0,0.35)]"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 min-h-14 pb-[env(safe-area-inset-bottom)] bg-brand-surface border-t border-brand-border grid grid-cols-5 items-center shadow-[0_-2px_10px_rgba(28,24,20,0.06)] dark:shadow-[0_-2px_10px_rgba(0,0,0,0.35)]"
       >
         <Link
           to="/"
           ariaCurrent={pathname === '/' ? 'page' : undefined}
           className={`flex flex-col items-center justify-center gap-0.5 min-h-[56px] text-[11px] font-medium ${
-            pathname === '/' ? 'text-brand-green font-bold' : 'text-brand-muted'
+            pathname === '/' ? 'text-brand-green font-semibold' : 'text-brand-muted'
           }`}
         >
           <Home className="w-5 h-5" aria-hidden="true" />
@@ -69,10 +69,10 @@ export function MobileBottomNav() {
         <Link
           to="/seller/add"
           ariaCurrent={pathname === '/seller/add' ? 'page' : undefined}
-          className="flex flex-col items-center justify-center gap-0.5 min-h-[56px] text-[11px] font-extrabold text-brand-ink"
+          className="flex flex-col items-center justify-center gap-0.5 min-h-[56px] text-[11px] font-semibold text-brand-ink"
         >
-          <span className="w-9 h-7 rounded-lg bg-brand-yellow text-[#181424] inline-flex items-center justify-center shadow-xs">
-            <Plus className="w-4 h-4 stroke-[2.75]" aria-hidden="true" />
+          <span className="w-9 h-7 rounded-lg bg-brand-green text-white dark:text-[#0F1A14] inline-flex items-center justify-center">
+            <Plus className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
           </span>
           <span>Sell</span>
         </Link>
@@ -229,7 +229,7 @@ export function MobileBottomNav() {
                   setCategoriesOpen(false);
                   openAccessibilityModal();
                 }}
-                className="col-span-2 min-h-[44px] px-3 rounded-xl border border-brand-green/40 bg-brand-green-soft text-brand-green-dark dark:text-violet-200 font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+                className="col-span-2 min-h-[44px] px-3 rounded-xl border border-brand-green/40 bg-brand-green-soft text-brand-green-dark dark:text-[#A9D5BE] font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Accessibility className="w-4 h-4" aria-hidden="true" />
                 Accessibility options (Contrast, Text Size, Motion)

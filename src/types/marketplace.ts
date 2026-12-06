@@ -47,6 +47,8 @@ export type GarmentSilhouette =
   | 'belt'
   | 'jersey';
 
+export type ClothConditionGrade = 'Minted' | 'Slight use' | 'Worn' | 'Thrift';
+
 export interface GarmentArtSpec {
   silhouette: GarmentSilhouette;
   primaryColor: string;
@@ -54,6 +56,7 @@ export interface GarmentArtSpec {
   accentColor?: string;
   pattern?: 'solid' | 'striped' | 'colorblock' | 'plaid' | 'ribbed';
   fabricNote?: string;
+  conditionGrade?: ClothConditionGrade;
 }
 
 export interface Seller {

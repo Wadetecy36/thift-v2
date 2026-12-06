@@ -17,8 +17,13 @@ import {
   pesewasToInputString,
 } from '../../lib/inventoryMath';
 import {
+  CLOTH_CONDITION_GRADES,
+  CONDITION_GRADE_META,
+  conditionGradeToDbCondition,
+  resolveProductConditionGrade,
+} from '../../lib/conditionSystem';
+import {
   MAX_LISTING_STOCK,
-  VALID_CONDITIONS,
   VALID_DELIVERY_OPTIONS,
   VALID_GENDERS,
   VALID_GHANA_LOCATIONS,
@@ -33,7 +38,12 @@ import {
   MAX_IMAGES_PER_LISTING,
   validateImageFile,
 } from '../../lib/supabase/storage';
-import type { Condition, DeliveryOption, Gender, GhanaLocation } from '../../types/marketplace';
+import type {
+  ClothConditionGrade,
+  DeliveryOption,
+  Gender,
+  GhanaLocation,
+} from '../../types/marketplace';
 
 interface EditableImageSlot {
   key: string;
@@ -78,7 +88,9 @@ export function AdminProductForm({
   );
   const [brand, setBrand] = useState(editingItem?.brand ?? '');
   const [size, setSize] = useState(editingItem?.size ?? '');
-  const [condition, setCondition] = useState<Condition>(editingItem?.condition ?? 'Slightly used');
+  const [conditionGrade, setConditionGrade] = useState<ClothConditionGrade>(
+    editingItem ? resolveProductConditionGrade(editingItem) : 'Slight use'
+  );
   const [gender, setGender] = useState<Gender>(editingItem?.gender ?? 'Unisex');
   const [location, setLocation] = useState<GhanaLocation>(editingItem?.location ?? 'Accra');
   const [deliveryOption, setDeliveryOption] = useState<DeliveryOption>(
@@ -292,7 +304,7 @@ export function AdminProductForm({
       gender,
       brand: brand.trim() || 'Local / Unbranded',
       size,
-      condition,
+      condition: conditionGradeToDbCondition(conditionGrade),
       location,
       deliveryOption,
       negotiable,
@@ -302,6 +314,15 @@ export function AdminProductForm({
       cleaningRepairCostPesewas: clean ?? 0,
       stock,
       status: nextStatus,
+      garmentArt: {
+        silhouette: editingItem?.garmentArt?.silhouette ?? 'shirt',
+        primaryColor: editingItem?.garmentArt?.primaryColor ?? '#2D4F3E',
+        secondaryColor: editingItem?.garmentArt?.secondaryColor,
+        accentColor: editingItem?.garmentArt?.accentColor,
+        pattern: editingItem?.garmentArt?.pattern ?? 'solid',
+        fabricNote: editingItem?.garmentArt?.fabricNote,
+        conditionGrade,
+      },
     };
 
     const schemaErrors = validateInventoryInput(input);
@@ -485,17 +506,17 @@ export function AdminProductForm({
 
           <div>
             <label htmlFor="prod-condition" className="block text-xs font-semibold text-brand-ink mb-1">
-              Condition *
+              Cloth condition grade *
             </label>
             <select
               id="prod-condition"
-              value={condition}
-              onChange={(e) => setCondition(e.target.value as Condition)}
+              value={conditionGrade}
+              onChange={(e) => setConditionGrade(e.target.value as ClothConditionGrade)}
               className="w-full rounded-xl border border-brand-border bg-brand-cream px-3.5 py-2.5 text-sm text-brand-ink"
             >
-              {VALID_CONDITIONS.map((c) => (
-                <option key={c} value={c}>
-                  {c}
+              {CLOTH_CONDITION_GRADES.map((g) => (
+                <option key={g} value={g}>
+                  {g} ({CONDITION_GRADE_META[g].stampCode}) — {CONDITION_GRADE_META[g].shortTag}
                 </option>
               ))}
             </select>

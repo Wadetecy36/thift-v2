@@ -1,49 +1,49 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Semantic Light & Dark Theme Tokens — zero !important inversion hacks */
+/* Semantic Light & Dark Vintage Marketplace Tokens — flat, crisp, zero gradients */
 :root {
-  --th-primary: #6D28D9;
-  --th-primary-hover: #5B21B6;
-  --th-primary-deep: #2E1065;
-  --th-primary-soft: #EDE9FE;
+  --th-primary: #214031;
+  --th-primary-hover: #183024;
+  --th-primary-deep: #15281F;
+  --th-primary-soft: #E6EFEA;
 
-  --th-bg: #F3F0F8;
+  --th-bg: #F6F3EC;
   --th-surface: #FFFFFF;
-  --th-surface-alt: #FAF8FD;
-  --th-stone: #ECE8F4;
+  --th-surface-alt: #EFEAE0;
+  --th-stone: #E7E1D5;
 
-  --th-accent-yellow: #FACC15;
-  --th-accent-coral: #E11D48;
-  --th-accent-emerald: #059669;
-  --th-accent-teal: #0284C7;
-  --th-accent-amber: #D97706;
+  --th-accent-yellow: #D99B2D;
+  --th-accent-coral: #A63F29;
+  --th-accent-emerald: #265C42;
+  --th-accent-teal: #355875;
+  --th-accent-amber: #9E5A16;
 
-  --th-ink: #181424;
-  --th-muted: #58526B;
-  --th-border: #DDD6EA;
+  --th-ink: #1C1814;
+  --th-muted: #5C5349;
+  --th-border: #DDD6C9;
 }
 
 .dark {
-  --th-primary: #8B5CF6;
-  --th-primary-hover: #7C3AED;
-  --th-primary-deep: #1B0E38;
-  --th-primary-soft: #2A1D4A;
+  --th-primary: #6DA588;
+  --th-primary-hover: #5C9276;
+  --th-primary-deep: #0F1A14;
+  --th-primary-soft: #1D2D24;
 
-  --th-bg: #110D1C;
-  --th-surface: #1A1529;
-  --th-surface-alt: #221B35;
-  --th-stone: #27203C;
+  --th-bg: #13110F;
+  --th-surface: #1B1815;
+  --th-surface-alt: #24201C;
+  --th-stone: #2C2722;
 
-  --th-accent-yellow: #FACC15;
-  --th-accent-coral: #FB7185;
-  --th-accent-emerald: #34D399;
-  --th-accent-teal: #38BDF8;
-  --th-accent-amber: #FBBF24;
+  --th-accent-yellow: #E5AA3E;
+  --th-accent-coral: #DE6F56;
+  --th-accent-emerald: #6EE7B7;
+  --th-accent-teal: #7CB0D9;
+  --th-accent-amber: #E5A95C;
 
-  --th-ink: #F4F1FA;
-  --th-muted: #A9A0C2;
-  --th-border: #332B4C;
+  --th-ink: #F2ECE2;
+  --th-muted: #ABA093;
+  --th-border: #332D26;
 }
 
 @theme inline {
@@ -61,7 +61,7 @@
   --color-brand-muted: var(--th-muted);
   --color-brand-border: var(--th-border);
 
-  --font-display: "Plus Jakarta Sans", "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
   --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
 }
@@ -74,6 +74,8 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     overflow-x: hidden;
+    scrollbar-color: var(--th-border) transparent;
+    scrollbar-width: thin;
   }
 
   body {
@@ -83,13 +85,36 @@
     color: var(--th-ink);
     overflow-x: hidden;
     transition: background-color 180ms ease, color 180ms ease;
-    -webkit-tap-highlight-color: rgba(109, 40, 217, 0.16);
+    -webkit-tap-highlight-color: rgba(33, 64, 49, 0.14);
+  }
+
+  ::selection {
+    background-color: var(--th-primary-soft);
+    color: var(--th-ink);
+  }
+
+  .dark ::selection {
+    background-color: #2C4A3A;
+    color: #F2ECE2;
+  }
+
+  input,
+  textarea {
+    caret-color: var(--th-primary);
+  }
+
+  a {
+    text-underline-offset: 3px;
   }
 
   h1, h2, h3, h4 {
     font-family: var(--font-display);
     text-wrap: balance;
-    letter-spacing: -0.02em;
+    letter-spacing: -0.018em;
+  }
+
+  .dark body {
+    letter-spacing: 0.006em;
   }
 
   a,
@@ -120,22 +145,22 @@
   .type-h1 {
     font-family: var(--font-display);
     font-size: 1.75rem;
-    line-height: 1.15;
-    font-weight: 800;
-    letter-spacing: -0.025em;
+    line-height: 1.12;
+    font-weight: 700;
+    letter-spacing: -0.024em;
     color: var(--th-ink);
   }
 
   @media (min-width: 640px) {
     .type-h1 {
-      font-size: 2.25rem;
+      font-size: 2.35rem;
     }
   }
 
   .type-h2 {
     font-family: var(--font-display);
     font-size: 1.25rem;
-    line-height: 1.25;
+    line-height: 1.22;
     font-weight: 700;
     letter-spacing: -0.02em;
     color: var(--th-ink);
@@ -162,17 +187,17 @@
   }
 
   .type-price {
-    font-family: var(--font-display);
+    font-family: var(--font-sans);
     font-size: 1rem;
     line-height: 1.2;
-    font-weight: 800;
+    font-weight: 700;
     font-variant-numeric: tabular-nums;
-    color: var(--th-primary);
+    color: var(--th-ink);
   }
 
   @media (min-width: 640px) {
     .type-price {
-      font-size: 1.125rem;
+      font-size: 1.0625rem;
     }
   }
 
@@ -203,7 +228,7 @@
     font-family: var(--font-sans);
     font-size: 0.875rem;
     line-height: 1.2;
-    font-weight: 700;
+    font-weight: 600;
   }
 }
 
@@ -222,18 +247,18 @@ html.a11y-large-text {
 }
 
 html.a11y-high-contrast {
-  --th-primary: #4C1D95;
-  --th-primary-deep: #1E0B4B;
-  --th-accent-coral: #9F1239;
-  --th-muted: #27272A;
-  --th-border: #3F3F46;
+  --th-primary: #102B1E;
+  --th-primary-deep: #081810;
+  --th-accent-coral: #8A1C0E;
+  --th-muted: #2B2620;
+  --th-border: #3F3A33;
 }
 
 html.dark.a11y-high-contrast {
-  --th-primary: #C4B5FD;
-  --th-accent-coral: #FDA4AF;
-  --th-muted: #E4E4E7;
-  --th-border: #A1A1AA;
+  --th-primary: #A7E3C3;
+  --th-accent-coral: #FFB4A2;
+  --th-muted: #E8E2D9;
+  --th-border: #A8A095;
 }
 
 html.a11y-high-contrast a:focus-visible,
@@ -244,7 +269,7 @@ html.a11y-high-contrast textarea:focus-visible,
 html.a11y-high-contrast [tabindex]:focus-visible {
   outline: 3px solid var(--th-ink);
   outline-offset: 2px;
-  box-shadow: 0 0 0 5px #FACC15;
+  box-shadow: 0 0 0 5px #D99B2D;
 }
 
 html.a11y-underline-links main a,

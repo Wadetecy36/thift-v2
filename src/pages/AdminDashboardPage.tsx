@@ -553,7 +553,7 @@ export function AdminDashboardPage() {
       {/* Desktop Sidebar */}
       <aside
         aria-label="Admin navigation"
-        className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-[#220B4D] dark:bg-[#130926] text-white border-r border-white/10"
+        className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-[#1A2F24] dark:bg-[#0F1913] text-[#FAF5EC] border-r border-white/10"
       >
         <div className="px-5 py-5 border-b border-white/10 flex items-center justify-between">
           <Link to="/" ariaLabel="THRIFTED storefront home" className="focus:outline-none">
@@ -576,8 +576,8 @@ export function AdminDashboardPage() {
                 aria-current={isActive ? 'page' : undefined}
                 className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer min-h-[44px] ${
                   isActive
-                    ? 'bg-white text-[#2E1065] font-bold shadow-sm'
-                    : 'text-white/80 hover:text-white hover:bg-white/10'
+                    ? 'bg-[#FFFDF8] text-[#1A2F24] font-bold shadow-sm'
+                    : 'text-[#FAF5EC]/80 hover:text-white hover:bg-white/10'
                 }`}
               >
                 <span className="flex items-center gap-3">
@@ -640,7 +640,7 @@ export function AdminDashboardPage() {
           />
           <aside
             aria-label="Mobile admin navigation"
-            className="relative w-72 max-w-[85vw] bg-[#220B4D] dark:bg-[#130926] text-white flex flex-col shadow-xl"
+            className="relative w-72 max-w-[85vw] bg-[#1A2F24] dark:bg-[#0F1913] text-[#FAF5EC] flex flex-col shadow-xl"
           >
             <div className="px-4 py-4 border-b border-white/10 flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -751,7 +751,7 @@ export function AdminDashboardPage() {
                 Add product
               </button>
             )}
-            <span className="hidden md:inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-brand-green-soft text-brand-green-dark dark:text-violet-200">
+            <span className="hidden md:inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-brand-green-soft text-brand-green-dark dark:text-[#A9D5BE]">
               <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
               {roleLabel}
             </span>

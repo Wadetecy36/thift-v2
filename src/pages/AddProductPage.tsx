@@ -2,25 +2,27 @@ import React, { useEffect, useState } from 'react';
 import { Check, ImagePlus, Palette, Star, Upload, X } from 'lucide-react';
 import {
   CATEGORIES,
-  CONDITIONS,
-  CONDITION_DESCRIPTIONS,
   GENDERS,
   GHANA_LOCATIONS,
   SIZES,
 } from '../data/mockData';
 import { useMarketplace } from '../context/MarketplaceContext';
-import { normalizeCondition } from '../lib/marketplaceRules';
+import {
+  conditionGradeToDbCondition,
+  resolveProductConditionGrade,
+} from '../lib/conditionSystem';
 import { Link, useRouter } from '../lib/router';
 import { findClosestSwatch, GARMENT_SWATCHES, isLightSwatch } from '../lib/swatches';
 import {
   Category,
-  Condition,
+  ClothConditionGrade,
   DeliveryOption,
   GarmentArtSpec,
   GarmentSilhouette,
   Gender,
   GhanaLocation,
 } from '../types/marketplace';
+import { ConditionGradePicker } from '../components/ConditionBadge';
 import { GarmentStudioSvg } from '../components/ProductMedia';
 
 const MAX_PHOTOS = 5;
@@ -113,8 +115,8 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
   const [previousPrice, setPreviousPrice] = useState(
     existingProduct?.previousPrice ? String(existingProduct.previousPrice) : ''
   );
-  const [condition, setCondition] = useState<Condition>(
-    existingProduct ? normalizeCondition(existingProduct.condition) : 'Slightly used'
+  const [conditionGrade, setConditionGrade] = useState<ClothConditionGrade>(
+    existingProduct ? resolveProductConditionGrade(existingProduct) : 'Slight use'
   );
   const [size, setSize] = useState(existingProduct?.size || 'M');
   const [location, setLocation] = useState<GhanaLocation>(
@@ -141,7 +143,7 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
     existingProduct?.garmentArt.silhouette || 'shirt'
   );
   const [colorHex, setColorHex] = useState(
-    existingProduct?.garmentArt.primaryColor || '#6D28D9'
+    existingProduct?.garmentArt.primaryColor || '#2D4F3E'
   );
   const [secondaryHex, setSecondaryHex] = useState<string>(
     existingProduct?.garmentArt.secondaryColor || ''
@@ -166,7 +168,7 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
       setBrand(target.brand);
       setPrice(String(target.price));
       setPreviousPrice(target.previousPrice ? String(target.previousPrice) : '');
-      setCondition(normalizeCondition(target.condition));
+      setConditionGrade(resolveProductConditionGrade(target));
       setSize(target.size);
       setLocation(target.location);
       setStock(String(Math.max(1, target.stock)));
@@ -196,7 +198,7 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
       setBrand('');
       setPrice('');
       setPreviousPrice('');
-      setCondition('Slightly used');
+      setConditionGrade('Slight use');
       setSize('M');
       setLocation(user?.location || 'Accra');
       setStock('1');
@@ -206,7 +208,7 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
       setActivePreviewIndex(0);
       setPreviewTab('swatch');
       setSilhouette('shirt');
-      setColorHex('#6D28D9');
+      setColorHex('#2D4F3E');
       setSecondaryHex('');
       setPattern('solid');
       setFabricNote('');
@@ -358,7 +360,7 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
       brand: brand.trim() || 'Local / Unbranded',
       price: Number(price),
       previousPrice: previousPrice ? Number(previousPrice) : undefined,
-      condition,
+      condition: conditionGradeToDbCondition(conditionGrade),
       size,
       location,
       stock: Number(stock),
@@ -366,7 +368,7 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
       deliveryOption,
       imageUrl: photos[0] || undefined,
       images: photos.length > 0 ? photos : undefined,
-      garmentArt: studioGarmentArt,
+      garmentArt: { ...studioGarmentArt, conditionGrade },
     };
 
     if (isEditing && existingProduct) {
@@ -514,25 +516,18 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            <div>
-              <label htmlFor="prod-cond" className="block text-xs font-semibold text-brand-ink mb-1">
-                Condition *
-              </label>
-              <select
-                id="prod-cond"
-                value={condition}
-                onChange={(e) => setCondition(e.target.value as Condition)}
-                className="w-full rounded-lg border border-brand-border bg-brand-cream px-2.5 py-2.5 text-sm text-brand-ink"
-              >
-                {CONDITIONS.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div className="space-y-2">
+            <span className="block text-xs font-mono font-bold uppercase tracking-wider text-brand-muted">
+              Cloth condition grade *
+            </span>
+            <ConditionGradePicker
+              value={conditionGrade}
+              onChange={setConditionGrade}
+              idPrefix="seller-cond"
+            />
+          </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label htmlFor="prod-price" className="block text-xs font-semibold text-brand-ink mb-1">
                 Price (GH₵) *
@@ -591,11 +586,6 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
               </select>
             </div>
           </div>
-
-          <p className="text-xs text-brand-muted rounded-lg bg-brand-cream/70 border border-brand-border px-3 py-2">
-            <strong className="text-brand-ink">{condition}:</strong>{' '}
-            {CONDITION_DESCRIPTIONS[condition]}
-          </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>

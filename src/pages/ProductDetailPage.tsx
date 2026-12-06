@@ -16,12 +16,13 @@ import {
   Truck,
   ZoomIn,
 } from 'lucide-react';
-import { CONDITION_DESCRIPTIONS } from '../data/mockData';
 import { DEMO_SELLER_ID, useMarketplace } from '../context/MarketplaceContext';
+import { resolveProductConditionGrade } from '../lib/conditionSystem';
 import { formatCedi, formatRelativeDate } from '../lib/format';
 import { getSimilarProducts } from '../lib/recommendations';
 import { Link, useRouter } from '../lib/router';
 import { getSwatchLabel } from '../lib/swatches';
+import { ConditionBadge, ConditionScaleCard } from '../components/ConditionBadge';
 import { ProductCard } from '../components/ProductCard';
 import { ProductMedia } from '../components/ProductMedia';
 import { RecentlyViewedShelf } from '../components/RecentlyViewedShelf';
@@ -281,13 +282,11 @@ export function ProductDetailPage({ productId }: { productId: string }) {
           )}
         </div>
 
-        {/* Right: Elevated Purchase & Negotiation Card */}
-        <div className="lg:col-span-5 bg-brand-surface border border-brand-border rounded-2xl p-5 sm:p-6 space-y-5 lg:sticky lg:top-24 shadow-xs">
+        {/* Right: Elevated Vintage Garment-Tag Purchase Card */}
+        <div className="lg:col-span-5 bg-brand-surface border border-brand-border rounded-xl p-5 sm:p-6 space-y-5 lg:sticky lg:top-24 shadow-xs">
           <div className="space-y-2">
             <div className="flex items-center gap-2 text-xs text-brand-muted flex-wrap">
-              <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300 font-bold">
-                {product.condition}
-              </span>
+              <ConditionBadge grade={resolveProductConditionGrade(product)} showMeter size="sm" />
               <span aria-hidden="true">·</span>
               <span>{product.brand}</span>
               <span aria-hidden="true">·</span>
@@ -296,16 +295,16 @@ export function ProductDetailPage({ productId }: { productId: string }) {
               <span>Listed {formatRelativeDate(product.createdAt)}</span>
             </div>
 
-            <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-brand-ink leading-tight">
+            <h1 className="font-display font-bold text-2xl sm:text-3xl text-brand-ink leading-tight">
               {product.title}
             </h1>
 
             <div className="flex items-baseline gap-3 pt-1 flex-wrap">
-              <span className="font-display font-extrabold text-2xl sm:text-3xl text-brand-green dark:text-violet-300 tabular-nums">
+              <span className="font-display font-bold text-2xl sm:text-3xl text-brand-ink tabular-nums">
                 {formatCedi(hasAgreedOffer ? buyerOffer.agreedPrice! : product.price)}
               </span>
               {hasAgreedOffer ? (
-                <span className="text-xs font-semibold text-brand-green dark:text-violet-300">
+                <span className="text-xs font-mono font-semibold text-brand-green">
                   Agreed price (Asking: <span className="line-through tabular-nums">{formatCedi(product.price)}</span>)
                 </span>
               ) : product.previousPrice && product.previousPrice > product.price ? (
@@ -313,7 +312,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                   <span className="text-base text-brand-muted line-through tabular-nums">
                     {formatCedi(product.previousPrice)}
                   </span>
-                  <span className="px-2 py-0.5 rounded-md bg-brand-orange text-white text-xs font-extrabold tabular-nums">
+                  <span className="px-2 py-0.5 rounded bg-brand-orange text-[#FFFDF8] text-xs font-mono font-bold tabular-nums">
                     Save {formatCedi(product.previousPrice - product.price)}
                   </span>
                 </>
@@ -321,16 +320,24 @@ export function ProductDetailPage({ productId }: { productId: string }) {
             </div>
           </div>
 
+          {/* Visual 4-Tier Cloth Condition Scale (Thrift -> Worn -> Slight use -> Minted) */}
+          <ConditionScaleCard
+            grade={resolveProductConditionGrade(product)}
+            defectNote={product.defects}
+          />
+
           {/* Key Specs */}
-          <div className="space-y-2 py-3 border-y border-brand-border">
+          <div className="py-3.5 border-y border-brand-border">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
               <div>
                 <p className="text-xs text-brand-muted">Size</p>
                 <p className="font-semibold text-brand-ink mt-0.5">{product.size}</p>
               </div>
               <div>
-                <p className="text-xs text-brand-muted">Condition</p>
-                <p className="font-semibold text-brand-ink mt-0.5 truncate">{product.condition}</p>
+                <p className="text-xs text-brand-muted">Grade</p>
+                <p className="font-semibold text-brand-ink mt-0.5 truncate">
+                  {resolveProductConditionGrade(product)}
+                </p>
               </div>
               <div>
                 <p className="text-xs text-brand-muted">Colour</p>
@@ -344,20 +351,16 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                 </p>
               </div>
               <div>
-                <p className="text-xs text-brand-muted">Availability</p>
+                <p className="text-xs text-brand-muted">Stock</p>
                 <p
                   className={`font-semibold mt-0.5 tabular-nums ${
                     isSoldOut || reservedForOther ? 'text-brand-orange' : 'text-brand-green'
                   }`}
                 >
-                  {isSoldOut ? 'Sold out' : reservedForOther ? 'Reserved' : `${product.stock} in stock`}
+                  {isSoldOut ? 'Sold out' : reservedForOther ? 'Reserved' : product.stock === 1 ? '1 of 1' : `${product.stock} left`}
                 </p>
               </div>
             </div>
-            <p className="text-xs text-brand-muted">
-              <strong className="text-brand-ink">{product.condition}:</strong>{' '}
-              {CONDITION_DESCRIPTIONS[product.condition]}
-            </p>
           </div>
 
           {/* Live Negotiation Callout (if buyer has an active offer on this item) */}

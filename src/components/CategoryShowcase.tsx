@@ -195,26 +195,26 @@ export function CategoryShortcutGrid({
               type="button"
               aria-pressed={active}
               onClick={() => onApplyFilter({ resetFirst: true, category: cat })}
-              className={`group rounded-2xl p-2.5 bg-brand-surface border text-center flex flex-col items-center gap-1.5 transition-all cursor-pointer ${
+              className={`group rounded-xl p-2.5 bg-brand-surface border text-center flex flex-col items-center gap-1.5 transition-colors cursor-pointer ${
                 active
-                  ? `border-transparent ${theme.activeRing} shadow-sm`
-                  : 'border-brand-border hover:border-brand-green hover:shadow-xs'
+                  ? 'border-brand-green bg-brand-green-soft/50'
+                  : 'border-brand-border hover:border-brand-green'
               }`}
             >
               <span
-                className={`w-12 h-12 rounded-xl flex items-center justify-center transition-colors ${theme.tileBg} ${theme.tileHover}`}
+                className={`w-11 h-11 rounded-lg flex items-center justify-center transition-colors ${theme.tileBg} ${theme.tileHover}`}
               >
-                <CategoryIllustration category={cat} className="w-9 h-9" />
+                <CategoryIllustration category={cat} className="w-8 h-8" />
               </span>
               <span
-                className={`text-[11px] sm:text-xs font-bold leading-tight line-clamp-1 ${
-                  active ? theme.accentText : 'text-brand-ink'
+                className={`text-[11px] sm:text-xs font-semibold leading-tight line-clamp-1 ${
+                  active ? 'text-brand-green' : 'text-brand-ink'
                 }`}
               >
                 {shortLabel}
               </span>
-              <span className="text-[10px] text-brand-muted tabular-nums leading-none">
-                {count} {count === 1 ? 'ad' : 'ads'}
+              <span className="text-[10px] font-mono text-brand-muted tabular-nums leading-none">
+                {count} {count === 1 ? 'piece' : 'pieces'}
               </span>
             </button>
           );
@@ -223,16 +223,16 @@ export function CategoryShortcutGrid({
         <button
           type="button"
           onClick={() => onApplyFilter({ resetFirst: true, maxPrice: '150', sortBy: 'lowest' })}
-          className="group rounded-2xl p-2.5 bg-brand-surface border border-brand-border hover:border-brand-orange text-center flex flex-col items-center gap-1.5 transition-all cursor-pointer sm:hidden"
+          className="group rounded-xl p-2.5 bg-brand-surface border border-brand-border hover:border-brand-green text-center flex flex-col items-center gap-1.5 transition-colors cursor-pointer sm:hidden"
         >
-          <span className="w-12 h-12 rounded-xl flex items-center justify-center bg-amber-100/90 dark:bg-amber-500/20">
-            <CategoryIllustration category="Deals" className="w-9 h-9" />
+          <span className="w-11 h-11 rounded-lg flex items-center justify-center bg-[#F3EBDC] dark:bg-[#2D2518]">
+            <CategoryIllustration category="Deals" className="w-8 h-8" />
           </span>
-          <span className="text-[11px] font-bold leading-tight text-brand-ink line-clamp-1">
+          <span className="text-[11px] font-semibold leading-tight text-brand-ink line-clamp-1">
             Under ₵150
           </span>
-          <span className="text-[10px] text-amber-700 dark:text-amber-300 font-semibold leading-none">
-            Deals
+          <span className="text-[10px] text-brand-muted font-medium leading-none">
+            Budget
           </span>
         </button>
       </div>

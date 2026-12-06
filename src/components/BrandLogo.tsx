@@ -8,84 +8,74 @@ interface BrandLogoProps {
 
 export function BrandLogo({ size = 'md', tone = 'dark', animated = false }: BrandLogoProps) {
   const iconDims =
-    size === 'lg' ? 'w-14 h-14' : size === 'sm' ? 'w-7 h-7' : 'w-8 h-8';
+    size === 'lg' ? 'w-12 h-12' : size === 'sm' ? 'w-7 h-7' : 'w-8 h-8';
   const textClass =
     size === 'lg'
       ? 'text-3xl sm:text-4xl'
       : size === 'sm'
-        ? 'text-lg'
-        : 'text-xl';
+        ? 'text-[17px]'
+        : 'text-[20px]';
 
-  const wordColor = tone === 'light' ? 'text-white' : 'text-brand-green-dark';
-  const accentStroke = tone === 'light' ? '#FACC15' : '#6D28D9';
-  const tagFill = tone === 'light' ? '#FACC15' : '#6D28D9';
-  const pinFill = '#E11D48';
+  const wordColor =
+    tone === 'light'
+      ? 'text-[#F6F3EC]'
+      : 'text-brand-ink';
+  const tagFill = tone === 'light' ? '#F6F3EC' : '#214031';
+  const innerStroke = tone === 'light' ? '#15281F' : '#F6F3EC';
+  const accentBar = tone === 'light' ? '#A63F29' : '#D99B2D';
 
   return (
-    <span className="inline-flex items-center gap-2 whitespace-nowrap shrink-0 select-none">
+    <span className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 select-none">
       <svg
         viewBox="0 0 40 40"
         fill="none"
         className={`${iconDims} shrink-0`}
         aria-hidden="true"
       >
-        {/* Rounded hanger-tag emblem */}
         <rect
           x="2"
           y="2"
           width="36"
           height="36"
-          rx="10"
+          rx="8"
           fill={tagFill}
         />
         {/* Hanger hook */}
         <motion.path
-          d="M17.5 13.5C17.5 11.8 18.7 10.5 20.3 10.5C21.9 10.5 23 11.6 23 13C23 14.3 22 15.1 20 16.2"
-          stroke={tone === 'light' ? '#2E1065' : '#FFFFFF'}
-          strokeWidth="2.4"
+          d="M17.5 13.8C17.5 12 18.7 10.6 20.3 10.6C21.9 10.6 23 11.7 23 13.1C23 14.4 22 15.2 20 16.3"
+          stroke={innerStroke}
+          strokeWidth="2.2"
           strokeLinecap="round"
           initial={animated ? { pathLength: 0, opacity: 0 } : false}
           animate={animated ? { pathLength: 1, opacity: 1 } : undefined}
-          transition={{ duration: 0.75, ease: [0.16, 1, 0.3, 1] }}
+          transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
         />
-        {/* Hanger shoulders + tag silhouette */}
+        {/* Hanger shoulders */}
         <motion.path
-          d="M20 16.5L10 23.2C9.3 23.7 9.6 24.8 10.5 24.8H29.5C30.4 24.8 30.7 23.7 30 23.2L20 16.5Z"
-          stroke={tone === 'light' ? '#2E1065' : '#FFFFFF'}
-          strokeWidth="2.4"
+          d="M20 16.5L10.2 23.2C9.5 23.7 9.8 24.8 10.7 24.8H29.3C30.2 24.8 30.5 23.7 29.8 23.2L20 16.5Z"
+          stroke={innerStroke}
+          strokeWidth="2.2"
           strokeLinejoin="round"
           initial={animated ? { pathLength: 0, opacity: 0 } : false}
           animate={animated ? { pathLength: 1, opacity: 1 } : undefined}
-          transition={{ duration: 0.9, delay: 0.25, ease: [0.16, 1, 0.3, 1] }}
+          transition={{ duration: 0.85, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
         />
-        {/* Coral price-tag notch dot */}
-        <motion.circle
-          cx="29.5"
-          cy="10.5"
-          r="3.5"
-          fill={pinFill}
-          stroke={tone === 'light' ? '#2E1065' : accentStroke}
-          strokeWidth="1.5"
-          initial={animated ? { scale: 0 } : false}
-          animate={animated ? { scale: 1 } : undefined}
-          transition={{ duration: 0.35, delay: 0.75, type: 'spring', stiffness: 320, damping: 18 }}
-        />
-        {/* Bottom stitch bar */}
+        {/* Clean accent base rule */}
         <motion.line
-          x1="13.5"
-          y1="29.5"
-          x2="26.5"
-          y2="29.5"
-          stroke={tone === 'light' ? '#2E1065' : '#FACC15'}
-          strokeWidth="2.4"
+          x1="14"
+          y1="29.4"
+          x2="26"
+          y2="29.4"
+          stroke={accentBar}
+          strokeWidth="2.2"
           strokeLinecap="round"
           initial={animated ? { scaleX: 0 } : false}
           animate={animated ? { scaleX: 1 } : undefined}
-          transition={{ duration: 0.5, delay: 0.65 }}
+          transition={{ duration: 0.45, delay: 0.55 }}
         />
       </svg>
 
-      <span className={`font-display font-extrabold tracking-tight ${textClass} ${wordColor}`}>
+      <span className={`font-display font-bold tracking-tight leading-none ${textClass} ${wordColor}`}>
         THRIFTED
       </span>
     </span>

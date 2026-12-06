@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Heart, MessageSquare, Moon, Search, ShoppingBag, Sun, User } from 'lucide-react';
+import { Heart, MessageSquare, Moon, Plus, Search, ShoppingBag, Sun, User } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -40,41 +40,41 @@ export function Header() {
   };
 
   return (
-    <header className="md:sticky md:top-0 z-40 bg-gradient-to-r from-[#2E1065] via-[#4C1D95] to-[#6D28D9] dark:from-[#160B2E] dark:via-[#221142] dark:to-[#2E1659] text-white border-b border-white/10 shadow-sm">
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2.5 sm:gap-5">
-        {/* Zone 1: Brand Wordmark */}
+    <header className="md:sticky md:top-0 z-40 bg-brand-surface text-brand-ink border-b border-brand-border">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3 sm:gap-6">
+        {/* Brand Wordmark */}
         <Link
           to="/"
           ariaLabel="THRIFTED Home"
           ariaCurrent={pathname === '/' ? 'page' : undefined}
-          className="min-h-[44px] inline-flex items-center whitespace-nowrap shrink-0 transition-opacity hover:opacity-90"
+          className="min-h-[44px] inline-flex items-center whitespace-nowrap shrink-0 transition-opacity hover:opacity-85"
         >
-          <BrandLogo size="md" tone="light" />
+          <BrandLogo size="md" tone={isDark ? 'light' : 'dark'} />
         </Link>
 
-        {/* Zone 2: Inline Search (Desktop) + Concise Navigation */}
-        <div className="hidden md:flex items-center gap-5 flex-1 min-w-0 max-w-2xl">
+        {/* Inline Search (Desktop) + Clean Typographic Navigation */}
+        <div className="hidden md:flex items-center gap-6 flex-1 min-w-0 max-w-2xl">
           <form onSubmit={handleHeaderSearch} className="relative flex-1 min-w-0">
             <Search
-              className="w-4 h-4 text-[#6B6480] dark:text-[#A9A0C2] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              className="w-4 h-4 text-brand-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
               aria-hidden="true"
             />
             <input
               type="search"
               value={headerQuery}
               onChange={(e) => setHeaderQuery(e.target.value)}
-              placeholder="Search jackets, sneakers, vintage, bags…"
+              placeholder="Search denim, jackets, leather bags, sneakers…"
               aria-label="Search THRIFTED listings"
-              className="w-full h-10 pl-10 pr-4 rounded-xl bg-white/95 dark:bg-[#1A1529] text-[#181424] dark:text-[#F4F1FA] placeholder:text-[#6B6480] dark:placeholder:text-[#A9A0C2] border border-white/20 dark:border-white/15 focus:bg-white dark:focus:bg-[#221B36] focus:ring-2 focus:ring-brand-yellow text-sm transition-colors focus:outline-none shadow-xs"
+              className="w-full h-10 pl-10 pr-4 rounded-lg bg-brand-cream text-brand-ink placeholder:text-brand-muted border border-brand-border focus:border-brand-green focus:bg-brand-surface text-sm transition-colors focus:outline-none"
             />
           </form>
 
-          <nav aria-label="Primary navigation" className="hidden xl:flex items-center gap-4 shrink-0">
+          <nav aria-label="Primary navigation" className="hidden xl:flex items-center gap-5 shrink-0">
             <Link
               to="/shop"
               ariaCurrent={pathname === '/shop' ? 'page' : undefined}
-              className={`text-sm whitespace-nowrap shrink-0 transition-colors hover:text-brand-yellow ${
-                pathname === '/shop' ? 'text-brand-yellow font-semibold' : 'text-white/90 font-medium'
+              className={`text-sm whitespace-nowrap shrink-0 transition-colors hover:text-brand-ink hover:underline ${
+                pathname === '/shop' ? 'text-brand-green font-semibold' : 'text-brand-muted font-medium'
               }`}
             >
               Browse
@@ -83,13 +83,13 @@ export function Header() {
               to="/offers"
               ariaLabel={`Offers (${totalOfferAlerts} updates)`}
               ariaCurrent={pathname === '/offers' ? 'page' : undefined}
-              className={`inline-flex items-center gap-1.5 text-sm whitespace-nowrap shrink-0 transition-colors hover:text-brand-yellow ${
-                pathname === '/offers' ? 'text-brand-yellow font-semibold' : 'text-white/90 font-medium'
+              className={`inline-flex items-center gap-1.5 text-sm whitespace-nowrap shrink-0 transition-colors hover:text-brand-ink hover:underline ${
+                pathname === '/offers' ? 'text-brand-green font-semibold' : 'text-brand-muted font-medium'
               }`}
             >
               <span>Offers</span>
               {totalOfferAlerts > 0 && (
-                <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-brand-yellow text-[#181424] text-[10px] font-extrabold inline-flex items-center justify-center tabular-nums">
+                <span className="min-w-[18px] h-[18px] px-1 rounded bg-brand-green-soft text-brand-green text-[11px] font-mono font-semibold inline-flex items-center justify-center tabular-nums">
                   {totalOfferAlerts}
                 </span>
               )}
@@ -98,8 +98,8 @@ export function Header() {
               to="/orders"
               ariaLabel={`My Orders (${orders.length})`}
               ariaCurrent={pathname === '/orders' ? 'page' : undefined}
-              className={`text-sm whitespace-nowrap shrink-0 transition-colors hover:text-brand-yellow ${
-                pathname === '/orders' ? 'text-brand-yellow font-semibold' : 'text-white/90 font-medium'
+              className={`text-sm whitespace-nowrap shrink-0 transition-colors hover:text-brand-ink hover:underline ${
+                pathname === '/orders' ? 'text-brand-green font-semibold' : 'text-brand-muted font-medium'
               }`}
             >
               Orders
@@ -107,14 +107,14 @@ export function Header() {
           </nav>
         </div>
 
-        {/* Zone 3: Theme Toggle + User Actions + Primary Yellow SELL CTA */}
+        {/* User Actions + Single Primary CTA */}
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           <button
             type="button"
             onClick={toggleTheme}
             aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
             title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-            className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl inline-flex items-center justify-center text-white/90 hover:text-brand-yellow hover:bg-white/10 transition-colors cursor-pointer"
+            className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg inline-flex items-center justify-center text-brand-muted hover:text-brand-ink hover:bg-brand-cream transition-colors cursor-pointer"
           >
             {isDark ? (
               <Sun className="w-[18px] h-[18px]" aria-hidden="true" />
@@ -127,13 +127,13 @@ export function Header() {
             to="/messages"
             ariaLabel={`Messages (${unreadMessagesCount} unread)`}
             ariaCurrent={pathname === '/messages' ? 'page' : undefined}
-            className={`relative w-9 h-9 sm:w-10 sm:h-10 rounded-xl inline-flex items-center justify-center transition-colors hover:bg-white/10 ${
-              pathname === '/messages' ? 'text-brand-yellow bg-white/15' : 'text-white/90 hover:text-white'
+            className={`relative w-9 h-9 sm:w-10 sm:h-10 rounded-lg inline-flex items-center justify-center transition-colors hover:bg-brand-cream ${
+              pathname === '/messages' ? 'text-brand-green bg-brand-green-soft' : 'text-brand-muted hover:text-brand-ink'
             }`}
           >
             <MessageSquare className="w-[18px] h-[18px]" aria-hidden="true" />
             {unreadMessagesCount > 0 && (
-              <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-brand-orange text-white text-[10px] font-extrabold flex items-center justify-center tabular-nums ring-2 ring-[#4C1D95] dark:ring-[#221142]">
+              <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-brand-orange text-white text-[10px] font-mono font-semibold flex items-center justify-center tabular-nums">
                 {unreadMessagesCount}
               </span>
             )}
@@ -143,13 +143,13 @@ export function Header() {
             to="/wishlist"
             ariaLabel={`Wishlist (${wishlist.length})`}
             ariaCurrent={pathname === '/wishlist' ? 'page' : undefined}
-            className={`hidden sm:inline-flex relative w-10 h-10 rounded-xl items-center justify-center transition-colors hover:bg-white/10 ${
-              pathname === '/wishlist' ? 'text-brand-yellow bg-white/15' : 'text-white/90 hover:text-white'
+            className={`hidden sm:inline-flex relative w-10 h-10 rounded-lg items-center justify-center transition-colors hover:bg-brand-cream ${
+              pathname === '/wishlist' ? 'text-brand-green bg-brand-green-soft' : 'text-brand-muted hover:text-brand-ink'
             }`}
           >
             <Heart className="w-[18px] h-[18px]" aria-hidden="true" />
             {wishlist.length > 0 && (
-              <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-brand-yellow text-[#181424] text-[10px] font-extrabold flex items-center justify-center tabular-nums">
+              <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-brand-green text-white dark:text-[#0F1A14] text-[10px] font-mono font-semibold flex items-center justify-center tabular-nums">
                 {wishlist.length}
               </span>
             )}
@@ -159,28 +159,28 @@ export function Header() {
             to="/cart"
             ariaLabel={`Cart (${cartCount})`}
             ariaCurrent={pathname === '/cart' ? 'page' : undefined}
-            className={`relative w-9 h-9 sm:w-10 sm:h-10 rounded-xl inline-flex items-center justify-center transition-colors hover:bg-white/10 ${
-              pathname === '/cart' ? 'text-brand-yellow bg-white/15' : 'text-white/90 hover:text-white'
+            className={`relative w-9 h-9 sm:w-10 sm:h-10 rounded-lg inline-flex items-center justify-center transition-colors hover:bg-brand-cream ${
+              pathname === '/cart' ? 'text-brand-green bg-brand-green-soft' : 'text-brand-muted hover:text-brand-ink'
             }`}
           >
             <ShoppingBag className="w-[18px] h-[18px]" aria-hidden="true" />
             {cartCount > 0 && (
-              <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-brand-orange text-white text-[10px] font-extrabold flex items-center justify-center tabular-nums ring-2 ring-[#4C1D95] dark:ring-[#221142]">
+              <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-brand-orange text-white text-[10px] font-mono font-semibold flex items-center justify-center tabular-nums">
                 {cartCount}
               </span>
             )}
           </Link>
 
-          <div className="hidden md:flex items-center pl-0.5 pr-1 shrink-0">
+          <div className="hidden md:flex items-center pl-1 pr-1.5 shrink-0">
             {firebaseUser ? (
               <Link
                 to="/profile"
                 ariaCurrent={pathname === '/profile' ? 'page' : undefined}
-                className={`h-10 px-2.5 rounded-xl inline-flex items-center gap-1.5 text-sm font-semibold transition-colors hover:bg-white/10 whitespace-nowrap shrink-0 ${
-                  pathname === '/profile' ? 'text-brand-yellow bg-white/15' : 'text-white/95'
+                className={`h-10 px-2.5 rounded-lg inline-flex items-center gap-2 text-sm font-medium transition-colors hover:bg-brand-cream whitespace-nowrap shrink-0 ${
+                  pathname === '/profile' ? 'text-brand-green bg-brand-green-soft' : 'text-brand-ink'
                 }`}
               >
-                <span className="w-6 h-6 rounded-full bg-white/20 inline-flex items-center justify-center shrink-0">
+                <span className="w-6 h-6 rounded-full bg-brand-stone text-brand-ink inline-flex items-center justify-center shrink-0">
                   <User className="w-3.5 h-3.5" aria-hidden="true" />
                 </span>
                 <span className="max-w-[92px] truncate">
@@ -191,7 +191,7 @@ export function Header() {
               <Link
                 to="/login"
                 ariaCurrent={pathname === '/login' ? 'page' : undefined}
-                className="h-10 px-3 rounded-xl inline-flex items-center text-sm font-semibold text-white/95 hover:text-brand-yellow hover:bg-white/10 transition-colors whitespace-nowrap shrink-0"
+                className="h-10 px-3 rounded-lg inline-flex items-center text-sm font-medium text-brand-ink hover:bg-brand-cream transition-colors whitespace-nowrap shrink-0"
               >
                 Sign in
               </Link>
@@ -201,9 +201,10 @@ export function Header() {
           <Link
             to="/seller/add"
             ariaCurrent={pathname === '/seller/add' ? 'page' : undefined}
-            className="min-h-[38px] sm:min-h-[40px] px-3.5 sm:px-5 py-1.5 rounded-xl bg-brand-yellow hover:bg-yellow-300 active:scale-[0.98] text-[#181424] font-display font-extrabold text-sm tracking-wide inline-flex items-center justify-center transition-all whitespace-nowrap shrink-0 shadow-xs"
+            className="min-h-[40px] px-3.5 sm:px-4 py-2 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white dark:text-[#0F1A14] font-semibold text-sm inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
           >
-            SELL
+            <Plus className="w-4 h-4 stroke-[2.25]" aria-hidden="true" />
+            <span>Sell</span>
           </Link>
         </div>
       </div>
