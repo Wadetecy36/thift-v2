@@ -9,58 +9,58 @@ export interface CategoryVisualTheme {
 
 export const CATEGORY_THEMES: Record<Category | 'All', CategoryVisualTheme> = {
   All: {
-    tileBg: 'bg-[#E6EFEA] dark:bg-[#1D2D24]',
-    tileHover: 'group-hover:bg-[#D9E7DF] dark:group-hover:bg-[#253A2E]',
-    activeRing: 'ring-1 ring-brand-green',
-    accentText: 'text-brand-green',
+    tileBg: 'bg-[#DCFCE7] dark:bg-[#0F3528]',
+    tileHover: 'group-hover:bg-[#BBF7D0] dark:group-hover:bg-[#144735]',
+    activeRing: 'ring-2 ring-[#0B7D52] dark:ring-[#34D399]',
+    accentText: 'text-[#065F46] dark:text-[#6EE7B7]',
   },
   "Women's Clothing": {
-    tileBg: 'bg-[#F3E7E3] dark:bg-[#2E201C]',
-    tileHover: 'group-hover:bg-[#EAD9D3] dark:group-hover:bg-[#3A2823]',
-    activeRing: 'ring-1 ring-brand-green',
-    accentText: 'text-brand-ink',
+    tileBg: 'bg-[#FFE4E6] dark:bg-[#3F1624]',
+    tileHover: 'group-hover:bg-[#FECDD3] dark:group-hover:bg-[#521C2F]',
+    activeRing: 'ring-2 ring-[#E11D48] dark:ring-[#FB7185]',
+    accentText: 'text-[#BE123C] dark:text-[#FDA4AF]',
   },
   "Men's Clothing": {
-    tileBg: 'bg-[#E3EBF1] dark:bg-[#1C2630]',
-    tileHover: 'group-hover:bg-[#D5E1EA] dark:group-hover:bg-[#24323F]',
-    activeRing: 'ring-1 ring-brand-green',
-    accentText: 'text-brand-ink',
+    tileBg: 'bg-[#E0F2FE] dark:bg-[#0E2F47]',
+    tileHover: 'group-hover:bg-[#BAE6FD] dark:group-hover:bg-[#133E5E]',
+    activeRing: 'ring-2 ring-[#0284C7] dark:ring-[#38BDF8]',
+    accentText: 'text-[#0369A1] dark:text-[#7DD3FC]',
   },
   Shoes: {
-    tileBg: 'bg-[#F3EBDC] dark:bg-[#2D2518]',
-    tileHover: 'group-hover:bg-[#E9DEC9] dark:group-hover:bg-[#382E1E]',
-    activeRing: 'ring-1 ring-brand-green',
-    accentText: 'text-brand-ink',
+    tileBg: 'bg-[#EDE9FE] dark:bg-[#2B1B4E]',
+    tileHover: 'group-hover:bg-[#DDD6FE] dark:group-hover:bg-[#3A2469]',
+    activeRing: 'ring-2 ring-[#7C3AED] dark:ring-[#A78BFA]',
+    accentText: 'text-[#6D28D9] dark:text-[#C4B5FD]',
   },
   Bags: {
-    tileBg: 'bg-[#EFE6DB] dark:bg-[#2A221A]',
-    tileHover: 'group-hover:bg-[#E5D9CA] dark:group-hover:bg-[#362C22]',
-    activeRing: 'ring-1 ring-brand-green',
-    accentText: 'text-brand-ink',
+    tileBg: 'bg-[#FFEDD5] dark:bg-[#41200E]',
+    tileHover: 'group-hover:bg-[#FED7AA] dark:group-hover:bg-[#572B12]',
+    activeRing: 'ring-2 ring-[#EA580C] dark:ring-[#FB923C]',
+    accentText: 'text-[#C2410C] dark:text-[#FDBA74]',
   },
   Accessories: {
-    tileBg: 'bg-[#E4ECE9] dark:bg-[#1C2824]',
-    tileHover: 'group-hover:bg-[#D6E2DD] dark:group-hover:bg-[#24342F]',
-    activeRing: 'ring-1 ring-brand-green',
-    accentText: 'text-brand-ink',
+    tileBg: 'bg-[#CCFBF1] dark:bg-[#0E3633]',
+    tileHover: 'group-hover:bg-[#99F6E4] dark:group-hover:bg-[#134A46]',
+    activeRing: 'ring-2 ring-[#0D9488] dark:ring-[#2DD4BF]',
+    accentText: 'text-[#0F766E] dark:text-[#5EEAD4]',
   },
   Streetwear: {
-    tileBg: 'bg-[#EAE7E1] dark:bg-[#26231F]',
-    tileHover: 'group-hover:bg-[#DFDBD3] dark:group-hover:bg-[#312D28]',
-    activeRing: 'ring-1 ring-brand-green',
-    accentText: 'text-brand-ink',
+    tileBg: 'bg-[#F3E8FF] dark:bg-[#311A4C]',
+    tileHover: 'group-hover:bg-[#E9D5FF] dark:group-hover:bg-[#422366]',
+    activeRing: 'ring-2 ring-[#6D28D9] dark:ring-[#C084FC]',
+    accentText: 'text-[#5B21B6] dark:text-[#D8B4FE]',
   },
   Vintage: {
-    tileBg: 'bg-[#E6EFEA] dark:bg-[#1D2D24]',
-    tileHover: 'group-hover:bg-[#D9E7DF] dark:group-hover:bg-[#253A2E]',
-    activeRing: 'ring-1 ring-brand-green',
-    accentText: 'text-brand-green',
+    tileBg: 'bg-[#D1FAE5] dark:bg-[#0D3829]',
+    tileHover: 'group-hover:bg-[#A7F3D0] dark:group-hover:bg-[#124D38]',
+    activeRing: 'ring-2 ring-[#059669] dark:ring-[#34D399]',
+    accentText: 'text-[#047857] dark:text-[#6EE7B7]',
   },
   Sportswear: {
-    tileBg: 'bg-[#F1E6E2] dark:bg-[#2D201C]',
-    tileHover: 'group-hover:bg-[#E7D8D2] dark:group-hover:bg-[#382823]',
-    activeRing: 'ring-1 ring-brand-green',
-    accentText: 'text-brand-ink',
+    tileBg: 'bg-[#FEE2E2] dark:bg-[#42171B]',
+    tileHover: 'group-hover:bg-[#FECACA] dark:group-hover:bg-[#571E24]',
+    activeRing: 'ring-2 ring-[#DC2626] dark:ring-[#F87171]',
+    accentText: 'text-[#B91C1C] dark:text-[#FCA5A5]',
   },
 };
 
@@ -214,22 +214,23 @@ export function CategoryIllustration({
 /**
  * Colourful custom SVG illustration for the Seller Promotional Banner.
  */
-export function SellPromoIllustration({ className = 'w-24 h-24' }: { className?: string }) {
+export function SellPromoIllustration({ className = 'w-20 h-18' }: { className?: string }) {
   return (
     <svg viewBox="0 0 112 96" fill="none" className={className} aria-hidden="true">
-      <circle cx="58" cy="48" r="40" fill="#FACC15" opacity="0.22" />
-      <circle cx="88" cy="24" r="10" fill="#FB7185" opacity="0.4" />
+      <circle cx="56" cy="48" r="38" fill="#FACC15" opacity="0.22" />
       {/* Hanger */}
       <path d="M51 24C51 20 54 17 58 17C62 17 64.5 19.5 64.5 22.8C64.5 25.5 62 27.2 58 29.2" stroke="#FACC15" strokeWidth="3.5" strokeLinecap="round" />
       <path d="M58 29L30 46C28 47.2 28.9 50 31.2 50H84.8C87.1 50 88 47.2 86 46L58 29Z" stroke="#FFFFFF" strokeWidth="3.5" strokeLinejoin="round" />
       {/* Folded garment card */}
       <rect x="34" y="46" width="48" height="32" rx="8" fill="#FFFFFF" />
-      <path d="M44 56H72M44 64H62" stroke="#6D28D9" strokeWidth="3" strokeLinecap="round" />
+      <path d="M44 56H72" stroke="#6D28D9" strokeWidth="3.2" strokeLinecap="round" />
+      <path d="M44 64H62" stroke="#059669" strokeWidth="3.2" strokeLinecap="round" />
+      <circle cx="38" cy="36" r="5" fill="#FB7185" />
       {/* Price tag */}
       <g transform="rotate(14 78 52)">
-        <rect x="68" y="34" width="26" height="34" rx="5" fill="#FACC15" stroke="#2E1065" strokeWidth="2" />
-        <circle cx="81" cy="42" r="2.5" fill="#2E1065" />
-        <text x="81" y="59" textAnchor="middle" fill="#2E1065" fontSize="10" fontWeight="900" fontFamily="sans-serif">GH₵</text>
+        <rect x="68" y="34" width="26" height="34" rx="5" fill="#FACC15" stroke="#16151C" strokeWidth="2" />
+        <circle cx="81" cy="42" r="2.5" fill="#16151C" />
+        <text x="81" y="59" textAnchor="middle" fill="#16151C" fontSize="10" fontWeight="800" fontFamily="sans-serif">GH₵</text>
       </g>
     </svg>
   );

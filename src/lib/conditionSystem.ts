@@ -32,10 +32,10 @@ export const CONDITION_GRADE_META: Record<ClothConditionGrade, ConditionGradeMet
       'Deadstock, tags still attached, or archival piece kept in immaculate, unworn condition with zero flaws.',
     dbCondition: 'New',
     badgeClass:
-      'bg-[#DCECE3] text-[#1D4432] border border-[#9EC6B0] dark:bg-[#1E3B2D] dark:text-[#9BE0BC] dark:border-[#396C53]',
-    dotColorClass: 'bg-[#2D6A4F] dark:bg-[#6EE7B7]',
-    borderActiveClass: 'border-[#2D6A4F] dark:border-[#6EE7B7]',
-    surfaceTintClass: 'bg-[#EEF6F1] dark:bg-[#192E24]',
+      'bg-[#D1FAE5] text-[#065F46] border border-[#6EE7B7] dark:bg-[#0B3B2C] dark:text-[#6EE7B7] dark:border-[#10B981]/50',
+    dotColorClass: 'bg-[#059669] dark:bg-[#34D399]',
+    borderActiveClass: 'border-[#059669] dark:border-[#34D399]',
+    surfaceTintClass: 'bg-[#ECFDF5] dark:bg-[#0D2E24]',
   },
   'Slight use': {
     grade: 'Slight use',
@@ -47,10 +47,10 @@ export const CONDITION_GRADE_META: Record<ClothConditionGrade, ConditionGradeMet
       'Previously owned and worn only a handful of times. Crisp shape, strong stitching, and no noticeable flaws.',
     dbCondition: 'Slightly used',
     badgeClass:
-      'bg-[#DEE8F2] text-[#22435E] border border-[#A5C0D9] dark:bg-[#1B2F42] dark:text-[#9CC9EE] dark:border-[#365C7D]',
-    dotColorClass: 'bg-[#3B5F7D] dark:bg-[#7DD3FC]',
-    borderActiveClass: 'border-[#3B5F7D] dark:border-[#7DD3FC]',
-    surfaceTintClass: 'bg-[#EDF3F9] dark:bg-[#172636]',
+      'bg-[#E0F2FE] text-[#075985] border border-[#7DD3FC] dark:bg-[#0E2F44] dark:text-[#7DD3FC] dark:border-[#38BDF8]/50',
+    dotColorClass: 'bg-[#0284C7] dark:bg-[#38BDF8]',
+    borderActiveClass: 'border-[#0284C7] dark:border-[#38BDF8]',
+    surfaceTintClass: 'bg-[#F0F9FF] dark:bg-[#0E2536]',
   },
   Worn: {
     grade: 'Worn',
@@ -62,10 +62,10 @@ export const CONDITION_GRADE_META: Record<ClothConditionGrade, ConditionGradeMet
       'Comfortably lived-in second-hand garment with natural softening, light wash fade, or gentle wear throughout.',
     dbCondition: 'Used',
     badgeClass:
-      'bg-[#F5E6CC] text-[#6B4212] border border-[#DFBC82] dark:bg-[#3A2913] dark:text-[#F4CB83] dark:border-[#7A5622]',
-    dotColorClass: 'bg-[#B4691E] dark:bg-[#FBBF24]',
-    borderActiveClass: 'border-[#B4691E] dark:border-[#FBBF24]',
-    surfaceTintClass: 'bg-[#FAF2E3] dark:bg-[#2C2011]',
+      'bg-[#FEF3C7] text-[#92400E] border border-[#FCD34D] dark:bg-[#3B290B] dark:text-[#FCD34D] dark:border-[#FBBF24]/50',
+    dotColorClass: 'bg-[#D97706] dark:bg-[#FBBF24]',
+    borderActiveClass: 'border-[#D97706] dark:border-[#FBBF24]',
+    surfaceTintClass: 'bg-[#FFFBEB] dark:bg-[#2C1F0A]',
   },
   Thrift: {
     grade: 'Thrift',
@@ -77,10 +77,10 @@ export const CONDITION_GRADE_META: Record<ClothConditionGrade, ConditionGradeMet
       'Classic bale or vintage rack find with authentic distressing, sun-fade, patina, or minor quirks noted by the seller.',
     dbCondition: 'Used',
     badgeClass:
-      'bg-[#F3DFD7] text-[#7A2D1D] border border-[#DDA996] dark:bg-[#3D1E17] dark:text-[#F2A694] dark:border-[#804031]',
-    dotColorClass: 'bg-[#B84A32] dark:bg-[#F87171]',
-    borderActiveClass: 'border-[#B84A32] dark:border-[#F87171]',
-    surfaceTintClass: 'bg-[#FAF0EC] dark:bg-[#2E1712]',
+      'bg-[#FFEDD5] text-[#9A3412] border border-[#FDBA74] dark:bg-[#3E1F10] dark:text-[#FDBA74] dark:border-[#FB923C]/50',
+    dotColorClass: 'bg-[#EA580C] dark:bg-[#FB923C]',
+    borderActiveClass: 'border-[#EA580C] dark:border-[#FB923C]',
+    surfaceTintClass: 'bg-[#FFF7ED] dark:bg-[#2E170C]',
   },
 };
 

@@ -2,21 +2,25 @@ import React, { useEffect, useState } from 'react';
 import { GHANA_LOCATIONS } from '../data/mockData';
 import { isValidGhanaPhone } from '../lib/format';
 import { Link, useRouter } from '../lib/router';
+import { formatFirebaseAuthError } from '../lib/safety';
 import { sanitizePostLoginRedirect } from '../lib/supabase/admin';
 import { GhanaLocation } from '../types/marketplace';
 import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 
 export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
-  const { user, loading, signInWithEmail, registerWithEmail, signInWithGoogle } = useFirebaseAuth();
+  const { user, loading, signInWithEmail, registerWithEmail, signInWithGoogle, saveProfile } =
+    useFirebaseAuth();
   const { navigate, query } = useRouter();
-  const postLoginTarget = sanitizePostLoginRedirect(query.get('next'));
+  const rawNext = query.get('next');
+  const postLoginTarget = sanitizePostLoginRedirect(rawNext);
+  const toggleQuery = rawNext ? `?next=${encodeURIComponent(postLoginTarget)}` : '';
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [phone, setPhone] = useState('024 555 0192');
+  const [phone, setPhone] = useState('');
   const [location, setLocation] = useState<GhanaLocation>('Accra');
-  const [shopName, setShopName] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -25,11 +29,12 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     if (mode === 'register' && name.trim().length < 2) {
       setError('Enter your name to create an account.');
       return;
     }
-    if (!email.includes('@')) {
+    if (!email.trim().includes('@')) {
       setError('Enter a valid email address.');
       return;
     }
@@ -37,31 +42,47 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
       setError('Password must be at least 6 characters.');
       return;
     }
-    if (mode === 'register' && !isValidGhanaPhone(phone)) {
-      setError('Enter a valid 10-digit Ghanaian mobile number.');
+    if (mode === 'register' && phone.trim().length > 0 && !isValidGhanaPhone(phone)) {
+      setError('Enter a valid 10-digit Ghanaian mobile number (e.g. 024 123 4567).');
       return;
     }
 
     setError('');
+    setSubmitting(true);
     try {
       if (mode === 'register') {
         await registerWithEmail(name.trim(), email.trim(), password);
+        try {
+          await saveProfile({
+            full_name: name.trim(),
+            phone: phone.trim() ? phone.trim() : null,
+            default_location: location,
+          });
+        } catch {
+          // Profile row syncs automatically on next load if backend is temporarily unreachable.
+        }
       } else {
         await signInWithEmail(email.trim(), password);
       }
       navigate(postLoginTarget);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Authentication failed.');
+      setError(formatFirebaseAuthError(err));
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleGoogle = async () => {
+    if (submitting) return;
     setError('');
+    setSubmitting(true);
     try {
       await signInWithGoogle();
       navigate(postLoginTarget);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Google sign-in failed.');
+      setError(formatFirebaseAuthError(err, 'Google sign-in failed. Please try again.'));
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -126,49 +147,34 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
             <>
               <div>
                 <label htmlFor="auth-phone" className="block text-xs font-semibold text-brand-ink mb-1">
-                  Mobile number
+                  Mobile number (optional)
                 </label>
                 <input
                   id="auth-phone"
                   type="tel"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  placeholder="024 555 0192"
+                  placeholder="e.g. 024 123 4567"
                   className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2.5 text-base sm:text-sm text-brand-ink tabular-nums"
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="auth-loc" className="block text-xs font-semibold text-brand-ink mb-1">
-                    Location
-                  </label>
-                  <select
-                    id="auth-loc"
-                    value={location}
-                    onChange={(e) => setLocation(e.target.value as GhanaLocation)}
-                    className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2.5 text-base sm:text-sm text-brand-ink"
-                  >
-                    {GHANA_LOCATIONS.map((loc) => (
-                      <option key={loc} value={loc}>
-                        {loc}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label htmlFor="auth-shop" className="block text-xs font-semibold text-brand-ink mb-1">
-                    Shop name (optional)
-                  </label>
-                  <input
-                    id="auth-shop"
-                    type="text"
-                    value={shopName}
-                    onChange={(e) => setShopName(e.target.value)}
-                    placeholder="My Closet"
-                    className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2.5 text-base sm:text-sm text-brand-ink"
-                  />
-                </div>
+              <div>
+                <label htmlFor="auth-loc" className="block text-xs font-semibold text-brand-ink mb-1">
+                  Default location
+                </label>
+                <select
+                  id="auth-loc"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value as GhanaLocation)}
+                  className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2.5 text-base sm:text-sm text-brand-ink"
+                >
+                  {GHANA_LOCATIONS.map((loc) => (
+                    <option key={loc} value={loc}>
+                      {loc}
+                    </option>
+                  ))}
+                </select>
               </div>
             </>
           )}
@@ -181,15 +187,23 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
 
           <button
             type="submit"
-            className="w-full min-h-[44px] py-2.5 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-sm font-semibold transition-colors cursor-pointer"
+            disabled={submitting}
+            className="w-full min-h-[44px] py-2.5 rounded-lg bg-brand-green hover:bg-brand-green-dark disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed"
           >
-            {mode === 'login' ? 'Sign in' : 'Create account'}
+            {submitting
+              ? mode === 'login'
+                ? 'Signing in…'
+                : 'Creating account…'
+              : mode === 'login'
+                ? 'Sign in'
+                : 'Create account'}
           </button>
 
           <button
             type="button"
+            disabled={submitting}
             onClick={handleGoogle}
-            className="w-full min-h-[44px] py-2.5 rounded-lg border border-brand-border bg-brand-cream hover:border-brand-green text-xs font-semibold text-brand-ink transition-colors cursor-pointer"
+            className="w-full min-h-[44px] py-2.5 rounded-lg border border-brand-border bg-brand-cream hover:border-brand-green disabled:opacity-60 text-xs font-semibold text-brand-ink transition-colors cursor-pointer disabled:cursor-not-allowed"
           >
             Continue with Google
           </button>
@@ -198,7 +212,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
         <div className="pt-3 border-t border-brand-border text-xs text-brand-muted flex items-center justify-between">
           <span>{mode === 'login' ? 'New to THRIFTED?' : 'Already have an account?'}</span>
           <Link
-            to={mode === 'login' ? '/register' : '/login'}
+            to={`${mode === 'login' ? '/register' : '/login'}${toggleQuery}`}
             className="font-semibold text-brand-green hover:underline"
           >
             {mode === 'login' ? 'Create account' : 'Sign in'}

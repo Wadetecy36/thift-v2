@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Accessibility,
   AlertTriangle,
   Bell,
   Check,
@@ -21,13 +20,11 @@ import {
   X,
 } from 'lucide-react';
 import { GHANA_LOCATIONS } from '../data/mockData';
-import { useAccessibility } from '../context/AccessibilityContext';
 import { useConsent } from '../context/ConsentContext';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { isValidGhanaPhone } from '../lib/format';
 import { Link } from '../lib/router';
 import { GhanaLocation, SavedAddress } from '../types/marketplace';
-import { AndroidApkDownloadLink, PWAInstallButton } from '../components/PWAInstallButton';
 import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 
 const ADDRESS_LABELS = ['Home', 'Campus / Hostel', 'Work', 'Other'];
@@ -50,7 +47,6 @@ export function ProfilePage() {
     saveProfile,
     signOut,
   } = useFirebaseAuth();
-  const { openAccessibilityModal } = useAccessibility();
   const { consent, openPreferences, withdrawOptionalConsent } = useConsent();
   const {
     user,
@@ -221,16 +217,6 @@ export function ProfilePage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <AndroidApkDownloadLink />
-          <PWAInstallButton />
-          <button
-            type="button"
-            onClick={openAccessibilityModal}
-            className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-brand-green/40 bg-brand-green-soft/50 text-xs font-semibold text-brand-green-dark hover:border-brand-green cursor-pointer"
-          >
-            <Accessibility className="w-3.5 h-3.5 text-brand-green" aria-hidden="true" />
-            Accessibility
-          </button>
           <Link
             to="/orders"
             className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-brand-border bg-brand-surface text-xs font-semibold text-brand-ink hover:border-brand-green"

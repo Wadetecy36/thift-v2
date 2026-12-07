@@ -30,10 +30,10 @@ interface ConditionDialBarProps {
 
 const STOP_ACCENT_HEX: Record<ClothConditionGrade | 'All', string> = {
   All: 'var(--th-primary)',
-  Thrift: '#A63F29',
-  Worn: '#9E5A16',
-  'Slight use': '#355875',
-  Minted: '#265C42',
+  Thrift: '#EA580C',
+  Worn: '#D97706',
+  'Slight use': '#0284C7',
+  Minted: '#059669',
 };
 
 function inferDialState(selected: ClothConditionGrade[]): {
@@ -126,41 +126,38 @@ export function ConditionDialBar({
         : `${activeStop} (${activeMeta?.stampCode}) — ${activeMeta?.shortTag}, ${matchingCount} pieces`;
 
   return (
-    <div className="rounded-xl bg-brand-surface border border-brand-border p-4 sm:p-5 space-y-4">
+    <div className="rounded-2xl bg-brand-surface border border-brand-border px-3.5 py-2.5 sm:px-4 sm:py-3 space-y-1.5">
       {/* Header Row: Selected Grade Live Readout + Mode Switch */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="space-y-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="font-display font-bold text-base sm:text-lg text-brand-ink leading-tight">
-              Cloth condition
-            </h2>
-            {inferred.isCustomMulti ? (
-              <span className="text-xs font-medium text-brand-green">
-                {selectedConditions.length} grades selected
-              </span>
-            ) : activeMeta ? (
-              <div className="inline-flex items-center gap-1.5">
-                <ConditionBadge grade={activeMeta.grade} size="xs" />
-                {activeMode === 'atLeast' && activeMeta.grade !== 'Minted' && (
-                  <span className="text-xs font-medium text-brand-muted">&amp; better</span>
-                )}
-              </div>
-            ) : (
-              <span className="text-xs font-medium text-brand-muted">All grades</span>
-            )}
-            <span className="text-xs font-mono text-brand-muted tabular-nums">
-              · {matchingCount} {matchingCount === 1 ? 'piece' : 'pieces'}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+        <div className="flex items-center gap-2 flex-wrap min-w-0">
+          <h2 className="font-sans font-bold text-xs sm:text-[13px] text-brand-ink leading-tight">
+            Cloth condition
+          </h2>
+          {inferred.isCustomMulti ? (
+            <span className="text-xs font-medium text-brand-green">
+              {selectedConditions.length} grades selected
             </span>
-          </div>
-
-          <p className="text-xs text-brand-muted leading-snug truncate">
-            {activeMeta
-              ? `${activeMeta.shortTag} — ${activeMeta.tagline}`
-              : 'Slide the dial to filter from vintage patina (Thrift) to crisp deadstock (Minted).'}
-          </p>
+          ) : activeMeta ? (
+            <div className="inline-flex items-center gap-1.5">
+              <ConditionBadge grade={activeMeta.grade} size="xs" />
+              {activeMode === 'atLeast' && activeMeta.grade !== 'Minted' && (
+                <span className="text-xs font-medium text-brand-muted">&amp; better</span>
+              )}
+            </div>
+          ) : (
+            <span className="text-xs text-brand-muted">All grades</span>
+          )}
+          <span className="text-xs font-mono text-brand-muted tabular-nums">
+            · {matchingCount} {matchingCount === 1 ? 'piece' : 'pieces'}
+          </span>
+          {activeMeta && (
+            <span className="hidden md:inline text-xs text-brand-muted truncate">
+              — {activeMeta.shortTag}
+            </span>
+          )}
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0 self-start sm:self-center">
+        <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
           {/* Exact vs Or better segmented switch */}
           <div
             role="group"
@@ -171,7 +168,7 @@ export function ConditionDialBar({
               type="button"
               aria-pressed={activeMode === 'exact'}
               onClick={() => handleModeToggle('exact')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+              className={`px-2.5 py-0.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
                 activeMode === 'exact'
                   ? 'bg-brand-surface text-brand-ink shadow-[0_1px_2px_rgba(28,24,20,0.08)]'
                   : 'text-brand-muted hover:text-brand-ink'
@@ -183,7 +180,7 @@ export function ConditionDialBar({
               type="button"
               aria-pressed={activeMode === 'atLeast'}
               onClick={() => handleModeToggle('atLeast')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+              className={`px-2.5 py-0.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
                 activeMode === 'atLeast'
                   ? 'bg-brand-surface text-brand-ink shadow-[0_1px_2px_rgba(28,24,20,0.08)]'
                   : 'text-brand-muted hover:text-brand-ink'
@@ -206,10 +203,10 @@ export function ConditionDialBar({
       </div>
 
       {/* Tactile Dial Track */}
-      <div className="pt-1 select-none">
-        <div className="relative h-11 flex items-center">
+      <div className="select-none">
+        <div className="relative h-7 flex items-center">
           {/* Rail anchored to centers of the 5 equal label columns (10% .. 90%) */}
-          <div className="relative w-[80%] mx-auto h-2 rounded-full bg-brand-stone">
+          <div className="relative w-[80%] mx-auto h-1.5 rounded-full bg-brand-stone">
             {/* Solid Active Fill Segment (zero gradient) */}
             <motion.div
               className="absolute top-0 bottom-0 rounded-full"
@@ -251,25 +248,25 @@ export function ConditionDialBar({
             {/* Physical-Style Draggable Dial Knob */}
             <motion.div
               aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-brand-surface border-2 flex items-center justify-center gap-[3px] shadow-[0_2px_8px_rgba(28,24,20,0.18)] dark:shadow-[0_2px_10px_rgba(0,0,0,0.5)]"
+              className="pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-brand-surface border-[2.5px] flex items-center justify-center gap-[2px] shadow-[0_2px_8px_rgba(22,21,28,0.18)] dark:shadow-[0_2px_10px_rgba(0,0,0,0.55)]"
               style={{ borderColor: accentColor }}
               initial={false}
               animate={{
                 left: `${percent}%`,
-                scale: isDragging ? 1.12 : 1,
+                scale: isDragging ? 1.15 : 1,
               }}
               transition={{ type: 'spring', stiffness: 440, damping: 30 }}
             >
               <span
-                className="w-[1.5px] h-2.5 rounded-full opacity-55"
+                className="w-[1.5px] h-2 rounded-full opacity-55"
                 style={{ backgroundColor: accentColor }}
               />
               <span
-                className="w-[1.5px] h-3.5 rounded-full"
+                className="w-[1.5px] h-2.5 rounded-full"
                 style={{ backgroundColor: accentColor }}
               />
               <span
-                className="w-[1.5px] h-2.5 rounded-full opacity-55"
+                className="w-[1.5px] h-2 rounded-full opacity-55"
                 style={{ backgroundColor: accentColor }}
               />
             </motion.div>
@@ -297,7 +294,7 @@ export function ConditionDialBar({
         </div>
 
         {/* 5 Clickable Stop Labels Aligned Dead-Center Below Each Notch */}
-        <div className="grid grid-cols-5 pt-1">
+        <div className="grid grid-cols-5">
           {DIAL_STOPS.map((stop, idx) => {
             const isSelected = idx === activeIndex && !inferred.isCustomMulti;
             const isIncluded =
@@ -313,14 +310,14 @@ export function ConditionDialBar({
                 type="button"
                 onClick={() => applyStop(idx, activeMode)}
                 aria-pressed={isSelected}
-                className="group flex flex-col items-center gap-0.5 py-1 rounded-md text-center cursor-pointer focus-visible:outline-2 focus-visible:outline-brand-green transition-colors"
+                className="group flex flex-col items-center gap-0.5 py-0.5 rounded-md text-center cursor-pointer focus-visible:outline-2 focus-visible:outline-brand-green transition-colors"
               >
                 <span
-                  className={`text-[11px] sm:text-xs leading-tight transition-colors ${
+                  className={`text-[11px] leading-tight transition-colors ${
                     isSelected
-                      ? 'font-semibold text-brand-ink'
+                      ? 'font-bold text-brand-ink'
                       : isIncluded
-                        ? 'font-medium text-brand-ink/85'
+                        ? 'font-semibold text-brand-ink/85'
                         : 'font-medium text-brand-muted group-hover:text-brand-ink'
                   }`}
                 >

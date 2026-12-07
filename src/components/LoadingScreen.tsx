@@ -11,17 +11,8 @@ interface LoadingScreenProps {
 }
 
 /* ------------------------------------------------------------------ */
-/* Design tokens (flat archival editorial palette, hard-coded on purpose
-   so the intro never depends on the site's theme variables)            */
+/* Typography constants aligned with the site's design system          */
 /* ------------------------------------------------------------------ */
-const C = {
-  forest: '#15281F',
-  ivory: '#F6F3EC',
-  ivoryMuted: '#E6E0D6',
-  ivoryQuiet: '#D3CDC2',
-  ochre: '#D99B2D',
-  terracotta: '#A63F29',
-} as const;
 
 const DISPLAY_FONT = '"Fraunces", "Iowan Old Style", "Palatino Linotype", Georgia, serif';
 const UI_FONT = '"DM Sans", system-ui, -apple-system, sans-serif';
@@ -269,8 +260,8 @@ export function LoadingScreen({ visible, onComplete, videoSrc }: LoadingScreenPr
               ? { opacity: 0, transition: { duration: 0.2, ease: 'easeOut' } }
               : { y: '-100%', transition: { duration: 0.65, ease: [0.76, 0, 0.24, 1] } }
           }
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden px-6"
-          style={{ backgroundColor: C.forest, color: C.ivory, fontFamily: UI_FONT }}
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-[#064E3B] px-6 text-[#F7F5F2] dark:bg-[#111218] dark:text-[#F5F4F9]"
+          style={{ fontFamily: UI_FONT }}
         >
           <span className="sr-only">{SLOGAN}</span>
 
@@ -298,19 +289,18 @@ export function LoadingScreen({ visible, onComplete, videoSrc }: LoadingScreenPr
                   className="absolute inset-x-0 top-0 flex items-center justify-between"
                   style={{ transform: 'scaleX(0)' }}
                 >
-                  <i className="block size-1" style={{ backgroundColor: C.terracotta }} />
-                  <i className="block h-px flex-1" style={{ backgroundColor: C.ochre }} />
-                  <i className="block size-1" style={{ backgroundColor: C.terracotta }} />
+                  <i className="block size-1 bg-[#FB7185] dark:bg-[#FACC15]" />
+                  <i className="block h-px flex-1 bg-[#FACC15] dark:bg-[#34D399]" />
+                  <i className="block size-1 bg-[#FB7185] dark:bg-[#FACC15]" />
                 </div>
 
                 <div
-                  className="flex"
+                  className="flex text-[#F7F5F2] dark:text-[#F5F4F9]"
                   style={{
                     fontFamily: DISPLAY_FONT,
                     fontWeight: 600,
                     fontSize: 'clamp(1.75rem, 8.5vw, 3.75rem)',
                     lineHeight: 1.1,
-                    color: C.ivory,
                   }}
                 >
                   {WORDMARK.map((ch, i) => (
@@ -336,9 +326,9 @@ export function LoadingScreen({ visible, onComplete, videoSrc }: LoadingScreenPr
                   className="absolute inset-x-0 bottom-0 flex items-center justify-between"
                   style={{ transform: 'scaleX(0)' }}
                 >
-                  <i className="block size-1" style={{ backgroundColor: C.terracotta }} />
-                  <i className="block h-px flex-1" style={{ backgroundColor: C.ochre }} />
-                  <i className="block size-1" style={{ backgroundColor: C.terracotta }} />
+                  <i className="block size-1 bg-[#FB7185] dark:bg-[#FACC15]" />
+                  <i className="block h-px flex-1 bg-[#FACC15] dark:bg-[#34D399]" />
+                  <i className="block size-1 bg-[#FB7185] dark:bg-[#FACC15]" />
                 </div>
               </div>
 
@@ -357,11 +347,16 @@ export function LoadingScreen({ visible, onComplete, videoSrc }: LoadingScreenPr
                   }}
                 >
                   <svg width="96" height="96" viewBox="0 0 96 96" fill="none">
-                    <rect width="96" height="96" rx="24" fill={C.ivory} />
+                    <rect
+                      width="96"
+                      height="96"
+                      rx="24"
+                      className="fill-[#F7F5F2] dark:fill-[#34D399]"
+                    />
                     <path
                       data-hook
                       d="M42 32.4C42 28.32 44.88 25.2 48.72 25.2C52.56 25.2 55.2 27.84 55.2 31.2C55.2 34.32 52.8 36.24 48 38.88"
-                      stroke={C.forest}
+                      className="stroke-[#0B7D52] dark:stroke-[#0B1310]"
                       strokeWidth="5.5"
                       strokeLinecap="round"
                       style={{ opacity: reduced ? 1 : 0 }}
@@ -369,7 +364,7 @@ export function LoadingScreen({ visible, onComplete, videoSrc }: LoadingScreenPr
                     <path
                       data-shoulders
                       d="M48 39.6L24 55.68C22.32 56.88 23.04 59.52 25.2 59.52H70.8C72.96 59.52 73.68 56.88 72 55.68L48 39.6Z"
-                      stroke={C.forest}
+                      className="stroke-[#0B7D52] dark:stroke-[#0B1310]"
                       strokeWidth="5.5"
                       strokeLinejoin="round"
                       style={{ opacity: reduced ? 1 : 0 }}
@@ -380,7 +375,7 @@ export function LoadingScreen({ visible, onComplete, videoSrc }: LoadingScreenPr
                       y1="70.8"
                       x2="63.6"
                       y2="70.8"
-                      stroke={C.terracotta}
+                      className="stroke-[#E11D48] dark:stroke-[#181822]"
                       strokeWidth="4.8"
                       strokeLinecap="round"
                       style={{ opacity: reduced ? 1 : 0 }}
@@ -396,15 +391,14 @@ export function LoadingScreen({ visible, onComplete, videoSrc }: LoadingScreenPr
               >
                 <span
                   data-rule
-                  className="block h-px w-14"
+                  className="block h-px w-14 bg-[#FACC15] dark:bg-[#34D399]"
                   style={{
-                    backgroundColor: C.ochre,
                     transform: reduced ? 'none' : 'scaleX(0)',
                   }}
                 />
                 <p
-                  className="mt-4 flex max-w-[20rem] flex-wrap justify-center gap-x-[0.35em] text-center text-[0.9375rem] sm:text-base"
-                  style={{ color: C.ivoryMuted, letterSpacing: '0.02em', lineHeight: 1.4 }}
+                  className="mt-4 flex max-w-[20rem] flex-wrap justify-center gap-x-[0.35em] text-center text-[0.9375rem] text-[#DCFCE7] dark:text-[#A7A5B8] sm:text-base"
+                  style={{ letterSpacing: '0.02em', lineHeight: 1.4 }}
                 >
                   {SLOGAN_WORDS.map((word) => (
                     <span key={word} className="inline-block overflow-hidden py-[0.15em]">
@@ -422,32 +416,18 @@ export function LoadingScreen({ visible, onComplete, videoSrc }: LoadingScreenPr
             </div>
           )}
 
-          {/* Skip + quiet progress line */}
-          <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-1 pb-[calc(env(safe-area-inset-bottom)+1.25rem)]">
-            <motion.button
-              type="button"
-              onClick={finish}
-              initial={reduced ? false : { opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ delay: 0.5, duration: 0.4 }}
-              className="inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-md px-4 text-[0.8125rem] font-medium tracking-[0.04em] text-[#D3CDC2] transition-colors hover:text-[#F6F3EC] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D99B2D]"
-            >
-              Skip intro
-            </motion.button>
-
-            {!reduced && !videoSrc && (
-              <div
-                className="h-[2px] w-40 overflow-hidden"
-                style={{ backgroundColor: 'rgba(246, 243, 236, 0.12)' }}
-              >
+          {/* Quiet progress line */}
+          {!reduced && !videoSrc && (
+            <div className="absolute inset-x-0 bottom-0 flex justify-center pb-[calc(env(safe-area-inset-bottom)+1.5rem)]">
+              <div className="h-[2px] w-40 overflow-hidden bg-[#F7F5F2]/16 dark:bg-[#F5F4F9]/14">
                 <div
                   data-progress
-                  className="h-full w-full origin-left"
-                  style={{ backgroundColor: C.ochre, transform: 'scaleX(0)' }}
+                  className="h-full w-full origin-left bg-[#FACC15] dark:bg-[#34D399]"
+                  style={{ transform: 'scaleX(0)' }}
                 />
               </div>
-            )}
-          </div>
+            </div>
+          )}
         </motion.div>
       )}
     </AnimatePresence>

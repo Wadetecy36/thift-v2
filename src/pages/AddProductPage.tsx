@@ -12,6 +12,7 @@ import {
   resolveProductConditionGrade,
 } from '../lib/conditionSystem';
 import { Link, useRouter } from '../lib/router';
+import { validateImageFile } from '../lib/supabase/storage';
 import { findClosestSwatch, GARMENT_SWATCHES, isLightSwatch } from '../lib/swatches';
 import {
   Category,
@@ -249,12 +250,21 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
   const processFiles = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
     const files = Array.from(fileList);
-    const validImages = files.filter((f) => f.type.startsWith('image/'));
+    const validImages: File[] = [];
+    let firstRejection: string | null = null;
+    for (const file of files) {
+      const validationError = validateImageFile(file);
+      if (validationError) {
+        if (!firstRejection) firstRejection = validationError;
+      } else {
+        validImages.push(file);
+      }
+    }
 
     if (validImages.length === 0) {
       setErrors((prev) => ({
         ...prev,
-        image: 'Please select valid image files (JPG, PNG, WebP).',
+        image: firstRejection || 'Please select valid image files (JPEG, PNG, or WebP).',
       }));
       return;
     }

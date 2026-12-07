@@ -4,9 +4,17 @@ interface BrandLogoProps {
   size?: 'sm' | 'md' | 'lg';
   tone?: 'dark' | 'light';
   animated?: boolean;
+  collapsible?: boolean;
+  expanded?: boolean;
 }
 
-export function BrandLogo({ size = 'md', tone = 'dark', animated = false }: BrandLogoProps) {
+export function BrandLogo({
+  size = 'md',
+  tone = 'dark',
+  animated = false,
+  collapsible = false,
+  expanded = false,
+}: BrandLogoProps) {
   const iconDims =
     size === 'lg' ? 'w-12 h-12' : size === 'sm' ? 'w-7 h-7' : 'w-8 h-8';
   const textClass =
@@ -18,14 +26,26 @@ export function BrandLogo({ size = 'md', tone = 'dark', animated = false }: Bran
 
   const wordColor =
     tone === 'light'
-      ? 'text-[#F6F3EC]'
+      ? 'text-[#F5F4F9]'
       : 'text-brand-ink';
-  const tagFill = tone === 'light' ? '#F6F3EC' : '#214031';
-  const innerStroke = tone === 'light' ? '#15281F' : '#F6F3EC';
-  const accentBar = tone === 'light' ? '#A63F29' : '#D99B2D';
+  const tagFill = tone === 'light' ? '#34D399' : '#0B7D52';
+  const innerStroke = tone === 'light' ? '#0B1310' : '#FFFFFF';
+  const accentBar = tone === 'light' ? '#181822' : '#FACC15';
+
+  const wordmarkVisibilityClass = collapsible
+    ? `inline-block overflow-hidden whitespace-nowrap transition-[max-width,opacity,margin] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+        expanded
+          ? 'max-w-[140px] opacity-100 ml-2.5'
+          : 'max-w-0 opacity-0 ml-0 group-hover:max-w-[140px] group-hover:opacity-100 group-hover:ml-2.5 group-focus-visible:max-w-[140px] group-focus-visible:opacity-100 group-focus-visible:ml-2.5 group-active:max-w-[140px] group-active:opacity-100 group-active:ml-2.5'
+      }`
+    : '';
 
   return (
-    <span className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 select-none">
+    <span
+      className={`inline-flex items-center whitespace-nowrap shrink-0 select-none ${
+        collapsible ? '' : 'gap-2.5'
+      }`}
+    >
       <svg
         viewBox="0 0 40 40"
         fill="none"
@@ -75,7 +95,9 @@ export function BrandLogo({ size = 'md', tone = 'dark', animated = false }: Bran
         />
       </svg>
 
-      <span className={`font-display font-bold tracking-tight leading-none ${textClass} ${wordColor}`}>
+      <span
+        className={`font-display font-bold tracking-tight leading-none ${textClass} ${wordColor} ${wordmarkVisibilityClass}`}
+      >
         THRIFTED
       </span>
     </span>

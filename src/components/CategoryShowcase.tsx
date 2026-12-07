@@ -151,24 +151,26 @@ export function CategoryShowcase({
 }
 
 /**
- * Mobile & tablet colourful Jiji-inspired illustrated category shortcut grid.
+ * Single primary mobile & tablet horizontally scrollable category strip with colourful SVG illustrations.
  */
 export function CategoryShortcutGrid({
   currentCategory,
-  categoryCounts,
   totalCount,
   onApplyFilter,
 }: {
   currentCategory: string;
-  categoryCounts: Record<string, number>;
+  categoryCounts?: Record<string, number>;
   totalCount: number;
   onApplyFilter: (patch: ShowcaseFilterPatch) => void;
+  onJumpToTrending?: () => void;
 }) {
   return (
-    <section aria-label="Quick category shortcuts" className="lg:hidden">
-      <div className="flex items-center justify-between mb-2.5 px-0.5">
-        <h2 className="font-display font-bold text-base text-brand-ink">Categories</h2>
-        {currentCategory !== 'All' && (
+    <section aria-label="Shop by category" className="lg:hidden">
+      {currentCategory !== 'All' && (
+        <div className="flex items-center justify-between mb-2 px-0.5">
+          <span className="text-xs font-semibold text-brand-muted">
+            Category: <strong className="text-brand-ink">{currentCategory}</strong>
+          </span>
           <button
             type="button"
             onClick={() => onApplyFilter({ resetFirst: true })}
@@ -176,13 +178,40 @@ export function CategoryShortcutGrid({
           >
             Show all ({totalCount})
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
-      <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+      <div className="flex items-stretch gap-2.5 sm:gap-3 overflow-x-auto no-scrollbar snap-x snap-mandatory py-0.5 scroll-smooth">
+        {/* All */}
+        <button
+          type="button"
+          aria-pressed={currentCategory === 'All'}
+          onClick={() => onApplyFilter({ resetFirst: true })}
+          className={`group snap-start shrink-0 w-[64px] sm:w-[72px] rounded-2xl pb-1.5 flex flex-col items-center gap-1.5 text-center cursor-pointer transition-all duration-150 focus:outline-none ${
+            currentCategory === 'All'
+              ? 'border-[1.5px] border-[#0B9E68] dark:border-[#34D399] bg-brand-surface dark:bg-[#131824] shadow-xs'
+              : 'border-[1.5px] border-transparent'
+          }`}
+        >
+          <span
+            className={`w-full aspect-square rounded-[14px] flex items-center justify-center transition-transform duration-150 group-hover:scale-[1.03] group-active:scale-95 ${CATEGORY_THEMES.All.tileBg}`}
+          >
+            <CategoryIllustration category="All" className="w-9 h-9 sm:w-10 sm:h-10" />
+          </span>
+          <span
+            className={`text-[11.5px] leading-tight line-clamp-1 px-0.5 ${
+              currentCategory === 'All'
+                ? 'text-[#0B7D52] dark:text-white font-bold'
+                : 'text-brand-ink font-semibold'
+            }`}
+          >
+            All
+          </span>
+        </button>
+
+        {/* Core 8 Categories */}
         {CATEGORIES.map((cat) => {
           const active = currentCategory === cat;
-          const count = categoryCounts[cat] ?? 0;
           const theme = CATEGORY_THEMES[cat];
           const shortLabel = cat
             .replace("'s Clothing", '')
@@ -195,46 +224,29 @@ export function CategoryShortcutGrid({
               type="button"
               aria-pressed={active}
               onClick={() => onApplyFilter({ resetFirst: true, category: cat })}
-              className={`group rounded-xl p-2.5 bg-brand-surface border text-center flex flex-col items-center gap-1.5 transition-colors cursor-pointer ${
+              className={`group snap-start shrink-0 w-[64px] sm:w-[72px] rounded-2xl pb-1.5 flex flex-col items-center gap-1.5 text-center cursor-pointer transition-all duration-150 focus:outline-none ${
                 active
-                  ? 'border-brand-green bg-brand-green-soft/50'
-                  : 'border-brand-border hover:border-brand-green'
+                  ? 'border-[1.5px] border-[#0B9E68] dark:border-[#34D399] bg-brand-surface dark:bg-[#131824] shadow-xs'
+                  : 'border-[1.5px] border-transparent'
               }`}
             >
               <span
-                className={`w-11 h-11 rounded-lg flex items-center justify-center transition-colors ${theme.tileBg} ${theme.tileHover}`}
+                className={`w-full aspect-square rounded-[14px] flex items-center justify-center transition-transform duration-150 group-hover:scale-[1.03] group-active:scale-95 ${theme.tileBg} ${theme.tileHover}`}
               >
-                <CategoryIllustration category={cat} className="w-8 h-8" />
+                <CategoryIllustration category={cat} className="w-9 h-9 sm:w-10 sm:h-10" />
               </span>
               <span
-                className={`text-[11px] sm:text-xs font-semibold leading-tight line-clamp-1 ${
-                  active ? 'text-brand-green' : 'text-brand-ink'
+                className={`text-[11.5px] leading-tight line-clamp-1 px-0.5 ${
+                  active
+                    ? 'text-[#0B7D52] dark:text-white font-bold'
+                    : 'text-brand-ink font-semibold'
                 }`}
               >
                 {shortLabel}
               </span>
-              <span className="text-[10px] font-mono text-brand-muted tabular-nums leading-none">
-                {count} {count === 1 ? 'piece' : 'pieces'}
-              </span>
             </button>
           );
         })}
-
-        <button
-          type="button"
-          onClick={() => onApplyFilter({ resetFirst: true, maxPrice: '150', sortBy: 'lowest' })}
-          className="group rounded-xl p-2.5 bg-brand-surface border border-brand-border hover:border-brand-green text-center flex flex-col items-center gap-1.5 transition-colors cursor-pointer sm:hidden"
-        >
-          <span className="w-11 h-11 rounded-lg flex items-center justify-center bg-[#F3EBDC] dark:bg-[#2D2518]">
-            <CategoryIllustration category="Deals" className="w-8 h-8" />
-          </span>
-          <span className="text-[11px] font-semibold leading-tight text-brand-ink line-clamp-1">
-            Under ₵150
-          </span>
-          <span className="text-[10px] text-brand-muted font-medium leading-none">
-            Budget
-          </span>
-        </button>
       </div>
     </section>
   );

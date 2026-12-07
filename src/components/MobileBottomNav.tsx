@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Accessibility, Heart, Home, LayoutGrid, MessageSquare, Moon, Plus, Sun, User, X } from 'lucide-react';
+import { Accessibility, Heart, Home, LayoutGrid, MessageSquare, Moon, Plus, ShoppingBag, Sun, User, X } from 'lucide-react';
 import { CATEGORIES } from '../data/mockData';
 import { useAccessibility } from '../context/AccessibilityContext';
 import { useMarketplace } from '../context/MarketplaceContext';
@@ -9,7 +9,7 @@ import { AndroidApkDownloadLink, PWAInstallButton } from './PWAInstallButton';
 import { CATEGORY_THEMES, CategoryIllustration } from './ThriftedIllustrations';
 
 export function MobileBottomNav() {
-  const { wishlist, unreadMessagesCount } = useMarketplace();
+  const { cartCount, wishlist, unreadMessagesCount } = useMarketplace();
   const { openAccessibilityModal } = useAccessibility();
   const { isDark, toggleTheme } = useTheme();
   const { pathname, navigate } = useRouter();
@@ -42,16 +42,16 @@ export function MobileBottomNav() {
     <>
       <nav
         aria-label="Mobile bottom navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 min-h-14 pb-[env(safe-area-inset-bottom)] bg-brand-surface border-t border-brand-border grid grid-cols-5 items-center shadow-[0_-2px_10px_rgba(28,24,20,0.06)] dark:shadow-[0_-2px_10px_rgba(0,0,0,0.35)]"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 pb-[env(safe-area-inset-bottom)] bg-brand-surface/96 backdrop-blur-md border-t border-brand-border grid grid-cols-5 items-center shadow-[0_-4px_18px_rgba(22,21,28,0.08)] dark:shadow-[0_-6px_22px_rgba(0,0,0,0.45)]"
       >
         <Link
           to="/"
           ariaCurrent={pathname === '/' ? 'page' : undefined}
-          className={`flex flex-col items-center justify-center gap-0.5 min-h-[56px] text-[11px] font-medium ${
-            pathname === '/' ? 'text-brand-green font-semibold' : 'text-brand-muted'
+          className={`relative flex flex-col items-center justify-center gap-0.5 h-[60px] text-[10.5px] transition-colors ${
+            pathname === '/' ? 'text-brand-green font-bold' : 'text-brand-muted font-medium hover:text-brand-ink'
           }`}
         >
-          <Home className="w-5 h-5" aria-hidden="true" />
+          <Home className={`w-[21px] h-[21px] ${pathname === '/' ? 'fill-current' : ''}`} aria-hidden="true" />
           <span>Home</span>
         </Link>
 
@@ -60,53 +60,63 @@ export function MobileBottomNav() {
           onClick={() => setCategoriesOpen(true)}
           aria-expanded={categoriesOpen}
           aria-controls="mobile-categories-sheet"
-          className="flex flex-col items-center justify-center gap-0.5 min-h-[56px] text-[11px] font-medium text-brand-muted hover:text-brand-green cursor-pointer"
+          className={`relative flex flex-col items-center justify-center gap-0.5 h-[60px] text-[10.5px] transition-colors cursor-pointer ${
+            categoriesOpen ? 'text-brand-green font-bold' : 'text-brand-muted font-medium hover:text-brand-ink'
+          }`}
         >
-          <LayoutGrid className="w-5 h-5" aria-hidden="true" />
-          <span>Menu</span>
+          <LayoutGrid className="w-[21px] h-[21px]" aria-hidden="true" />
+          <span>Browse</span>
         </button>
 
         <Link
           to="/seller/add"
           ariaCurrent={pathname === '/seller/add' ? 'page' : undefined}
-          className="flex flex-col items-center justify-center gap-0.5 min-h-[56px] text-[11px] font-semibold text-brand-ink"
+          className="relative flex flex-col items-center justify-end pb-1.5 gap-0.5 h-[60px] text-[10.5px] font-semibold text-brand-ink"
         >
-          <span className="w-9 h-7 rounded-lg bg-brand-green text-white dark:text-[#0F1A14] inline-flex items-center justify-center">
-            <Plus className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
+          <span className="w-11 h-11 -mt-4 rounded-full bg-brand-green text-white dark:text-[#071D15] inline-flex items-center justify-center shadow-[0_4px_14px_rgba(11,125,82,0.34)] dark:shadow-[0_4px_14px_rgba(52,211,153,0.3)] ring-4 ring-brand-surface transition-transform active:scale-95">
+            <Plus className="w-5 h-5 stroke-[2.6]" aria-hidden="true" />
           </span>
-          <span>Sell</span>
+          <span className={pathname === '/seller/add' ? 'text-brand-green font-bold' : 'text-brand-ink'}>
+            Sell
+          </span>
         </Link>
 
         <Link
           to="/wishlist"
           ariaLabel={`Wishlist (${wishlist.length} saved)`}
           ariaCurrent={pathname === '/wishlist' ? 'page' : undefined}
-          className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[56px] text-[11px] font-medium ${
-            pathname === '/wishlist' ? 'text-brand-green font-bold' : 'text-brand-muted'
+          className={`relative flex flex-col items-center justify-center gap-0.5 h-[60px] text-[10.5px] transition-colors ${
+            pathname === '/wishlist' ? 'text-[#E11D48] dark:text-[#FB7185] font-bold' : 'text-brand-muted font-medium hover:text-brand-ink'
           }`}
         >
-          <Heart className="w-5 h-5" aria-hidden="true" />
+          <span className="relative inline-flex items-center justify-center">
+            <Heart className={`w-[21px] h-[21px] ${pathname === '/wishlist' ? 'fill-current' : ''}`} aria-hidden="true" />
+            {wishlist.length > 0 && (
+              <span className="hidden absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[#EF4444] text-white text-[9.5px] font-mono font-bold items-center justify-center tabular-nums leading-none">
+                {wishlist.length}
+              </span>
+            )}
+          </span>
           <span>Saved</span>
-          {wishlist.length > 0 && (
-            <span className="absolute top-1.5 right-4 w-2 h-2 rounded-full bg-brand-orange" aria-hidden="true" />
-          )}
         </Link>
 
         <Link
           to="/messages"
           ariaLabel={`Messages (${unreadMessagesCount} unread)`}
           ariaCurrent={pathname === '/messages' ? 'page' : undefined}
-          className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[56px] text-[11px] font-medium ${
-            pathname === '/messages' ? 'text-brand-green font-bold' : 'text-brand-muted'
+          className={`relative flex flex-col items-center justify-center gap-0.5 h-[60px] text-[10.5px] transition-colors ${
+            pathname === '/messages' ? 'text-brand-green font-bold' : 'text-brand-muted font-medium hover:text-brand-ink'
           }`}
         >
-          <MessageSquare className="w-5 h-5" aria-hidden="true" />
+          <span className="relative inline-flex items-center justify-center">
+            <MessageSquare className="w-[21px] h-[21px]" aria-hidden="true" />
+            {unreadMessagesCount > 0 && (
+              <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[#EF4444] text-white text-[9.5px] font-mono font-bold flex items-center justify-center tabular-nums leading-none ring-2 ring-brand-surface">
+                {unreadMessagesCount}
+              </span>
+            )}
+          </span>
           <span>Chat</span>
-          {unreadMessagesCount > 0 && (
-            <span className="absolute top-1 right-3.5 min-w-[16px] h-4 px-1 rounded-full bg-brand-orange text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
-              {unreadMessagesCount}
-            </span>
-          )}
         </Link>
       </nav>
 
@@ -176,6 +186,14 @@ export function MobileBottomNav() {
 
             <div className="pt-3 border-t border-brand-border grid grid-cols-2 gap-2 text-xs">
               <Link
+                to="/seller/add"
+                onClick={() => setCategoriesOpen(false)}
+                className="col-span-2 min-h-[44px] px-3 rounded-xl bg-brand-green text-white dark:text-[#071D15] flex items-center justify-center gap-1.5 font-bold"
+              >
+                <Plus className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
+                List a piece / Sell on THRIFTED
+              </Link>
+              <Link
                 to="/orders"
                 onClick={() => setCategoriesOpen(false)}
                 className="min-h-[44px] px-3 rounded-xl border border-brand-border bg-brand-cream/60 hover:border-brand-green flex items-center justify-center font-semibold text-brand-ink"
@@ -195,6 +213,14 @@ export function MobileBottomNav() {
                 className="min-h-[44px] px-3 rounded-xl border border-brand-border bg-brand-cream/60 hover:border-brand-green flex items-center justify-center font-semibold text-brand-ink"
               >
                 My Offers
+              </Link>
+              <Link
+                to="/cart"
+                onClick={() => setCategoriesOpen(false)}
+                className="col-span-2 min-h-[44px] px-3 rounded-xl border border-brand-border bg-brand-cream/60 hover:border-brand-green flex items-center justify-center gap-2 font-semibold text-brand-ink"
+              >
+                <ShoppingBag className="w-4 h-4 text-[#6D28D9] dark:text-[#A78BFA]" aria-hidden="true" />
+                Shopping Bag {cartCount > 0 ? `(${cartCount})` : ''}
               </Link>
               <Link
                 to="/profile"

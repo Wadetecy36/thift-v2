@@ -25,8 +25,8 @@ export default defineConfig(() => {
           short_name: 'THRIFTED',
           description:
             'Discover affordable pre-owned clothing, shoes, bags, and accessories from sellers across Ghana.',
-          theme_color: '#15281F',
-          background_color: '#F6F3EC',
+          theme_color: '#0B7D52',
+          background_color: '#F7F5F2',
           display: 'standalone',
           orientation: 'portrait-primary',
           start_url: '/',

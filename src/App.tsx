@@ -4,6 +4,7 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { AccessibilityModal } from './components/AccessibilityModal';
 import { CookieConsentBanner } from './components/CookieConsentBanner';
 import { CookiePreferencesModal } from './components/CookiePreferencesModal';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { LoadingScreen } from './components/LoadingScreen';
@@ -18,6 +19,7 @@ import { ThemeProvider } from './context/ThemeContext';
 import { preloadMarketplaceImages } from './data/mockData';
 import { POLICY_DOCUMENTS, PolicySlug } from './data/policiesContent';
 import { RouterProvider, useRouter } from './lib/router';
+import { safeDecodeRouteParam } from './lib/safety';
 import { AddProductPage } from './pages/AddProductPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { AuthPage } from './pages/AuthPages';
@@ -86,7 +88,7 @@ function ToastBanner() {
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 8, scale: 0.96 }}
           transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-          className="fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom))] md:bottom-4 left-4 right-4 sm:left-auto sm:max-w-sm z-50 bg-brand-ink text-white pl-4 pr-2 py-2 rounded-xl shadow-lg flex items-center gap-3 text-sm"
+          className="fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom))] md:bottom-4 left-4 right-4 sm:left-auto sm:max-w-sm z-50 bg-[#16151C] dark:bg-[#232634] text-[#F5F4F9] border border-white/10 pl-4 pr-2 py-2 rounded-xl shadow-lg flex items-center gap-3 text-sm"
         >
           {isError ? (
             <Info className="w-4 h-4 text-brand-orange shrink-0" aria-hidden="true" />
@@ -138,11 +140,11 @@ function AppRoutes() {
     if (pathname === '/' || pathname === '') return <HomePage />;
     if (pathname === '/shop') return <ShopPage />;
     if (pathname.startsWith('/product/')) {
-      const id = decodeURIComponent(pathname.replace('/product/', ''));
+      const id = safeDecodeRouteParam(pathname.replace('/product/', ''));
       return <ProductDetailPage productId={id} />;
     }
     if (pathname.startsWith('/seller-profile/')) {
-      const sellerId = decodeURIComponent(pathname.replace('/seller-profile/', ''));
+      const sellerId = safeDecodeRouteParam(pathname.replace('/seller-profile/', ''));
       return <SellerProfilePage sellerId={sellerId} />;
     }
     if (pathname === '/offers') return <OffersPage />;
@@ -151,7 +153,7 @@ function AppRoutes() {
     if (pathname === '/cart') return <CartPage />;
     if (pathname === '/checkout') return <CheckoutPage />;
     if (pathname.startsWith('/order-confirmation/')) {
-      const ref = decodeURIComponent(pathname.replace('/order-confirmation/', ''));
+      const ref = safeDecodeRouteParam(pathname.replace('/order-confirmation/', ''));
       return <OrderConfirmationPage reference={ref} />;
     }
     if (pathname === '/wishlist') return <WishlistPage />;
@@ -161,7 +163,7 @@ function AppRoutes() {
     }
     if (pathname === '/seller/add') return <AddProductPage />;
     if (pathname.startsWith('/seller/edit/')) {
-      const id = decodeURIComponent(pathname.replace('/seller/edit/', ''));
+      const id = safeDecodeRouteParam(pathname.replace('/seller/edit/', ''));
       return <AddProductPage editingProductId={id} />;
     }
     if (pathname === '/login') return <AuthPage mode="login" />;
@@ -197,7 +199,7 @@ function AppRoutes() {
           <a
             href="#main-content"
             onClick={skipToMain}
-            className="min-h-[44px] inline-flex items-center px-4 py-2 rounded-lg bg-brand-ink text-white text-sm font-bold shadow-lg"
+            className="min-h-[44px] inline-flex items-center px-4 py-2 rounded-lg bg-[#16151C] dark:bg-[#232634] text-[#F5F4F9] border border-white/15 text-sm font-bold shadow-lg"
           >
             Skip to main content
           </a>
@@ -212,21 +214,6 @@ function AppRoutes() {
 
         <div role="status" aria-live="polite" className="sr-only">
           {routeAnnouncement}
-        </div>
-
-        <div
-          role="region"
-          aria-label="Temporary domain information"
-          className="bg-brand-ink text-white text-xs font-mono px-4 py-2 flex flex-wrap items-center justify-center gap-x-6 gap-y-1 border-b border-white/15"
-        >
-          <span>
-            <strong className="text-brand-yellow">Origin:</strong>{' '}
-            <code className="select-all">{window.location.origin}</code>
-          </span>
-          <span>
-            <strong className="text-brand-yellow">Hostname:</strong>{' '}
-            <code className="select-all">{window.location.hostname}</code>
-          </span>
         </div>
 
         {pathname === '/admin' ? (
@@ -282,10 +269,12 @@ function AppShell() {
 
 export default function App() {
   return (
-    <ThemeProvider>
-      <AccessibilityProvider>
-        <AppShell />
-      </AccessibilityProvider>
-    </ThemeProvider>
+    <ErrorBoundary>
+      <ThemeProvider>
+        <AccessibilityProvider>
+          <AppShell />
+        </AccessibilityProvider>
+      </ThemeProvider>
+    </ErrorBoundary>
   );
 }

@@ -72,6 +72,14 @@ function loadFromStorage<T>(key: string, fallback: T): T {
   }
 }
 
+function saveToStorage(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota or private browsing write restrictions
+  }
+}
+
 export interface ToastMessage {
   id: number;
   text: string;
@@ -244,12 +252,15 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   });
   const [cart, setCart] = useState<CartItem[]>(() => loadFromStorage<CartItem[]>(STORAGE_KEYS.cart, []));
   const [wishlist, setWishlist] = useState<string[]>(() =>
-    loadFromStorage<string[]>(STORAGE_KEYS.wishlist, ['prod-01', 'prod-04'])
+    loadFromStorage<string[]>(STORAGE_KEYS.wishlist, supabaseEnabled ? [] : ['prod-01', 'prod-04'])
   );
   const [recentlyViewed, setRecentlyViewed] = useState<string[]>(() =>
     functionalConsent ? loadFromStorage<string[]>(STORAGE_KEYS.recentlyViewed, []) : []
   );
   const [orders, setOrders] = useState<Order[]>(() => {
+    if (supabaseEnabled) {
+      return loadFromStorage<Order[]>(STORAGE_KEYS.orders, []);
+    }
     const stored = loadFromStorage<Order[]>(STORAGE_KEYS.orders, INITIAL_ORDERS);
     const seedPhotoMap = new Map(INITIAL_PRODUCTS.map((p) => [p.id, p.imageUrl]));
     return stored.map((order) => ({
@@ -267,9 +278,12 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     }));
   });
   const [offers, setOffers] = useState<Offer[]>(() =>
-    loadFromStorage<Offer[]>(STORAGE_KEYS.offers, INITIAL_OFFERS)
+    loadFromStorage<Offer[]>(STORAGE_KEYS.offers, supabaseEnabled ? [] : INITIAL_OFFERS)
   );
   const [messages, setMessages] = useState<SellerChatMessage[]>(() => {
+    if (supabaseEnabled) {
+      return loadFromStorage<SellerChatMessage[]>(STORAGE_KEYS.messages, []);
+    }
     const stored = loadFromStorage<SellerChatMessage[]>(STORAGE_KEYS.messages, INITIAL_MESSAGES);
     if (
       stored.length === 2 &&
@@ -282,7 +296,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     return stored;
   });
   const [reviews, setReviews] = useState<Review[]>(() =>
-    loadFromStorage<Review[]>(STORAGE_KEYS.reviews, INITIAL_REVIEWS)
+    loadFromStorage<Review[]>(STORAGE_KEYS.reviews, supabaseEnabled ? [] : INITIAL_REVIEWS)
   );
   const [safetyReports, setSafetyReports] = useState<SafetyReport[]>(() =>
     loadFromStorage<SafetyReport[]>(STORAGE_KEYS.reports, [])
@@ -361,11 +375,11 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   }, [products, supabaseEnabled]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.cart, JSON.stringify(cart));
+    saveToStorage(STORAGE_KEYS.cart, cart);
   }, [cart]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.wishlist, JSON.stringify(wishlist));
+    saveToStorage(STORAGE_KEYS.wishlist, wishlist);
   }, [wishlist]);
 
   useEffect(() => {
@@ -378,51 +392,51 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       }
       return;
     }
-    try {
-      localStorage.setItem(STORAGE_KEYS.recentlyViewed, JSON.stringify(recentlyViewed));
-    } catch {
-      // Ignore
-    }
+    saveToStorage(STORAGE_KEYS.recentlyViewed, recentlyViewed);
   }, [recentlyViewed, functionalConsent]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.orders, JSON.stringify(orders));
+    saveToStorage(STORAGE_KEYS.orders, orders);
   }, [orders]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.offers, JSON.stringify(offers));
+    saveToStorage(STORAGE_KEYS.offers, offers);
   }, [offers]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.messages, JSON.stringify(messages));
+    saveToStorage(STORAGE_KEYS.messages, messages);
   }, [messages]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.reviews, JSON.stringify(reviews));
+    saveToStorage(STORAGE_KEYS.reviews, reviews);
   }, [reviews]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.reports, JSON.stringify(safetyReports));
+    saveToStorage(STORAGE_KEYS.reports, safetyReports);
   }, [safetyReports]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.notificationPrefs, JSON.stringify(notificationPrefs));
+    saveToStorage(STORAGE_KEYS.notificationPrefs, notificationPrefs);
   }, [notificationPrefs]);
 
   useEffect(() => {
     if (user) {
-      localStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user));
+      saveToStorage(STORAGE_KEYS.user, user);
     } else {
-      localStorage.removeItem(STORAGE_KEYS.user);
+      try {
+        localStorage.removeItem(STORAGE_KEYS.user);
+      } catch {
+        // Ignore
+      }
     }
   }, [user]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.addresses, JSON.stringify(savedAddresses));
+    saveToStorage(STORAGE_KEYS.addresses, savedAddresses);
   }, [savedAddresses]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.location, JSON.stringify(selectedLocation));
+    saveToStorage(STORAGE_KEYS.location, selectedLocation);
   }, [selectedLocation]);
 
   const showToast = useCallback((text: string, tone: 'success' | 'info' | 'error' = 'success') => {
@@ -1531,6 +1545,23 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       }
     });
     clearRecentSearches();
+    if (supabaseEnabled) {
+      setCart([]);
+      setWishlist([]);
+      setRecentlyViewed([]);
+      setOrders([]);
+      setOffers([]);
+      setMessages([]);
+      setReviews([]);
+      setSafetyReports([]);
+      setNotificationPrefs(DEFAULT_NOTIFICATION_PREFERENCES);
+      setUser(null);
+      setSavedAddresses([]);
+      setSelectedLocationState('All Ghana');
+      void refreshStorefrontCatalog();
+      showToast('Local session data cleared.', 'info');
+      return;
+    }
     setProducts(INITIAL_PRODUCTS);
     setCart([]);
     setWishlist(['prod-01', 'prod-04']);
@@ -1545,7 +1576,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     setSavedAddresses([]);
     setSelectedLocationState('All Ghana');
     showToast('Demo data restored to defaults.', 'info');
-  }, [showToast]);
+  }, [showToast, supabaseEnabled, refreshStorefrontCatalog]);
 
   const value: MarketplaceContextValue = {
     products,

@@ -43,7 +43,7 @@ export function PolicyPage({ slug }: { slug: PolicySlug }) {
                     ariaCurrent={active ? 'page' : undefined}
                     className={`block px-3 py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors ${
                       active
-                        ? 'bg-brand-green-soft text-brand-green-dark font-semibold'
+                        ? 'bg-brand-green-soft text-brand-green-dark dark:text-brand-green font-semibold'
                         : 'text-brand-muted hover:bg-brand-cream hover:text-brand-ink'
                     }`}
                   >

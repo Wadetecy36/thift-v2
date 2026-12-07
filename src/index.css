@@ -1,49 +1,57 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Semantic Light & Dark Vintage Marketplace Tokens — flat, crisp, zero gradients */
+/* Expressive Light & Dark THRIFTED Marketplace Tokens */
 :root {
-  --th-primary: #214031;
-  --th-primary-hover: #183024;
-  --th-primary-deep: #15281F;
-  --th-primary-soft: #E6EFEA;
+  --th-primary: #0B7D52;
+  --th-primary-hover: #086441;
+  --th-primary-deep: #064E3B;
+  --th-primary-soft: #DCFCE7;
 
-  --th-bg: #F6F3EC;
+  --th-bg: #F7F5F2;
   --th-surface: #FFFFFF;
-  --th-surface-alt: #EFEAE0;
-  --th-stone: #E7E1D5;
+  --th-surface-alt: #F1EDE7;
+  --th-stone: #E9E4DC;
 
-  --th-accent-yellow: #D99B2D;
-  --th-accent-coral: #A63F29;
-  --th-accent-emerald: #265C42;
-  --th-accent-teal: #355875;
-  --th-accent-amber: #9E5A16;
+  --th-accent-yellow: #FACC15;
+  --th-accent-coral: #E11D48;
+  --th-accent-tangerine: #EA580C;
+  --th-accent-violet: #6D28D9;
+  --th-accent-blue: #0284C7;
+  --th-accent-pink: #DB2777;
+  --th-accent-emerald: #059669;
+  --th-accent-teal: #0D9488;
+  --th-accent-amber: #D97706;
 
-  --th-ink: #1C1814;
-  --th-muted: #5C5349;
-  --th-border: #DDD6C9;
+  --th-ink: #16151C;
+  --th-muted: #565364;
+  --th-border: #E2DDD5;
 }
 
 .dark {
-  --th-primary: #6DA588;
-  --th-primary-hover: #5C9276;
-  --th-primary-deep: #0F1A14;
-  --th-primary-soft: #1D2D24;
+  --th-primary: #34D399;
+  --th-primary-hover: #10B981;
+  --th-primary-deep: #063729;
+  --th-primary-soft: #103026;
 
-  --th-bg: #13110F;
-  --th-surface: #1B1815;
-  --th-surface-alt: #24201C;
-  --th-stone: #2C2722;
+  --th-bg: #111218;
+  --th-surface: #1A1C26;
+  --th-surface-alt: #232634;
+  --th-stone: #282B3B;
 
-  --th-accent-yellow: #E5AA3E;
-  --th-accent-coral: #DE6F56;
-  --th-accent-emerald: #6EE7B7;
-  --th-accent-teal: #7CB0D9;
-  --th-accent-amber: #E5A95C;
+  --th-accent-yellow: #FACC15;
+  --th-accent-coral: #FB7185;
+  --th-accent-tangerine: #FB923C;
+  --th-accent-violet: #A78BFA;
+  --th-accent-blue: #38BDF8;
+  --th-accent-pink: #F472B6;
+  --th-accent-emerald: #34D399;
+  --th-accent-teal: #2DD4BF;
+  --th-accent-amber: #FBBF24;
 
-  --th-ink: #F2ECE2;
-  --th-muted: #ABA093;
-  --th-border: #332D26;
+  --th-ink: #F5F4F9;
+  --th-muted: #A7A5B8;
+  --th-border: #2E3244;
 }
 
 @theme inline {
@@ -56,6 +64,10 @@
   --color-brand-orange: var(--th-accent-coral);
   --color-brand-danger: var(--th-accent-coral);
   --color-brand-yellow: var(--th-accent-yellow);
+  --color-brand-tangerine: var(--th-accent-tangerine);
+  --color-brand-violet: var(--th-accent-violet);
+  --color-brand-blue: var(--th-accent-blue);
+  --color-brand-pink: var(--th-accent-pink);
   --color-brand-emerald: var(--th-accent-emerald);
   --color-brand-ink: var(--th-ink);
   --color-brand-muted: var(--th-muted);
@@ -85,7 +97,7 @@
     color: var(--th-ink);
     overflow-x: hidden;
     transition: background-color 180ms ease, color 180ms ease;
-    -webkit-tap-highlight-color: rgba(33, 64, 49, 0.14);
+    -webkit-tap-highlight-color: rgba(11, 125, 82, 0.16);
   }
 
   ::selection {
@@ -94,8 +106,8 @@
   }
 
   .dark ::selection {
-    background-color: #2C4A3A;
-    color: #F2ECE2;
+    background-color: #164E3B;
+    color: #F5F4F9;
   }
 
   input,
@@ -138,6 +150,20 @@
     background-color: var(--th-surface);
     color: var(--th-ink);
   }
+}
+
+/* Dark-mode readability guard for soft-green badges and bright mint primary buttons */
+.dark .text-brand-green-dark:not(.bg-white) {
+  color: #6EE7B7;
+}
+
+.dark .bg-brand-green.text-white {
+  color: #071D15;
+}
+
+.dark .bg-brand-green.hover\:bg-brand-green-dark:hover {
+  background-color: #10B981;
+  color: #071D15;
 }
 
 /* Reusable Marketplace Typography Hierarchy Tokens */

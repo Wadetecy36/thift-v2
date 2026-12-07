@@ -80,7 +80,7 @@ export function ProductCard({
         <button
           type="button"
           onClick={handleOfferClick}
-          className="px-2.5 py-1 rounded-md border border-brand-border bg-brand-cream hover:border-brand-green hover:bg-brand-green hover:text-white dark:hover:text-[#0F1A14] text-brand-ink text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap"
+          className="px-2.5 py-1 rounded-lg border border-[#DDD6FE] dark:border-[#6D28D9]/50 bg-[#F5F3FF] dark:bg-[#241642] hover:border-[#6D28D9] hover:bg-[#6D28D9] hover:text-white text-[#5B21B6] dark:text-[#C4B5FD] dark:hover:text-white text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
         >
           Make offer
         </button>
@@ -103,7 +103,7 @@ export function ProductCard({
             }`}
           />
           {hasDiscount && discountPercent > 0 && !isSoldOut && (
-            <span className="pointer-events-none absolute top-2 left-2 px-1.5 py-0.5 rounded bg-brand-orange text-white text-[11px] font-mono font-semibold tabular-nums">
+            <span className="pointer-events-none absolute top-2 left-2 px-1.5 py-0.5 rounded-md bg-[#E11D48] text-white text-[11px] font-mono font-bold tabular-nums shadow-xs">
               -{discountPercent}%
             </span>
           )}
@@ -205,28 +205,28 @@ export function ProductCard({
   }
 
   return (
-    <article className="group bg-brand-surface border border-brand-border hover:border-brand-green hover:shadow-[0_6px_20px_rgba(28,24,20,0.08)] dark:hover:shadow-[0_8px_24px_rgba(0,0,0,0.4)] rounded-xl overflow-hidden flex flex-col transition-all duration-200">
-      {/* Portrait Garment Frame */}
-      <div className="relative aspect-[4/4.6] bg-brand-stone overflow-hidden">
+    <article className="group bg-transparent sm:bg-brand-surface border-0 sm:border sm:border-brand-border sm:hover:border-brand-green sm:hover:-translate-y-0.5 sm:hover:shadow-[0_10px_28px_rgba(22,21,28,0.09)] sm:dark:hover:shadow-[0_12px_30px_rgba(0,0,0,0.45)] rounded-2xl overflow-hidden flex flex-col transition-all duration-200">
+      {/* Garment Photo Frame */}
+      <div className="relative aspect-[4/4.2] sm:aspect-[4/4.6] rounded-2xl sm:rounded-none bg-[#ECEAE4] dark:bg-[#1E1C2A] overflow-hidden">
         <Link to={`/product/${product.id}`} className="block w-full h-full">
           <ProductMedia
             imageUrl={primaryPhoto}
             garmentArt={product.garmentArt}
             title={product.title}
-            className={`w-full h-full transition-transform duration-300 ease-out group-hover:scale-[1.03] ${
+            className={`w-full h-full transition-transform duration-300 ease-out group-hover:scale-[1.04] ${
               isSoldOut ? 'opacity-60 grayscale-[35%]' : ''
             }`}
           />
         </Link>
 
-        {/* Top-left stamp: Sold/Reserved OR real markdown discount */}
+        {/* Top-left stamp: Sold/Reserved OR coral-rose markdown pill */}
         <div className="pointer-events-none absolute top-2.5 left-2.5 flex flex-col items-start gap-1">
           {isSoldOut || reservedForOther ? (
-            <span className="px-2 py-0.5 rounded bg-[#1C1814]/88 text-[#F6F3EC] text-[11px] font-medium">
+            <span className="px-2.5 py-0.5 rounded-full bg-[#16151C]/90 text-[#F5F4F9] text-[11px] font-semibold">
               {isSoldOut ? 'Sold out' : 'Reserved'}
             </span>
           ) : hasDiscount && discountPercent > 0 ? (
-            <span className="px-1.5 py-0.5 rounded bg-brand-orange text-white text-[11px] font-mono font-semibold tabular-nums">
+            <span className="px-2.5 py-0.5 rounded-full bg-[#F43F5E] text-white text-[11px] font-sans font-bold tabular-nums shadow-xs">
               -{discountPercent}%
             </span>
           ) : null}
@@ -234,37 +234,50 @@ export function ProductCard({
 
         {/* Photo count indicator for multi-image listings */}
         {photoCount > 1 && (
-          <span className="pointer-events-none absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#1C1814]/80 text-[#F6F3EC] text-[10px] font-mono tabular-nums">
+          <span className="pointer-events-none absolute bottom-2 left-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#16151C]/75 text-white text-[10px] font-mono tabular-nums">
             <Camera className="w-2.5 h-2.5" aria-hidden="true" />
             {photoCount}
           </span>
         )}
 
-        {/* Save / Wishlist Button */}
+        {/* Save / Wishlist Button — crisp floating heart on mobile, circular pill on sm+ */}
         <motion.button
           type="button"
-          whileTap={{ scale: 0.86 }}
+          whileTap={{ scale: 0.85 }}
           onClick={handleWishlistClick}
           aria-pressed={saved}
           aria-label={
             saved ? `Remove ${product.title} from wishlist` : `Save ${product.title} to wishlist`
           }
-          className={`absolute top-2.5 right-2.5 w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer border border-brand-border/70 ${
+          className={`absolute top-2 right-2 w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center transition-all duration-150 cursor-pointer sm:border sm:shadow-xs ${
             saved
-              ? 'bg-brand-surface text-brand-orange'
-              : 'bg-brand-surface/95 text-brand-ink hover:text-brand-orange'
+              ? 'text-[#F43F5E] sm:bg-[#E11D48] sm:border-[#E11D48] sm:text-white'
+              : 'text-[#16151C] dark:text-white bg-white/55 dark:bg-black/35 backdrop-blur-[2px] sm:bg-brand-surface/95 sm:border-brand-border/80 sm:text-brand-ink hover:text-[#E11D48] sm:hover:border-[#FDA4AF]'
           }`}
         >
-          <Heart className={`w-4 h-4 ${saved ? 'fill-current' : ''}`} />
+          <Heart className={`w-[18px] h-[18px] sm:w-4 sm:h-4 ${saved ? 'fill-current' : 'stroke-[2]'}`} />
         </motion.button>
       </div>
 
-      {/* Card Body */}
-      <div className="p-3.5 flex-1 flex flex-col justify-between gap-2.5">
-        <div className="space-y-1.5">
-          <div className="flex items-baseline justify-between gap-1.5">
+      {/* Card Body — Title -> Price -> Condition pill */}
+      <div className="pt-2 pb-1 px-0.5 sm:p-3.5 flex-1 flex flex-col justify-between gap-1.5 sm:gap-2.5">
+        <div className="space-y-1 sm:space-y-1.5">
+          <Link
+            to={`/product/${product.id}`}
+            className="text-[13.5px] sm:text-sm font-bold text-brand-ink hover:text-brand-green transition-colors line-clamp-1 block leading-snug"
+          >
+            {product.title}
+          </Link>
+
+          <div className="flex items-baseline justify-between gap-1">
             <div className="flex items-baseline gap-1.5 min-w-0">
-              <span className="font-sans font-bold text-[15px] sm:text-base text-brand-ink tabular-nums">
+              <span
+                className={`font-sans font-bold text-[13.5px] sm:text-base tabular-nums ${
+                  hasDiscount
+                    ? 'text-[#E11D48] dark:text-[#FB7185]'
+                    : 'text-[#0B7D52] dark:text-[#34D399]'
+                }`}
+              >
                 {formatCedi(product.price)}
               </span>
               {hasDiscount && (
@@ -274,7 +287,7 @@ export function ProductCard({
               )}
             </div>
             <span
-              className={`text-[11px] font-medium shrink-0 tabular-nums ${
+              className={`hidden sm:inline text-[11px] font-medium shrink-0 tabular-nums ${
                 isSoldOut || reservedForOther
                   ? 'text-brand-orange'
                   : 'text-brand-muted'
@@ -284,32 +297,23 @@ export function ProductCard({
             </span>
           </div>
 
-          <Link
-            to={`/product/${product.id}`}
-            className="text-[13px] sm:text-sm font-medium text-brand-ink hover:text-brand-green transition-colors line-clamp-1 block leading-snug"
-          >
-            {product.title}
-          </Link>
-
           <div className="flex items-center gap-1.5 flex-wrap pt-0.5 text-[11px] text-brand-muted">
             <ConditionBadge grade={conditionGrade} size="xs" />
             {product.size && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono text-brand-muted">{product.size}</span>
-              </>
+              <span className="hidden sm:inline font-mono text-brand-muted">· {product.size}</span>
             )}
           </div>
 
           {product.location && (
-            <p className="text-[11px] text-brand-muted truncate max-w-full">
-              {product.location}
+            <p className="hidden sm:inline-flex text-[11px] text-brand-muted items-center gap-1 truncate max-w-full">
+              <MapPin className="w-3 h-3 shrink-0 text-brand-muted/80" aria-hidden="true" />
+              <span className="truncate">{product.location}</span>
             </p>
           )}
         </div>
 
         {(offerControl || seller) && (
-          <div className="pt-2.5 border-t border-brand-border flex items-center justify-between gap-2 text-xs">
+          <div className="hidden sm:flex pt-2.5 border-t border-brand-border items-center justify-between gap-2 text-xs">
             {seller ? (
               <Link
                 to={`/seller-profile/${seller.id}`}

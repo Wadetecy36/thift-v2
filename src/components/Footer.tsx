@@ -83,18 +83,18 @@ export function Footer() {
   const activeSection = FOOTER_SECTIONS.find((s) => s.id === openSectionId) ?? null;
 
   return (
-    <footer className="bg-[#15281F] dark:bg-[#0D1611] text-[#F2ECE2] border-t border-white/10 mt-16">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-9 sm:py-11">
+    <footer className="bg-[#16151C] dark:bg-[#0B0C11] text-[#F5F4F9] border-t border-white/10 mt-14">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-9 pb-24 sm:pt-11 md:pb-11">
         {/* Top Row: Brand Summary + 4 Clean Dropdown Triggers */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-2 max-w-md">
             <Link to="/" ariaLabel="THRIFTED Home" className="inline-flex items-center">
               <BrandLogo size="sm" tone="light" />
             </Link>
-            <p className="text-sm text-[#D7D0C4] leading-relaxed">
-              Curated vintage and second-hand clothing across Ghana — honestly graded Minted, Slight use, Worn, or Thrift.
+            <p className="text-sm text-[#D1CFE0] leading-relaxed">
+              Curated vintage and second-hand fashion across Ghana — honestly graded Minted, Slight use, Worn, or Thrift.
             </p>
-            <p className="text-xs text-[#A8B6AD]">
+            <p className="text-xs text-[#9E9BB2]">
               MTN MoMo · Telecel Cash · AT Money (GH₵)
             </p>
           </div>
@@ -113,16 +113,16 @@ export function Footer() {
                   aria-expanded={isOpen}
                   aria-controls={`footer-panel-${section.id}`}
                   onClick={() => toggleSection(section.id)}
-                  className={`min-h-[40px] px-3.5 py-2 rounded-lg border text-sm font-medium inline-flex items-center gap-2 transition-colors cursor-pointer ${
+                  className={`min-h-[40px] px-3.5 py-2 rounded-xl border text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
                     isOpen
-                      ? 'bg-white/12 border-white/25 text-white'
-                      : 'bg-transparent border-white/12 text-[#D7D0C4] hover:border-white/25 hover:text-white'
+                      ? 'bg-[#34D399]/18 border-[#34D399] text-[#6EE7B7]'
+                      : 'bg-white/5 border-white/12 text-[#E4E2EE] hover:border-[#FACC15]/70 hover:text-white'
                   }`}
                 >
                   <span>{section.title}</span>
                   <ChevronDown
-                    className={`w-4 h-4 text-[#A8B6AD] transition-transform duration-200 ${
-                      isOpen ? 'rotate-180 text-white' : ''
+                    className={`w-4 h-4 transition-transform duration-200 ${
+                      isOpen ? 'rotate-180 text-[#6EE7B7]' : 'text-[#9E9BB2]'
                     }`}
                     aria-hidden="true"
                   />
@@ -213,8 +213,22 @@ export function Footer() {
           })}
         </div>
 
+        {/* Subtle Beta Status & Feedback Strip */}
+        <div className="mt-7 rounded-xl border border-white/12 bg-white/5 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-[#D1CFE0]">
+          <p className="leading-relaxed">
+            <span className="font-semibold text-[#FACC15] mr-1.5">Beta</span>
+            THRIFTED is currently in beta. Some features are still being improved. Your feedback helps us make the marketplace better.
+          </p>
+          <Link
+            to="/contact?topic=beta-feedback"
+            className="font-semibold text-[#6EE7B7] hover:text-white hover:underline shrink-0"
+          >
+            Send beta feedback →
+          </Link>
+        </div>
+
         {/* Bottom Copyright & Core Legal Row */}
-        <div className="mt-7 pt-5 border-t border-white/12 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-[#A8B6AD]">
+        <div className="mt-5 pt-5 border-t border-white/12 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-[#A8B6AD]">
           <p>© {new Date().getFullYear()} THRIFTED Ghana. All rights reserved.</p>
           <div className="flex flex-wrap items-center gap-5">
             <Link to="/terms" className="hover:text-white hover:underline transition-colors">

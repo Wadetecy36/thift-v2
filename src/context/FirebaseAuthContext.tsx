@@ -105,7 +105,11 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
   const registerWithEmail = useCallback(async (name: string, email: string, password: string) => {
     const credential = await createUserWithEmailAndPassword(getFirebaseAuth(), email, password);
     await updateProfile(credential.user, { displayName: name.trim() });
-    await sendEmailVerification(credential.user);
+    try {
+      await sendEmailVerification(credential.user);
+    } catch {
+      // Verification email can be re-sent later; do not fail account creation.
+    }
     await credential.user.getIdToken(true);
   }, []);
 
