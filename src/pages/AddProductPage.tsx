@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Check, ImagePlus, Palette, Star, Upload, X } from 'lucide-react';
 import {
   CATEGORIES,
@@ -6,12 +6,15 @@ import {
   GHANA_LOCATIONS,
   SIZES,
 } from '../data/mockData';
+import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 import { useMarketplace } from '../context/MarketplaceContext';
 import {
   conditionGradeToDbCondition,
   resolveProductConditionGrade,
 } from '../lib/conditionSystem';
 import { Link, useRouter } from '../lib/router';
+import type { InventoryImageMutation } from '../lib/supabase/inventory';
+import { ghsAmountToPesewas } from '../lib/supabase/sellerListings';
 import { validateImageFile } from '../lib/supabase/storage';
 import { findClosestSwatch, GARMENT_SWATCHES, isLightSwatch } from '../lib/swatches';
 import {
@@ -28,6 +31,21 @@ import { GarmentStudioSvg } from '../components/ProductMedia';
 
 const MAX_PHOTOS = 5;
 const MAX_DIMENSION = 1080;
+
+type EditablePhotoItem =
+  | {
+      key: string;
+      kind: 'existing';
+      previewUrl: string;
+      imageId?: string;
+      storagePath?: string;
+    }
+  | {
+      key: string;
+      kind: 'new';
+      previewUrl: string;
+      file: File;
+    };
 
 const SILHOUETTE_OPTIONS: { value: GarmentSilhouette; label: string }[] = [
   { value: 'shirt', label: 'Shirt / Top' },
@@ -98,11 +116,25 @@ async function compressImageFile(file: File): Promise<string> {
 }
 
 export function AddProductPage({ editingProductId }: { editingProductId?: string }) {
-  const { addSellerProduct, updateSellerProduct, getProductById, user } = useMarketplace();
+  const {
+    addSellerProduct,
+    updateSellerProduct,
+    getProductById,
+    getSellerListingImages,
+    catalogSource,
+    catalogLoading,
+    sellerListingsLoading,
+    user,
+  } = useMarketplace();
+  const { user: firebaseUser, loading: authLoading, profile: firebaseProfile } = useFirebaseAuth();
   const { navigate } = useRouter();
 
   const existingProduct = editingProductId ? getProductById(editingProductId) : undefined;
   const isEditing = Boolean(editingProductId);
+  const defaultLocation: GhanaLocation =
+    (firebaseProfile?.default_location as GhanaLocation | undefined) ||
+    user?.location ||
+    'Accra';
 
   const [title, setTitle] = useState(existingProduct?.title || '');
   const [description, setDescription] = useState(existingProduct?.description || '');
@@ -121,24 +153,23 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
   );
   const [size, setSize] = useState(existingProduct?.size || 'M');
   const [location, setLocation] = useState<GhanaLocation>(
-    existingProduct?.location || user?.location || 'Accra'
+    existingProduct?.location || defaultLocation
   );
   const [stock, setStock] = useState(existingProduct ? String(Math.max(1, existingProduct.stock)) : '1');
   const [negotiable, setNegotiable] = useState(existingProduct?.negotiable ?? true);
   const [deliveryOption, setDeliveryOption] = useState<DeliveryOption>(
     existingProduct?.deliveryOption || 'Pickup & Rider Delivery'
   );
-  const [photos, setPhotos] = useState<string[]>(() => {
-    if (!existingProduct) return [];
-    if (existingProduct.images && existingProduct.images.length > 0) return existingProduct.images;
-    return existingProduct.imageUrl ? [existingProduct.imageUrl] : [];
-  });
+  const [photoItems, setPhotoItems] = useState<EditablePhotoItem[]>([]);
+  const [removedImages, setRemovedImages] = useState<{ id: string; storagePath: string }[]>([]);
   const [activePreviewIndex, setActivePreviewIndex] = useState(0);
   const [previewTab, setPreviewTab] = useState<'photos' | 'swatch'>(() =>
     existingProduct && (existingProduct.images?.length || existingProduct.imageUrl) ? 'photos' : 'swatch'
   );
   const [isDragging, setIsDragging] = useState(false);
   const [isProcessingPhotos, setIsProcessingPhotos] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const [silhouette, setSilhouette] = useState<GarmentSilhouette>(
     existingProduct?.garmentArt.silhouette || 'shirt'
@@ -156,66 +187,140 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
     existingProduct?.garmentArt.fabricNote || ''
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const hydratedTargetRef = useRef<string | null>(null);
 
-  // Sync form state whenever the route changes between /seller/add and /seller/edit/:id
+  // Sync form state whenever navigating between /seller/add and /seller/edit/:id
   useEffect(() => {
-    const target = editingProductId ? getProductById(editingProductId) : undefined;
-    if (target) {
-      setTitle(target.title);
-      setDescription(target.description);
-      setDefects(target.defects || '');
-      setCategory(target.category);
-      setGender(target.gender);
-      setBrand(target.brand);
-      setPrice(String(target.price));
-      setPreviousPrice(target.previousPrice ? String(target.previousPrice) : '');
-      setConditionGrade(resolveProductConditionGrade(target));
-      setSize(target.size);
-      setLocation(target.location);
-      setStock(String(Math.max(1, target.stock)));
-      setNegotiable(target.negotiable);
-      setDeliveryOption(target.deliveryOption);
-      const initialPhotos =
-        target.images && target.images.length > 0
-          ? target.images
-          : target.imageUrl
-            ? [target.imageUrl]
-            : [];
-      setPhotos(initialPhotos);
-      setActivePreviewIndex(0);
-      setPreviewTab(initialPhotos.length > 0 ? 'photos' : 'swatch');
-      setSilhouette(target.garmentArt.silhouette);
-      setColorHex(target.garmentArt.primaryColor);
-      setSecondaryHex(target.garmentArt.secondaryColor || '');
-      setPattern(target.garmentArt.pattern || 'solid');
-      setFabricNote(target.garmentArt.fabricNote || '');
-      setErrors({});
-    } else if (!editingProductId) {
-      setTitle('');
-      setDescription('');
-      setDefects('');
-      setCategory("Women's Clothing");
-      setGender('Women');
-      setBrand('');
-      setPrice('');
-      setPreviousPrice('');
-      setConditionGrade('Slight use');
-      setSize('M');
-      setLocation(user?.location || 'Accra');
-      setStock('1');
-      setNegotiable(true);
-      setDeliveryOption('Pickup & Rider Delivery');
-      setPhotos([]);
-      setActivePreviewIndex(0);
-      setPreviewTab('swatch');
-      setSilhouette('shirt');
-      setColorHex('#2D4F3E');
-      setSecondaryHex('');
-      setPattern('solid');
-      setFabricNote('');
-      setErrors({});
+    if (!editingProductId) {
+      if (hydratedTargetRef.current !== 'create') {
+        hydratedTargetRef.current = 'create';
+        setTitle('');
+        setDescription('');
+        setDefects('');
+        setCategory("Women's Clothing");
+        setGender('Women');
+        setBrand('');
+        setPrice('');
+        setPreviousPrice('');
+        setConditionGrade('Slight use');
+        setSize('M');
+        setLocation(defaultLocation);
+        setStock('1');
+        setNegotiable(true);
+        setDeliveryOption('Pickup & Rider Delivery');
+        setPhotoItems([]);
+        setRemovedImages([]);
+        setActivePreviewIndex(0);
+        setPreviewTab('swatch');
+        setSilhouette('shirt');
+        setColorHex('#2D4F3E');
+        setSecondaryHex('');
+        setPattern('solid');
+        setFabricNote('');
+        setErrors({});
+        setSubmitError(null);
+      }
+      return;
     }
-  }, [editingProductId, getProductById, user?.location]);
+
+    const target = getProductById(editingProductId);
+    if (!target) return;
+
+    const storedMeta = getSellerListingImages(target.id);
+    const hydrationKey = `${target.id}:${storedMeta.map((m) => m.id).join(',')}`;
+    if (hydratedTargetRef.current === hydrationKey) return;
+    hydratedTargetRef.current = hydrationKey;
+
+    setTitle(target.title);
+    setDescription(target.description);
+    setDefects(target.defects || '');
+    setCategory(target.category);
+    setGender(target.gender);
+    setBrand(target.brand);
+    setPrice(String(target.price));
+    setPreviousPrice(target.previousPrice ? String(target.previousPrice) : '');
+    setConditionGrade(resolveProductConditionGrade(target));
+    setSize(target.size);
+    setLocation(target.location);
+    setStock(String(Math.max(1, target.stock)));
+    setNegotiable(target.negotiable);
+    setDeliveryOption(target.deliveryOption);
+
+    const initialItems: EditablePhotoItem[] =
+      storedMeta.length > 0
+        ? storedMeta
+            .map((img) => ({
+              key: `existing-${img.id}`,
+              kind: 'existing' as const,
+              previewUrl: img.signedUrl || '',
+              imageId: img.id,
+              storagePath: img.storagePath,
+            }))
+            .filter((item) => Boolean(item.previewUrl))
+        : (target.images && target.images.length > 0
+            ? target.images
+            : target.imageUrl
+              ? [target.imageUrl]
+              : []
+          ).map((url, idx) => ({
+            key: `existing-${idx}-${url.slice(0, 16)}`,
+            kind: 'existing' as const,
+            previewUrl: url,
+          }));
+
+    setPhotoItems(initialItems);
+    setRemovedImages([]);
+    setActivePreviewIndex(0);
+    setPreviewTab(initialItems.length > 0 ? 'photos' : 'swatch');
+    setSilhouette(target.garmentArt.silhouette);
+    setColorHex(target.garmentArt.primaryColor);
+    setSecondaryHex(target.garmentArt.secondaryColor || '');
+    setPattern(target.garmentArt.pattern || 'solid');
+    setFabricNote(target.garmentArt.fabricNote || '');
+    setErrors({});
+    setSubmitError(null);
+  }, [editingProductId, getProductById, getSellerListingImages, defaultLocation]);
+
+  if (
+    catalogSource === 'supabase' &&
+    (authLoading || (isEditing && !existingProduct && (catalogLoading || sellerListingsLoading)))
+  ) {
+    return (
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-16 text-center space-y-3">
+        <p className="text-sm font-medium text-brand-muted">Loading listing editor...</p>
+      </div>
+    );
+  }
+
+  if (catalogSource === 'supabase' && !firebaseUser) {
+    const returnTarget = editingProductId
+      ? `/seller/edit/${encodeURIComponent(editingProductId)}`
+      : '/seller/add';
+    return (
+      <div className="max-w-xl mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
+        <h1 className="font-display font-bold text-2xl text-brand-ink">
+          Sign in to publish listings
+        </h1>
+        <p className="text-sm text-brand-muted">
+          Seller listings are linked to your verified account so you can edit stock, upload photos, and manage items across devices.
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+          <Link
+            to={`/login?next=${encodeURIComponent(returnTarget)}`}
+            className="inline-flex items-center px-5 py-2.5 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-sm font-semibold transition-colors"
+          >
+            Sign in to continue
+          </Link>
+          <Link
+            to="/"
+            className="inline-flex items-center px-4 py-2.5 rounded-lg border border-brand-border bg-brand-surface text-sm font-semibold text-brand-ink hover:bg-brand-cream transition-colors"
+          >
+            Browse marketplace
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   if (isEditing && !existingProduct) {
     return (
@@ -223,6 +328,29 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
         <h1 className="font-display font-bold text-2xl text-brand-ink">Listing not found</h1>
         <p className="text-sm text-brand-muted">
           This listing could not be found or may have been deleted from your Seller Dashboard.
+        </p>
+        <Link
+          to="/seller/dashboard"
+          className="inline-flex items-center px-5 py-2.5 rounded-lg bg-brand-green text-white text-sm font-semibold"
+        >
+          Back to seller dashboard
+        </Link>
+      </div>
+    );
+  }
+
+  if (
+    catalogSource === 'supabase' &&
+    isEditing &&
+    existingProduct &&
+    firebaseUser &&
+    existingProduct.sellerId !== firebaseUser.uid
+  ) {
+    return (
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
+        <h1 className="font-display font-bold text-2xl text-brand-ink">Access denied</h1>
+        <p className="text-sm text-brand-muted">
+          You can only edit listings published by your own seller account.
         </p>
         <Link
           to="/seller/dashboard"
@@ -269,7 +397,7 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
       return;
     }
 
-    const availableSlots = MAX_PHOTOS - photos.length;
+    const availableSlots = MAX_PHOTOS - photoItems.length;
     if (availableSlots <= 0) {
       setErrors((prev) => ({
         ...prev,
@@ -281,8 +409,15 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
     const batch = validImages.slice(0, availableSlots);
     setIsProcessingPhotos(true);
     try {
-      const encoded = await Promise.all(batch.map((file) => compressImageFile(file)));
-      setPhotos((prev) => [...prev, ...encoded].slice(0, MAX_PHOTOS));
+      const encoded = await Promise.all(
+        batch.map(async (file, idx) => ({
+          key: `new-${Date.now()}-${idx}-${file.name}`,
+          kind: 'new' as const,
+          previewUrl: await compressImageFile(file),
+          file,
+        }))
+      );
+      setPhotoItems((prev) => [...prev, ...encoded].slice(0, MAX_PHOTOS));
       setPreviewTab('photos');
       setErrors((prev) => {
         const copy = { ...prev };
@@ -315,7 +450,14 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
   };
 
   const removePhoto = (index: number) => {
-    setPhotos((prev) => {
+    const target = photoItems[index];
+    if (target?.kind === 'existing' && target.imageId && target.storagePath) {
+      setRemovedImages((prev) => [
+        ...prev,
+        { id: target.imageId!, storagePath: target.storagePath! },
+      ]);
+    }
+    setPhotoItems((prev) => {
       const next = prev.filter((_, i) => i !== index);
       setActivePreviewIndex((cur) => Math.min(cur, Math.max(0, next.length - 1)));
       if (next.length === 0) setPreviewTab('swatch');
@@ -325,7 +467,7 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
 
   const setAsCoverPhoto = (index: number) => {
     if (index === 0) return;
-    setPhotos((prev) => {
+    setPhotoItems((prev) => {
       const target = prev[index];
       if (!target) return prev;
       return [target, ...prev.filter((_, i) => i !== index)];
@@ -335,31 +477,59 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
 
   const validate = () => {
     const next: Record<string, string> = {};
-    if (title.trim().length < 4) next.title = 'Enter a descriptive title (at least 4 characters).';
-    if (description.trim().length < 15) {
-      next.description = 'Describe condition, fit, or flaws (at least 15 characters).';
+    const trimmedTitle = title.trim();
+    const trimmedDesc = description.trim();
+    if (trimmedTitle.length < 4 || trimmedTitle.length > 160) {
+      next.title = 'Enter a descriptive title (between 4 and 160 characters).';
     }
-    const numPrice = Number(price);
-    if (!price || Number.isNaN(numPrice) || numPrice <= 0) {
-      next.price = 'Enter a valid selling price in GH₵.';
+    if (trimmedDesc.length < 15 || trimmedDesc.length > 5000) {
+      next.description = 'Describe condition, fit, or flaws (between 15 and 5,000 characters).';
     }
-    if (previousPrice) {
-      const numPrev = Number(previousPrice);
-      if (Number.isNaN(numPrev) || numPrev <= numPrice) {
+    const pricePesewas = ghsAmountToPesewas(price);
+    if (!price || pricePesewas <= 0) {
+      next.price = 'Enter a valid selling price in GH₵ (max 2 decimal places).';
+    }
+    if (previousPrice.trim()) {
+      const prevPesewas = ghsAmountToPesewas(previousPrice);
+      if (prevPesewas <= 0 || (pricePesewas > 0 && prevPesewas <= pricePesewas)) {
         next.previousPrice = 'Previous price must be higher than the current selling price.';
       }
     }
     const numStock = Number(stock);
-    if (Number.isNaN(numStock) || numStock < 1 || numStock > 20) {
-      next.stock = 'Quantity must be between 1 and 20.';
+    if (!Number.isInteger(numStock) || numStock < 1 || numStock > 20) {
+      next.stock = 'Quantity must be a whole number between 1 and 20.';
     }
     setErrors(next);
     return Object.keys(next).length === 0;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!validate()) return;
+    setSubmitError(null);
+    if (!validate() || isSubmitting) return;
+
+    const photos = photoItems.map((item) => item.previewUrl);
+    const newFiles: File[] = [];
+    const ordered = photoItems.map((item) => {
+      if (item.kind === 'existing') {
+        return {
+          kind: 'existing' as const,
+          id: item.imageId,
+          storagePath: item.storagePath,
+        };
+      }
+      const newFileIndex = newFiles.length;
+      newFiles.push(item.file);
+      return {
+        kind: 'new' as const,
+        newFileIndex,
+      };
+    });
+    const imageMutation: InventoryImageMutation<File> = {
+      ordered,
+      newFiles,
+      removed: removedImages,
+    };
 
     const payload = {
       title,
@@ -378,18 +548,30 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
       deliveryOption,
       imageUrl: photos[0] || undefined,
       images: photos.length > 0 ? photos : undefined,
+      imageMutation,
       garmentArt: { ...studioGarmentArt, conditionGrade },
     };
 
-    if (isEditing && existingProduct) {
-      updateSellerProduct(existingProduct.id, payload);
+    setIsSubmitting(true);
+    try {
+      if (isEditing && existingProduct) {
+        await updateSellerProduct(existingProduct.id, payload);
+      } else {
+        await addSellerProduct(payload);
+      }
       navigate('/seller/dashboard');
-    } else {
-      addSellerProduct(payload);
-      navigate('/seller/dashboard');
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error
+          ? err.message
+          : 'Could not save your listing. Please check your connection and try again.'
+      );
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
+  const photos = photoItems.map((item) => item.previewUrl);
   const previewPhoto = photos[activePreviewIndex] || photos[0];
   const showingPhoto = Boolean(previewPhoto) && previewTab === 'photos';
 
@@ -691,6 +873,15 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
             .
           </p>
 
+          {submitError && (
+            <div
+              role="alert"
+              className="rounded-lg border border-brand-danger/40 bg-brand-danger/10 px-3.5 py-2.5 text-xs font-medium text-brand-danger"
+            >
+              {submitError}
+            </div>
+          )}
+
           <div className="pt-1 flex flex-col sm:flex-row gap-2.5">
             {isEditing && (
               <Link
@@ -702,9 +893,16 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
             )}
             <button
               type="submit"
-              className="type-btn flex-1 py-3 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white transition-colors cursor-pointer"
+              disabled={isSubmitting || isProcessingPhotos}
+              className="type-btn flex-1 py-3 rounded-lg bg-brand-green hover:bg-brand-green-dark disabled:opacity-60 text-white transition-colors cursor-pointer disabled:cursor-not-allowed"
             >
-              {isEditing ? 'Save listing changes' : 'Publish listing to marketplace'}
+              {isSubmitting
+                ? isEditing
+                  ? 'Saving changes...'
+                  : 'Publishing listing...'
+                : isEditing
+                  ? 'Save listing changes'
+                  : 'Publish listing to marketplace'}
             </button>
           </div>
         </div>
@@ -833,7 +1031,7 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
                   <span className="text-[10px] font-semibold mt-0.5">Add</span>
                   <input
                     type="file"
-                    accept="image/*"
+                    accept="image/jpeg,image/png,image/webp"
                     multiple
                     onChange={handleFileChange}
                     className="sr-only"
@@ -874,9 +1072,9 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
             </span>
             <input
               type="file"
-              accept="image/*"
+              accept="image/jpeg,image/png,image/webp"
               multiple
-              disabled={photos.length >= MAX_PHOTOS || isProcessingPhotos}
+              disabled={photos.length >= MAX_PHOTOS || isProcessingPhotos || isSubmitting}
               onChange={handleFileChange}
               className="sr-only"
             />

@@ -20,7 +20,21 @@ import {
 } from '../lib/marketplaceRules';
 import { clearRecentSearches } from '../lib/recommendations';
 import { readSupabaseConfig, type SupabaseEnvironment } from '../lib/supabase/client';
-import { fetchPublicStorefrontCatalog } from '../lib/supabase/inventory';
+import {
+  fetchPublicStorefrontCatalog,
+  type InventoryImageMutation,
+} from '../lib/supabase/inventory';
+import {
+  deleteSellerListing,
+  fetchSellerOwnListings,
+  ghsAmountToPesewas,
+  publishSellerListing,
+  toggleSellerListingAvailability,
+  updateSellerListing,
+  type SellerListingImage,
+  type SellerListingRecord,
+} from '../lib/supabase/sellerListings';
+import { useFirebaseAuth } from './FirebaseAuthContext';
 import {
   CartItem,
   Category,
@@ -103,6 +117,7 @@ export interface NewListingInput {
   deliveryOption: DeliveryOption;
   imageUrl?: string;
   images?: string[];
+  imageMutation?: InventoryImageMutation<File>;
   garmentArt: GarmentArtSpec;
 }
 
@@ -123,6 +138,11 @@ interface MarketplaceContextValue {
   catalogError: string | null;
   catalogSource: 'supabase' | 'local';
   refreshStorefrontCatalog: () => Promise<void>;
+  sellerOwnListings: Product[];
+  sellerListingsLoading: boolean;
+  sellerListingsError: string | null;
+  refreshSellerListings: () => Promise<void>;
+  getSellerListingImages: (productId: string) => SellerListingImage[];
   cart: CartItem[];
   wishlist: string[];
   recentlyViewed: string[];
@@ -187,10 +207,10 @@ interface MarketplaceContextValue {
     reason: ReportReason;
     details: string;
   }) => SafetyReport;
-  addSellerProduct: (input: NewListingInput) => Product;
-  updateSellerProduct: (productId: string, input: NewListingInput) => Product | null;
-  toggleProductAvailability: (productId: string) => void;
-  deleteSellerProduct: (productId: string) => void;
+  addSellerProduct: (input: NewListingInput) => Promise<Product>;
+  updateSellerProduct: (productId: string, input: NewListingInput) => Promise<Product | null>;
+  toggleProductAvailability: (productId: string) => Promise<void>;
+  deleteSellerProduct: (productId: string) => Promise<void>;
   updateDemoProfile: (updates: Partial<Omit<DemoUser, 'id'>>) => void;
   updateNotificationPreferences: (updates: Partial<Omit<NotificationPreferences, 'essentialTransactions'>>) => void;
   exportPersonalData: () => Record<string, unknown>;
@@ -223,6 +243,7 @@ function isSupabaseConfigured(): boolean {
 }
 
 export function MarketplaceProvider({ children }: { children: React.ReactNode }) {
+  const { user: firebaseUser } = useFirebaseAuth();
   const { consent, hasConsentFor } = useConsent();
   const functionalConsent = hasConsentFor('functional');
   const supabaseEnabled = useMemo(() => isSupabaseConfigured(), []);
@@ -231,6 +252,9 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const [catalogLoading, setCatalogLoading] = useState<boolean>(supabaseEnabled);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [liveSellers, setLiveSellers] = useState<Seller[]>([]);
+  const [sellerListingRecords, setSellerListingRecords] = useState<SellerListingRecord[]>([]);
+  const [sellerListingsLoading, setSellerListingsLoading] = useState<boolean>(false);
+  const [sellerListingsError, setSellerListingsError] = useState<string | null>(null);
 
   const [products, setProducts] = useState<Product[]>(() => {
     if (supabaseEnabled) {
@@ -345,6 +369,48 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     }
   }, [supabaseEnabled, refreshStorefrontCatalog]);
 
+  const refreshSellerListings = useCallback(async () => {
+    if (!supabaseEnabled || !firebaseUser?.uid) {
+      setSellerListingRecords([]);
+      setSellerListingsError(null);
+      setSellerListingsLoading(false);
+      return;
+    }
+
+    setSellerListingsLoading(true);
+    setSellerListingsError(null);
+    try {
+      const records = await fetchSellerOwnListings();
+      setSellerListingRecords(records);
+    } catch (err) {
+      setSellerListingsError(
+        err instanceof Error
+          ? err.message
+          : 'Could not load your seller listings from Supabase.'
+      );
+      setSellerListingRecords([]);
+    } finally {
+      setSellerListingsLoading(false);
+    }
+  }, [supabaseEnabled, firebaseUser?.uid]);
+
+  useEffect(() => {
+    void refreshSellerListings();
+  }, [refreshSellerListings]);
+
+  const sellerOwnListings = useMemo<Product[]>(() => {
+    if (supabaseEnabled) {
+      return sellerListingRecords.map((record) => record.product);
+    }
+    return products.filter((p) => p.isUserListing || p.sellerId === DEMO_SELLER_ID);
+  }, [supabaseEnabled, sellerListingRecords, products]);
+
+  const getSellerListingImages = useCallback(
+    (productId: string): SellerListingImage[] =>
+      sellerListingRecords.find((record) => record.product.id === productId)?.images ?? [],
+    [sellerListingRecords]
+  );
+
   const sellers = useMemo<Seller[]>(() => {
     if (supabaseEnabled) {
       return liveSellers;
@@ -456,13 +522,17 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   }, []);
 
   const getProductById = useCallback(
-    (productId: string) => products.find((p) => p.id === productId),
-    [products]
+    (productId: string) =>
+      products.find((p) => p.id === productId) ??
+      sellerListingRecords.find((r) => r.product.id === productId)?.product,
+    [products, sellerListingRecords]
   );
 
   const getSellerById = useCallback(
-    (sellerId: string) => sellers.find((s) => s.id === sellerId),
-    [sellers]
+    (sellerId: string) =>
+      sellers.find((s) => s.id === sellerId) ??
+      sellerListingRecords.find((r) => r.seller.id === sellerId)?.seller,
+    [sellers, sellerListingRecords]
   );
 
   const getBuyerOfferForProduct = useCallback(
@@ -1266,7 +1336,54 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   );
 
   const addSellerProduct = useCallback(
-    (input: NewListingInput): Product => {
+    async (input: NewListingInput): Promise<Product> => {
+      if (supabaseEnabled) {
+        if (!firebaseUser) {
+          const authErr = new Error('Sign in with your account to publish a listing.');
+          showToast(authErr.message, 'error');
+          throw authErr;
+        }
+
+        const pricePesewas = ghsAmountToPesewas(input.price);
+        const previousPricePesewas =
+          input.previousPrice !== undefined && Number.isFinite(input.previousPrice)
+            ? ghsAmountToPesewas(input.previousPrice)
+            : null;
+
+        try {
+          const saved = await publishSellerListing(
+            {
+              title: input.title,
+              description: input.description,
+              defects: input.defects?.trim() || null,
+              category: input.category,
+              gender: input.gender,
+              brand: input.brand,
+              pricePesewas,
+              previousPricePesewas,
+              condition: normalizeCondition(input.condition),
+              size: input.size,
+              location: input.location,
+              stock: input.stock,
+              negotiable: input.negotiable,
+              deliveryOption: input.deliveryOption,
+              garmentArt: input.garmentArt,
+              status: input.stock > 0 ? 'published' : 'paused',
+            },
+            input.imageMutation
+          );
+
+          await Promise.all([refreshStorefrontCatalog(), refreshSellerListings()]);
+          showToast(`"${saved.product.title}" is now live in the marketplace.`, 'success');
+          return saved.product;
+        } catch (err) {
+          const message =
+            err instanceof Error ? err.message : 'Could not publish listing to Supabase.';
+          showToast(message, 'error');
+          throw err;
+        }
+      }
+
       const sellerId = DEMO_SELLER_ID;
       const newProduct: Product = {
         id: `prod-user-${Date.now()}`,
@@ -1298,11 +1415,59 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       showToast(`"${newProduct.title}" is now live in the marketplace.`, 'success');
       return newProduct;
     },
-    [showToast]
+    [supabaseEnabled, firebaseUser, refreshStorefrontCatalog, refreshSellerListings, showToast]
   );
 
   const updateSellerProduct = useCallback(
-    (productId: string, input: NewListingInput): Product | null => {
+    async (productId: string, input: NewListingInput): Promise<Product | null> => {
+      if (supabaseEnabled) {
+        if (!firebaseUser) {
+          const authErr = new Error('Sign in with your account to update your listing.');
+          showToast(authErr.message, 'error');
+          throw authErr;
+        }
+
+        const pricePesewas = ghsAmountToPesewas(input.price);
+        const previousPricePesewas =
+          input.previousPrice !== undefined && Number.isFinite(input.previousPrice)
+            ? ghsAmountToPesewas(input.previousPrice)
+            : null;
+
+        try {
+          const saved = await updateSellerListing(
+            productId,
+            {
+              title: input.title,
+              description: input.description,
+              defects: input.defects?.trim() || null,
+              category: input.category,
+              gender: input.gender,
+              brand: input.brand,
+              pricePesewas,
+              previousPricePesewas,
+              condition: normalizeCondition(input.condition),
+              size: input.size,
+              location: input.location,
+              stock: input.stock,
+              negotiable: input.negotiable,
+              deliveryOption: input.deliveryOption,
+              garmentArt: input.garmentArt,
+              status: input.stock > 0 ? 'published' : 'paused',
+            },
+            input.imageMutation
+          );
+
+          await Promise.all([refreshStorefrontCatalog(), refreshSellerListings()]);
+          showToast('Listing changes saved.', 'success');
+          return saved.product;
+        } catch (err) {
+          const message =
+            err instanceof Error ? err.message : 'Could not save listing changes to Supabase.';
+          showToast(message, 'error');
+          throw err;
+        }
+      }
+
       let updatedRecord: Product | null = null;
 
       setProducts((prev) =>
@@ -1347,11 +1512,30 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       }
       return updatedRecord;
     },
-    [showToast]
+    [supabaseEnabled, firebaseUser, refreshStorefrontCatalog, refreshSellerListings, showToast]
   );
 
   const toggleProductAvailability = useCallback(
-    (productId: string) => {
+    async (productId: string): Promise<void> => {
+      if (supabaseEnabled) {
+        if (!firebaseUser) {
+          const authErr = new Error('Sign in with your account to update listing availability.');
+          showToast(authErr.message, 'error');
+          throw authErr;
+        }
+        try {
+          await toggleSellerListingAvailability(productId);
+          await Promise.all([refreshStorefrontCatalog(), refreshSellerListings()]);
+          showToast('Listing availability updated.', 'info');
+          return;
+        } catch (err) {
+          const message =
+            err instanceof Error ? err.message : 'Could not update listing availability.';
+          showToast(message, 'error');
+          throw err;
+        }
+      }
+
       setProducts((prev) =>
         prev.map((prod) => {
           if (prod.id !== productId) return prod;
@@ -1365,17 +1549,38 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       );
       showToast('Listing availability updated.', 'info');
     },
-    [showToast]
+    [supabaseEnabled, firebaseUser, refreshStorefrontCatalog, refreshSellerListings, showToast]
   );
 
   const deleteSellerProduct = useCallback(
-    (productId: string) => {
+    async (productId: string): Promise<void> => {
+      if (supabaseEnabled) {
+        if (!firebaseUser) {
+          const authErr = new Error('Sign in with your account to remove a listing.');
+          showToast(authErr.message, 'error');
+          throw authErr;
+        }
+        try {
+          await deleteSellerListing(productId);
+          setCart((prev) => prev.filter((c) => c.productId !== productId));
+          setWishlist((prev) => prev.filter((w) => w !== productId));
+          await Promise.all([refreshStorefrontCatalog(), refreshSellerListings()]);
+          showToast('Listing removed.', 'info');
+          return;
+        } catch (err) {
+          const message =
+            err instanceof Error ? err.message : 'Could not remove listing from Supabase.';
+          showToast(message, 'error');
+          throw err;
+        }
+      }
+
       setProducts((prev) => prev.filter((p) => p.id !== productId));
       setCart((prev) => prev.filter((c) => c.productId !== productId));
       setWishlist((prev) => prev.filter((w) => w !== productId));
       showToast('Listing removed.', 'info');
     },
-    [showToast]
+    [supabaseEnabled, firebaseUser, refreshStorefrontCatalog, refreshSellerListings, showToast]
   );
 
   const updateDemoProfile = useCallback(
@@ -1585,6 +1790,11 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     catalogError,
     catalogSource,
     refreshStorefrontCatalog,
+    sellerOwnListings,
+    sellerListingsLoading,
+    sellerListingsError,
+    refreshSellerListings,
+    getSellerListingImages,
     cart,
     wishlist,
     recentlyViewed,

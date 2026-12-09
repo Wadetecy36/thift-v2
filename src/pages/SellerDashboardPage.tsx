@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Check, Eye, Handshake, Info, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 import { DEMO_SELLER_ID, useMarketplace } from '../context/MarketplaceContext';
 import { formatCedi, formatRelativeDate } from '../lib/format';
 import { Link } from '../lib/router';
@@ -8,7 +9,11 @@ import { ProductMedia } from '../components/ProductMedia';
 
 export function SellerDashboardPage() {
   const {
-    products,
+    sellerOwnListings,
+    sellerListingsLoading,
+    sellerListingsError,
+    refreshSellerListings,
+    catalogSource,
     orders,
     offers,
     user,
@@ -19,13 +24,47 @@ export function SellerDashboardPage() {
     sellerRejectOffer,
     sellerCounterOffer,
   } = useMarketplace();
+  const { user: firebaseUser, loading: authLoading, profile: firebaseProfile } = useFirebaseAuth();
 
   const [counterOpenId, setCounterOpenId] = useState<string | null>(null);
   const [counterDrafts, setCounterDrafts] = useState<Record<string, { amount: string; message: string }>>({});
+  const [busyListingId, setBusyListingId] = useState<string | null>(null);
+  const [listingActionError, setListingActionError] = useState<string | null>(null);
 
-  const sellerProducts = products.filter(
-    (p) => p.isUserListing || p.sellerId === DEMO_SELLER_ID
-  );
+  if (catalogSource === 'supabase' && authLoading) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-16 text-center">
+        <p className="text-sm font-medium text-brand-muted">Loading your seller portal...</p>
+      </div>
+    );
+  }
+
+  if (catalogSource === 'supabase' && !firebaseUser) {
+    return (
+      <div className="max-w-xl mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
+        <h1 className="font-display font-bold text-2xl text-brand-ink">Seller Dashboard</h1>
+        <p className="text-sm text-brand-muted">
+          Sign in to publish items, upload garment photos, and manage your persistent marketplace listings.
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+          <Link
+            to="/login?next=%2Fseller%2Fdashboard"
+            className="inline-flex items-center px-5 py-2.5 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-sm font-semibold transition-colors"
+          >
+            Sign in to seller portal
+          </Link>
+          <Link
+            to="/sell"
+            className="inline-flex items-center px-4 py-2.5 rounded-lg border border-brand-border bg-brand-surface text-sm font-semibold text-brand-ink hover:bg-brand-cream transition-colors"
+          >
+            Learn about selling
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const sellerProducts = sellerOwnListings;
 
   // Show all offers across demo marketplace sellers so testers can respond to any buyer offer
   // placed on any item right inside the Seller Dashboard Offers section.
@@ -65,13 +104,46 @@ export function SellerDashboardPage() {
     }
   };
 
+  const handleToggleAvailability = async (listingId: string) => {
+    setListingActionError(null);
+    setBusyListingId(listingId);
+    try {
+      await toggleProductAvailability(listingId);
+    } catch (err) {
+      setListingActionError(
+        err instanceof Error ? err.message : 'Could not update listing availability.'
+      );
+    } finally {
+      setBusyListingId(null);
+    }
+  };
+
+  const handleDeleteListing = async (listingId: string) => {
+    setListingActionError(null);
+    setBusyListingId(listingId);
+    try {
+      await deleteSellerProduct(listingId);
+    } catch (err) {
+      setListingActionError(
+        err instanceof Error ? err.message : 'Could not delete listing.'
+      );
+    } finally {
+      setBusyListingId(null);
+    }
+  };
+
+  const shopHeading =
+    catalogSource === 'supabase'
+      ? firebaseProfile?.full_name || firebaseUser?.displayName || 'Your Seller Closet'
+      : user?.shopName || 'Madina Thrift Rack';
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-8">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <p className="text-xs font-semibold text-brand-green">
-            {user?.shopName || 'Madina Thrift Rack'} · Seller Portal
+            {shopHeading} · Seller Portal
           </p>
           <h1 className="font-display font-bold text-2xl sm:text-3xl text-brand-ink mt-0.5">
             Seller Dashboard
@@ -94,11 +166,19 @@ export function SellerDashboardPage() {
         </div>
       </div>
 
-      {/* Explicit Simulated Metrics Disclosure */}
+      {/* Accurate Persistence & Simulated Metrics Disclosure */}
       <div className="rounded-xl bg-brand-stone border border-brand-border p-3.5 flex items-start gap-2.5 text-xs sm:text-sm text-brand-ink">
         <Info className="w-4 h-4 text-brand-green shrink-0 mt-0.5" />
         <p>
-          <strong>Simulated Seller Workspace:</strong> Earnings, orders, and incoming offers below operate on local browser demo data. All listings remain subject to our{' '}
+          {catalogSource === 'supabase' ? (
+            <>
+              <strong>Live Listings + Local Demo Orders:</strong> Listings and product photos you publish below are saved persistently to Supabase under your account. Earnings, orders, and incoming offers remain local browser demo previews. All listings remain subject to our{' '}
+            </>
+          ) : (
+            <>
+              <strong>Simulated Seller Workspace:</strong> Earnings, orders, and incoming offers below operate on local browser demo data. All listings remain subject to our{' '}
+            </>
+          )}
           <Link to="/seller-policy" className="font-semibold text-brand-green hover:underline">
             Seller Policy
           </Link>{' '}
@@ -334,102 +414,149 @@ export function SellerDashboardPage() {
           </Link>
         </div>
 
-        <div className="divide-y divide-brand-border">
-          {sellerProducts.map((item) => {
-            const isAvailable = item.active !== false && item.stock > 0;
-            return (
-              <div
-                key={item.id}
-                className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+        {(listingActionError || sellerListingsError) && (
+          <div
+            role="alert"
+            className="mx-5 mt-4 rounded-lg border border-brand-danger/40 bg-brand-danger/10 px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs font-medium text-brand-danger"
+          >
+            <span>{listingActionError || sellerListingsError}</span>
+            {sellerListingsError && (
+              <button
+                type="button"
+                onClick={() => void refreshSellerListings()}
+                className="font-semibold underline cursor-pointer shrink-0"
               >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-16 aspect-[4/3] rounded-lg overflow-hidden bg-brand-stone border border-brand-border shrink-0">
-                    <ProductMedia
-                      imageUrl={item.imageUrl}
-                      garmentArt={item.garmentArt}
-                      title={item.title}
-                    />
+                Retry
+              </button>
+            )}
+          </div>
+        )}
+
+        {sellerListingsLoading && sellerProducts.length === 0 ? (
+          <div className="p-8 text-center text-sm text-brand-muted">
+            Loading your listings...
+          </div>
+        ) : sellerProducts.length === 0 ? (
+          <div className="p-8 text-center space-y-3">
+            <p className="text-sm text-brand-muted">
+              You have not published any listings yet.
+            </p>
+            <Link
+              to="/seller/add"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-xs font-semibold transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              List your first item
+            </Link>
+          </div>
+        ) : (
+          <div className="divide-y divide-brand-border">
+            {sellerProducts.map((item) => {
+              const isAvailable = item.active !== false && item.stock > 0;
+              const isRowBusy = busyListingId === item.id;
+              const canDelete = Boolean(
+                item.isUserListing || (firebaseUser && item.sellerId === firebaseUser.uid)
+              );
+              return (
+                <div
+                  key={item.id}
+                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-16 aspect-[4/3] rounded-lg overflow-hidden bg-brand-stone border border-brand-border shrink-0">
+                      <ProductMedia
+                        imageUrl={item.imageUrl}
+                        garmentArt={item.garmentArt}
+                        title={item.title}
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <Link
+                        to={`/product/${item.id}`}
+                        className="font-display font-semibold text-sm text-brand-ink hover:text-brand-green truncate block"
+                      >
+                        {item.title}
+                      </Link>
+                      <p className="text-xs text-brand-muted mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                        <span>{item.condition}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>Size {item.size}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-1">
+                          <span
+                            className="w-2.5 h-2.5 rounded-[2px] border border-black/15 inline-block shrink-0"
+                            style={{ backgroundColor: item.garmentArt.primaryColor }}
+                            aria-hidden="true"
+                          />
+                          <span>{getSwatchLabel(item.garmentArt.primaryColor)}</span>
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>{item.location}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-semibold text-brand-ink tabular-nums">
+                          {formatCedi(item.price)}
+                        </span>
+                      </p>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <Link
-                      to={`/product/${item.id}`}
-                      className="font-display font-semibold text-sm text-brand-ink hover:text-brand-green truncate block"
+
+                  <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                    <span
+                      className={`text-xs font-semibold px-2.5 py-1 rounded ${
+                        isAvailable
+                          ? 'bg-brand-green-soft text-brand-green-dark'
+                          : 'bg-brand-stone text-brand-muted'
+                      }`}
                     >
-                      {item.title}
+                      {isAvailable ? `Active (${item.stock})` : 'Sold out'}
+                    </span>
+
+                    <Link
+                      to={`/seller/edit/${item.id}`}
+                      className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-3 py-2 sm:py-1.5 rounded-lg border border-brand-border text-xs font-semibold text-brand-ink hover:border-brand-green hover:bg-brand-cream transition-colors"
+                    >
+                      <Pencil className="w-3.5 h-3.5 text-brand-green" aria-hidden="true" />
+                      <span>Edit</span>
                     </Link>
-                    <p className="text-xs text-brand-muted mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                      <span>{item.condition}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>Size {item.size}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="inline-flex items-center gap-1">
-                        <span
-                          className="w-2.5 h-2.5 rounded-[2px] border border-black/15 inline-block shrink-0"
-                          style={{ backgroundColor: item.garmentArt.primaryColor }}
-                          aria-hidden="true"
-                        />
-                        <span>{getSwatchLabel(item.garmentArt.primaryColor)}</span>
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span>{item.location}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-semibold text-brand-ink tabular-nums">
-                        {formatCedi(item.price)}
-                      </span>
-                    </p>
-                  </div>
-                </div>
 
-                <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                  <span
-                    className={`text-xs font-semibold px-2.5 py-1 rounded ${
-                      isAvailable
-                        ? 'bg-brand-green-soft text-brand-green-dark'
-                        : 'bg-brand-stone text-brand-muted'
-                    }`}
-                  >
-                    {isAvailable ? `Active (${item.stock})` : 'Sold out'}
-                  </span>
-
-                  <Link
-                    to={`/seller/edit/${item.id}`}
-                    className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-3 py-2 sm:py-1.5 rounded-lg border border-brand-border text-xs font-semibold text-brand-ink hover:border-brand-green hover:bg-brand-cream transition-colors"
-                  >
-                    <Pencil className="w-3.5 h-3.5 text-brand-green" aria-hidden="true" />
-                    <span>Edit</span>
-                  </Link>
-
-                  <button
-                    type="button"
-                    onClick={() => toggleProductAvailability(item.id)}
-                    className="min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1.5 rounded-lg border border-brand-border text-xs font-semibold text-brand-ink hover:bg-brand-cream cursor-pointer"
-                  >
-                    {isAvailable ? 'Mark sold out' : 'Restock'}
-                  </button>
-
-                  <Link
-                    to={`/product/${item.id}`}
-                    ariaLabel={`View ${item.title}`}
-                    className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center p-2 rounded-lg border border-brand-border text-brand-ink hover:bg-brand-cream"
-                  >
-                    <Eye className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
-                  </Link>
-
-                  {item.isUserListing && (
                     <button
                       type="button"
-                      onClick={() => deleteSellerProduct(item.id)}
-                      aria-label={`Delete ${item.title}`}
-                      className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center p-2 rounded-lg border border-brand-border text-brand-muted hover:text-brand-orange cursor-pointer"
+                      disabled={isRowBusy}
+                      onClick={() => void handleToggleAvailability(item.id)}
+                      className="min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1.5 rounded-lg border border-brand-border text-xs font-semibold text-brand-ink hover:bg-brand-cream disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
                     >
-                      <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
+                      {isRowBusy
+                        ? 'Updating...'
+                        : isAvailable
+                          ? 'Mark sold out'
+                          : 'Restock'}
                     </button>
-                  )}
+
+                    <Link
+                      to={`/product/${item.id}`}
+                      ariaLabel={`View ${item.title}`}
+                      className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center p-2 rounded-lg border border-brand-border text-brand-ink hover:bg-brand-cream"
+                    >
+                      <Eye className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
+                    </Link>
+
+                    {canDelete && (
+                      <button
+                        type="button"
+                        disabled={isRowBusy}
+                        onClick={() => void handleDeleteListing(item.id)}
+                        aria-label={`Delete ${item.title}`}
+                        className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center p-2 rounded-lg border border-brand-border text-brand-muted hover:text-brand-orange disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* Recent Orders */}

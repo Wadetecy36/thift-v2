@@ -16,6 +16,7 @@ import {
   Truck,
   ZoomIn,
 } from 'lucide-react';
+import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 import { DEMO_SELLER_ID, useMarketplace } from '../context/MarketplaceContext';
 import { resolveProductConditionGrade } from '../lib/conditionSystem';
 import { formatCedi, formatRelativeDate } from '../lib/format';
@@ -53,7 +54,10 @@ export function ProductDetailPage({ productId }: { productId: string }) {
     getReviewsForSeller,
     getSellerRatingSummary,
     getReviewForOrderItem,
+    catalogLoading,
+    catalogSource,
   } = useMarketplace();
+  const { user: firebaseUser } = useFirebaseAuth();
   const { navigate } = useRouter();
 
   const product = getProductById(productId);
@@ -117,6 +121,14 @@ export function ProductDetailPage({ productId }: { productId: string }) {
     ? getReviewForOrderItem(deliveredOrderMatch.orderReference, deliveredOrderMatch.item.productId)
     : undefined;
 
+  if (!product && catalogLoading) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-16 text-center space-y-3">
+        <p className="text-sm font-medium text-brand-muted">Loading listing details...</p>
+      </div>
+    );
+  }
+
   if (!product) {
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
@@ -133,6 +145,12 @@ export function ProductDetailPage({ productId }: { productId: string }) {
       </div>
     );
   }
+
+  const canEditListing = Boolean(
+    product.isUserListing ||
+      (catalogSource === 'local' && product.sellerId === DEMO_SELLER_ID) ||
+      (firebaseUser && product.sellerId === firebaseUser.uid)
+  );
 
   const saved = isInWishlist(product.id);
   const isSoldOut = product.stock <= 0 || product.active === false;
@@ -595,7 +613,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
-                  {(product.isUserListing || product.sellerId === DEMO_SELLER_ID) && (
+                  {canEditListing && (
                     <Link
                       to={`/seller/edit/${product.id}`}
                       className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-brand-border text-xs font-semibold text-brand-ink hover:border-brand-green whitespace-nowrap"

@@ -110,6 +110,17 @@ export interface InventoryImageMutation<TFile = File> {
   removed: { id: string; storagePath: string }[];
 }
 
+export const VALID_CATEGORIES: readonly Category[] = [
+  "Women's Clothing",
+  "Men's Clothing",
+  'Shoes',
+  'Bags',
+  'Accessories',
+  'Streetwear',
+  'Vintage',
+  'Sportswear',
+];
+
 export const VALID_GHANA_LOCATIONS: readonly GhanaLocation[] = [
   'Accra',
   'Madina',

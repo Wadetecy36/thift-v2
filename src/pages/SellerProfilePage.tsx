@@ -16,6 +16,7 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
     setActiveChatSeller,
     getReviewsForSeller,
     getSellerRatingSummary,
+    catalogLoading,
   } = useMarketplace();
   const seller = getSellerById(sellerId);
   const [draft, setDraft] = useState('');
@@ -27,6 +28,14 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
     setActiveChatSeller(seller.id);
     return () => setActiveChatSeller(null);
   }, [seller, markThreadRead, setActiveChatSeller]);
+
+  if (!seller && catalogLoading) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-16 text-center space-y-3">
+        <p className="text-sm font-medium text-brand-muted">Loading seller shop...</p>
+      </div>
+    );
+  }
 
   if (!seller) {
     return (
