@@ -139,9 +139,9 @@ export async function convertImageFileToWebP(
 export async function uploadProductImageObject(
   ownerUid: string,
   listingId: string,
-  file: File
+  file: File,
+  imageId: string
 ): Promise<{ id: string; storagePath: string }> {
-  const imageId = crypto.randomUUID();
   const storagePath = buildProductImagePath(ownerUid, listingId, imageId);
   const webpBlob = await convertImageFileToWebP(file);
 

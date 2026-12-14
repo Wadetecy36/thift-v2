@@ -38,8 +38,6 @@ const CATEGORY_VINTAGE_ID = '10000000-0000-0000-0000-000000000001';
 const LISTING_UUID_1 = '20000000-0000-0000-0000-000000000101';
 const LISTING_UUID_2 = '20000000-0000-0000-0000-000000000102';
 const IMG_UUID_1 = '30000000-0000-0000-0000-000000000001';
-const IMG_UUID_2 = '30000000-0000-0000-0000-000000000002';
-const IMG_UUID_3 = '30000000-0000-0000-0000-000000000003';
 
 function makeValidInput(overrides: Partial<SaveAdminProductInput> = {}): SaveAdminProductInput {
   return {
@@ -83,9 +81,7 @@ function createInMemoryBackend(options: {
   const removedStorageLog: string[][] = [];
 
   let listingCounter = 0;
-  let imageCounter = 0;
   const listingIds = [LISTING_UUID_1, LISTING_UUID_2];
-  const imageIds = [IMG_UUID_1, IMG_UUID_2, IMG_UUID_3];
 
   const hydrate = (id: string): AdminInventoryItem | null => {
     const row = listings.get(id);
@@ -206,9 +202,12 @@ function createInMemoryBackend(options: {
         cleaning: payload.cleaning_repair_cost_pesewas ?? 0,
       });
     },
-    async uploadImage(ownerUid, listingId) {
-      const id = imageIds[imageCounter++] ?? crypto.randomUUID();
+    async uploadImage(ownerUid, listingId, _file, id) {
       const storagePath = buildProductImagePath(ownerUid, listingId, id);
+      const reservation = images.get(id);
+      if (!reservation || reservation.storage_path !== storagePath) {
+        throw new Error('Storage image reservation was not created before upload.');
+      }
       storageObjects.add(storagePath);
       return { id, storagePath };
     },
@@ -440,8 +439,8 @@ test('admin can create, edit, reorder images without losing untouched rows, publ
   assert.equal(created.acquisitionCostPesewas, 3500);
   assert.equal(created.cleaningRepairCostPesewas, 500);
   assert.equal(created.images.length, 2);
-  assert.equal(created.images[0].id, IMG_UUID_1);
-  assert.equal(created.images[1].id, IMG_UUID_2);
+  const firstImageId = created.images[0].id;
+  const secondImageId = created.images[1].id;
   assert.equal(state.storageObjects.size, 2);
 
   // Edit: swap primary image order, keep both existing IDs, add 1 new image
@@ -450,8 +449,8 @@ test('admin can create, edit, reorder images without losing untouched rows, publ
     makeValidInput({ title: 'Vintage 90s Washed Denim Jacket', pricePesewas: 9500 }),
     {
       ordered: [
-        { kind: 'existing', id: IMG_UUID_2, storagePath: created.images[1].storagePath },
-        { kind: 'existing', id: IMG_UUID_1, storagePath: created.images[0].storagePath },
+        { kind: 'existing', id: secondImageId, storagePath: created.images[1].storagePath },
+        { kind: 'existing', id: firstImageId, storagePath: created.images[0].storagePath },
         { kind: 'new', newFileIndex: 0 },
       ],
       newFiles: [{ name: 'tag.webp' }],
@@ -461,12 +460,13 @@ test('admin can create, edit, reorder images without losing untouched rows, publ
 
   assert.equal(reordered.title, 'Vintage 90s Washed Denim Jacket');
   assert.equal(reordered.pricePesewas, 9500);
+  const thirdImageId = reordered.images[2].id;
   assert.deepEqual(
     reordered.images.map((i) => ({ id: i.id, position: i.position })),
     [
-      { id: IMG_UUID_2, position: 0 },
-      { id: IMG_UUID_1, position: 1 },
-      { id: IMG_UUID_3, position: 2 },
+      { id: secondImageId, position: 0 },
+      { id: firstImageId, position: 1 },
+      { id: thirdImageId, position: 2 },
     ]
   );
   assert.equal(state.storageObjects.size, 3);
@@ -474,11 +474,11 @@ test('admin can create, edit, reorder images without losing untouched rows, publ
   // Explicitly remove one image -> deletes DB row + Storage object, preserves other 2
   const afterRemove = await service.updateProduct(created.id, makeValidInput(), {
     ordered: [
-      { kind: 'existing', id: IMG_UUID_2, storagePath: created.images[1].storagePath },
-      { kind: 'existing', id: IMG_UUID_3, storagePath: reordered.images[2].storagePath },
+      { kind: 'existing', id: secondImageId, storagePath: created.images[1].storagePath },
+      { kind: 'existing', id: thirdImageId, storagePath: reordered.images[2].storagePath },
     ],
     newFiles: [],
-    removed: [{ id: IMG_UUID_1, storagePath: created.images[0].storagePath }],
+    removed: [{ id: firstImageId, storagePath: created.images[0].storagePath }],
   });
   assert.equal(afterRemove.images.length, 2);
   assert.equal(state.storageObjects.has(created.images[0].storagePath), false);
@@ -519,7 +519,7 @@ test('failed image metadata upsert rolls back newly uploaded Storage objects', a
   assert.equal(state.storageObjects.size, 0, 'newly uploaded Storage objects must be rolled back');
 });
 
-test('admin cannot upload new image objects under another sellers listing UID', async () => {
+test('authorized admin can upload images to another sellers listing', async () => {
   const state = createInMemoryBackend({ isAdmin: true });
   await state.backend.insertListing({
     seller_id: OTHER_UID,
@@ -542,16 +542,18 @@ test('admin cannot upload new image objects under another sellers listing UID', 
     backend: state.backend,
   });
 
-  await assert.rejects(
-    () =>
-      service.updateProduct(LISTING_UUID_1, makeValidInput(), {
-        ordered: [{ kind: 'new', newFileIndex: 0 }],
-        newFiles: [{ name: 'mismatch.webp' }],
-        removed: [],
-      }),
-    /owned by your Firebase account/
+  const updated = await service.updateProduct(LISTING_UUID_1, makeValidInput(), {
+    ordered: [{ kind: 'new', newFileIndex: 0 }],
+    newFiles: [{ name: 'admin-upload.webp' }],
+    removed: [],
+  });
+
+  assert.equal(updated.images.length, 1);
+  assert.equal(
+    updated.images[0]?.storagePath,
+    buildProductImagePath(OTHER_UID, LISTING_UUID_1, updated.images[0]!.id)
   );
-  assert.equal(state.storageObjects.size, 0);
+  assert.equal(state.storageObjects.size, 1);
 });
 
 test('unauthenticated and non-admin users are blocked from all admin inventory operations', async () => {

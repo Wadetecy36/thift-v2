@@ -23,6 +23,10 @@ const RLS_MIGRATION_PATH = path.resolve(
   import.meta.dirname,
   '../supabase/migrations/20261205020000_firebase_anon_role_alignment.sql'
 );
+const IMAGE_SECURITY_MIGRATION_PATH = path.resolve(
+  import.meta.dirname,
+  '../supabase/migrations/20261214190000_harden_product_image_storage.sql'
+);
 
 const SELLER_A_UID = 'firebase-seller-ama-uid-001';
 const SELLER_B_UID = 'firebase-user-kofi-uid-002';
@@ -77,10 +81,8 @@ function createInMemorySellerBackend(options: {
   const operationLog: string[] = [];
 
   let listingCounter = 0;
-  let imageCounter = 0;
   let uploadAttempts = 0;
   const listingIds = [LISTING_UUID_1, LISTING_UUID_2];
-  const imageIds = [IMG_UUID_1, IMG_UUID_2, IMG_UUID_3];
 
   const hydrateRecord = (id: string): SellerListingRecord | null => {
     const row = listings.get(id);
@@ -247,7 +249,7 @@ function createInMemorySellerBackend(options: {
       operationLog.push(`deleteListing:${listingId}`);
     },
 
-    async uploadImage(ownerUid, listingId) {
+    async uploadImage(ownerUid, listingId, _file, imageId) {
       uploadAttempts += 1;
       if (options.failOnUploadAtCall && uploadAttempts >= options.failOnUploadAtCall) {
         throw new Error('Simulated Storage upload failure');
@@ -257,11 +259,14 @@ function createInMemorySellerBackend(options: {
       if (!parent || parent.seller_id !== ownerUid) {
         throw new Error('Storage RLS violation: parent listing does not exist for seller UID.');
       }
-      const id = imageIds[imageCounter++] ?? crypto.randomUUID();
-      const storagePath = buildProductImagePath(ownerUid, listingId, id);
+      const reservation = images.get(imageId);
+      const storagePath = buildProductImagePath(ownerUid, listingId, imageId);
+      if (!reservation || reservation.storage_path !== storagePath) {
+        throw new Error('Storage RLS violation: image reservation does not exist.');
+      }
       storageObjects.add(storagePath);
       operationLog.push(`uploadImage:${storagePath}`);
-      return { id, storagePath };
+      return { id: imageId, storagePath };
     },
 
     async removeStorageObjects(paths) {
@@ -342,8 +347,12 @@ test('published seller listing persists in database + storage and is visible aft
 
   // 2. Listing row inserted before image uploads (matching Storage RLS ordering)
   const insertIdx = db.operationLog.indexOf(`insertListing:${LISTING_UUID_1}`);
+  const reservationIdx = db.operationLog.findIndex((op) => op.startsWith('upsertImageRows:'));
   const uploadIdx = db.operationLog.findIndex((op) => op.startsWith('uploadImage:'));
-  assert.ok(insertIdx >= 0 && uploadIdx > insertIdx, 'listing must be inserted before uploading images');
+  assert.ok(
+    insertIdx >= 0 && reservationIdx > insertIdx && uploadIdx > reservationIdx,
+    'listing and image reservations must exist before uploading objects'
+  );
 
   // 3. Storage paths follow <uid>/<listing-uuid>/<image-uuid>.webp
   assert.equal(saved.images.length, 2);
@@ -536,8 +545,41 @@ test('failed Storage upload during publish rolls back earlier uploads AND delete
   );
 
   assert.equal(db.storageObjects.size, 0, 'first uploaded Storage object must be rolled back');
+  assert.equal(db.images.size, 0, 'all image reservations must be removed after upload failure');
   assert.equal(db.listings.size, 0, 'newly inserted listing must be deleted when image upload fails');
   assert.equal(db.queryPublicStorefrontCatalog(SELLER_B_UID).length, 0);
+});
+
+test('failed image upload restores the previous listing image records', async () => {
+  const db = createInMemorySellerBackend({ failOnUploadAtCall: 2 });
+  const sellerService = createSellerListingService<FakeFile>({
+    getCurrentUser: () => ({ uid: SELLER_A_UID, displayName: 'Ama', email: 'ama@example.com' }),
+    backend: db.backend,
+  });
+  const created = await sellerService.publishListing(makeSellerInput(), {
+    ordered: [{ kind: 'new', newFileIndex: 0 }],
+    newFiles: [{ name: 'original.webp' }],
+    removed: [],
+  });
+  const originalImage = created.images[0]!;
+
+  await assert.rejects(
+    () =>
+      sellerService.updateMyListing(
+        created.product.id,
+        makeSellerInput(),
+        {
+          ordered: [{ kind: 'new', newFileIndex: 0 }],
+          newFiles: [{ name: 'replacement.webp' }],
+          removed: [{ id: originalImage.id, storagePath: originalImage.storagePath }],
+        }
+      ),
+    /Simulated Storage upload failure/
+  );
+
+  assert.equal(db.images.size, 1);
+  assert.equal(db.images.get(originalImage.id)?.storage_path, originalImage.storagePath);
+  assert.equal(db.storageObjects.has(originalImage.storagePath), true);
 });
 
 test('failed listing_images DB write during publish rolls back Storage objects AND deletes the newly inserted listing', async () => {
@@ -593,4 +635,12 @@ test('existing Supabase RLS migration already permits authenticated Firebase sel
   assert.match(sql, /create policy "published available listings are public"[\s\S]*?on public\.listings for select to anon, authenticated[\s\S]*?status = 'published' and stock > 0/i);
   assert.match(sql, /create policy "sellers create own listings"[\s\S]*?on public\.listings for insert to anon, authenticated[\s\S]*?seller_id = \(select auth\.jwt\(\)->>'sub'\)/i);
   assert.match(sql, /create policy "sellers upload to own listing image paths"[\s\S]*?on storage\.objects for insert to anon, authenticated[\s\S]*?listing\.seller_id = \(select auth\.jwt\(\)->>'sub'\)/i);
+});
+
+test('image storage hardening migration serializes listing limits and requires image reservations', () => {
+  const sql = fs.readFileSync(IMAGE_SECURITY_MIGRATION_PATH, 'utf8').replace(/--.*$/gm, '');
+  assert.match(sql, /pg_advisory_xact_lock[\s\S]*hashtextextended/i);
+  assert.match(sql, /existing_image_count >= 5/i);
+  assert.match(sql, /image\.storage_path = name/i);
+  assert.match(sql, /listing\.status = 'published'[\s\S]*listing\.stock > 0/i);
 });

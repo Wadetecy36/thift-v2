@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select plan(84);
+select plan(99);
 
 create or replace function pg_temp.try_upsert_listing_cost(
   target_listing_id uuid,
@@ -218,6 +218,8 @@ begin
 exception
   when insufficient_privilege then
     return 0;
+  when check_violation then
+    return 0;
 end;
 $$;
 
@@ -228,6 +230,7 @@ security invoker
 set search_path = ''
 as $$
 begin
+  perform set_config('storage.allow_delete_query', 'true', true);
   delete from storage.objects
   where bucket_id = 'product-images'
     and name = target_name;
@@ -385,6 +388,11 @@ values (
   '20000000-0000-0000-0000-000000000001',
   'firebase-seller-a/20000000-0000-0000-0000-000000000001/40000000-0000-0000-0000-000000000001.webp',
   0
+), (
+  '50000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000002',
+  'firebase-seller-b/20000000-0000-0000-0000-000000000002/50000000-0000-0000-0000-000000000001.webp',
+  0
 );
 
 insert into storage.objects (
@@ -404,6 +412,12 @@ values
     'product-images',
     'firebase-seller-b/20000000-0000-0000-0000-000000000002/50000000-0000-0000-0000-000000000001.webp',
     'firebase-seller-b',
+    '{"mimetype":"image/webp"}'::jsonb
+  ),
+  (
+    'product-images',
+    'firebase-seller-a/20000000-0000-0000-0000-000000000001/60000000-0000-0000-0000-000000000002.webp',
+    'firebase-seller-a',
     '{"mimetype":"image/webp"}'::jsonb
   );
 
@@ -473,6 +487,14 @@ select is(
      and name = 'firebase-seller-a/20000000-0000-0000-0000-000000000001/40000000-0000-0000-0000-000000000001.webp'),
   1,
   'anon can read published listing image objects'
+);
+select is(
+  (select count(*)::integer
+   from storage.objects
+   where bucket_id = 'product-images'
+     and name = 'firebase-seller-a/20000000-0000-0000-0000-000000000001/60000000-0000-0000-0000-000000000002.webp'),
+  0,
+  'anon cannot read an unlinked object under a published listing'
 );
 
 reset role;
@@ -847,6 +869,20 @@ select set_config(
   true
 );
 
+insert into public.listing_images (id, listing_id, storage_path, position)
+values (
+  '60000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000001',
+  'firebase-seller-a/20000000-0000-0000-0000-000000000001/60000000-0000-0000-0000-000000000001.webp',
+  1
+);
+select is(
+  (select count(*)::integer
+   from public.listing_images
+   where storage_path = 'firebase-seller-a/20000000-0000-0000-0000-000000000001/60000000-0000-0000-0000-000000000001.webp'),
+  1,
+  'listing owner can reserve an image path before upload'
+);
 select is(
   pg_temp.try_storage_insert(
     'firebase-seller-a/20000000-0000-0000-0000-000000000001/60000000-0000-0000-0000-000000000001.webp',
@@ -857,11 +893,19 @@ select is(
 );
 select is(
   pg_temp.try_storage_insert(
-    'firebase-seller-b/20000000-0000-0000-0000-000000000002/60000000-0000-0000-0000-000000000002.webp',
-    'firebase-seller-b'
+    'firebase-seller-b/20000000-0000-0000-0000-000000000002/50000000-0000-0000-0000-000000000001.webp',
+    'firebase-seller-a'
   ),
   0,
   'seller cannot upload to another seller image path'
+);
+select is(
+  pg_temp.try_storage_insert(
+    'firebase-seller-a/20000000-0000-0000-0000-000000000001/60000000-0000-0000-0000-000000000002.webp',
+    'firebase-seller-a'
+  ),
+  0,
+  'seller cannot upload an object without a matching image reservation'
 );
 select is(
   pg_temp.try_storage_insert(
@@ -907,6 +951,116 @@ select is(
   0,
   'seller cannot update path-manipulated image objects'
 );
+insert into public.listing_images (id, listing_id, storage_path, position)
+values
+  (
+    '60000000-0000-0000-0000-000000000003',
+    '20000000-0000-0000-0000-000000000001',
+    'firebase-seller-a/20000000-0000-0000-0000-000000000001/60000000-0000-0000-0000-000000000003.webp',
+    2
+  ),
+  (
+    '60000000-0000-0000-0000-000000000004',
+    '20000000-0000-0000-0000-000000000001',
+    'firebase-seller-a/20000000-0000-0000-0000-000000000001/60000000-0000-0000-0000-000000000004.webp',
+    3
+  ),
+  (
+    '60000000-0000-0000-0000-000000000005',
+    '20000000-0000-0000-0000-000000000001',
+    'firebase-seller-a/20000000-0000-0000-0000-000000000001/60000000-0000-0000-0000-000000000005.webp',
+    4
+  );
+select is(
+  pg_temp.try_listing_image_insert(
+    '20000000-0000-0000-0000-000000000001',
+    'firebase-seller-a/20000000-0000-0000-0000-000000000001/60000000-0000-0000-0000-000000000006.webp'
+  ),
+  0,
+  'database rejects a sixth image reservation for one listing'
+);
+
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"DXKaXE98rVNVhAgPApxIZDdNgNJ2","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+insert into public.listing_images (id, listing_id, storage_path, position)
+values (
+  '70000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000002',
+  'firebase-seller-b/20000000-0000-0000-0000-000000000002/70000000-0000-0000-0000-000000000001.webp',
+  1
+);
+select is(
+  (select count(*)::integer
+   from public.listing_images
+   where storage_path = 'firebase-seller-b/20000000-0000-0000-0000-000000000002/70000000-0000-0000-0000-000000000001.webp'),
+  1,
+  'authorized admin can reserve an image path on another sellers listing'
+);
+select is(
+  pg_temp.try_storage_insert(
+    'firebase-seller-b/20000000-0000-0000-0000-000000000002/70000000-0000-0000-0000-000000000001.webp',
+    'DXKaXE98rVNVhAgPApxIZDdNgNJ2'
+  ),
+  1,
+  'authorized admin can upload to another sellers reserved image path'
+);
+select is(
+  (select owner_id
+   from storage.objects
+   where bucket_id = 'product-images'
+     and name = 'firebase-seller-b/20000000-0000-0000-0000-000000000002/70000000-0000-0000-0000-000000000001.webp'),
+  'DXKaXE98rVNVhAgPApxIZDdNgNJ2',
+  'admin-uploaded object remains owned by the admin uploader'
+);
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"firebase-seller-a","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  (select count(*)::integer
+   from storage.objects
+   where bucket_id = 'product-images'
+     and name = 'firebase-seller-b/20000000-0000-0000-0000-000000000002/70000000-0000-0000-0000-000000000001.webp'),
+  0,
+  'another seller cannot read the admin-uploaded object'
+);
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"firebase-seller-b","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  (select count(*)::integer
+   from storage.objects
+   where bucket_id = 'product-images'
+     and name = 'firebase-seller-b/20000000-0000-0000-0000-000000000002/70000000-0000-0000-0000-000000000001.webp'),
+  1,
+  'listing owner can read an admin-uploaded object on a draft listing'
+);
+select is(
+  pg_temp.try_storage_update(
+    'firebase-seller-b/20000000-0000-0000-0000-000000000002/70000000-0000-0000-0000-000000000001.webp'
+  ),
+  1,
+  'listing owner can update an admin-uploaded object'
+);
+select is(
+  pg_temp.try_storage_delete(
+    'firebase-seller-b/20000000-0000-0000-0000-000000000002/70000000-0000-0000-0000-000000000001.webp'
+  ),
+  1,
+  'listing owner can delete an admin-uploaded object'
+);
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"firebase-seller-a","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+
 select is(
   (select count(*)::integer
    from pg_policies
@@ -926,6 +1080,43 @@ select is(
   0,
   'seller cannot delete another seller image object'
 );
+select is(
+  (select count(*)::integer
+   from storage.objects
+   where bucket_id = 'product-images'
+     and name = 'firebase-seller-a/20000000-0000-0000-0000-000000000001/60000000-0000-0000-0000-000000000001.webp'),
+  1,
+  'listing owner can read their uploaded image object'
+);
+select is(
+  pg_temp.try_storage_delete(
+    'firebase-seller-a/20000000-0000-0000-0000-000000000001/60000000-0000-0000-0000-000000000001.webp'
+  ),
+  1,
+  'seller can delete their own image object'
+);
+
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"DXKaXE98rVNVhAgPApxIZDdNgNJ2","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  (select count(*)::integer
+   from storage.objects
+   where bucket_id = 'product-images'
+     and name = 'firebase-seller-b/20000000-0000-0000-0000-000000000002/50000000-0000-0000-0000-000000000001.webp'),
+  1,
+  'authorized admin can read any product image object'
+);
+select is(
+  pg_temp.try_storage_delete(
+    'firebase-seller-b/20000000-0000-0000-0000-000000000002/50000000-0000-0000-0000-000000000001.webp'
+  ),
+  1,
+  'authorized admin can delete any product image object'
+);
+select set_config('request.jwt.claims', '{}', true);
 
 reset role;
 select is(

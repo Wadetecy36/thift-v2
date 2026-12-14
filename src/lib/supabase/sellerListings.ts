@@ -29,6 +29,7 @@ import {
 } from './inventory';
 import { synchronizeCurrentProfile } from './profile';
 import {
+  buildProductImagePath,
   isValidProductImagePath,
   MAX_IMAGES_PER_LISTING,
   removeProductImageObjects,
@@ -96,7 +97,8 @@ export interface SellerListingBackend<TFile = File> {
   uploadImage(
     ownerUid: string,
     listingId: string,
-    file: TFile
+    file: TFile,
+    imageId: string
   ): Promise<{ id: string; storagePath: string }>;
   removeStorageObjects(storagePaths: readonly string[]): Promise<void>;
   deleteImageRows(imageIds: readonly string[]): Promise<void>;
@@ -204,6 +206,7 @@ function validateMutationShape<TFile>(
   if (mutation.ordered.length > MAX_IMAGES_PER_LISTING) {
     throw new Error(`You can attach up to ${MAX_IMAGES_PER_LISTING} photos per listing.`);
   }
+  const referencedFileIndexes = new Set<number>();
   for (const entry of mutation.ordered) {
     if (entry.kind === 'existing') {
       if (
@@ -216,10 +219,18 @@ function validateMutationShape<TFile>(
       }
     } else {
       const idx = entry.newFileIndex ?? -1;
-      if (idx < 0 || idx >= mutation.newFiles.length) {
+      if (
+        idx < 0 ||
+        idx >= mutation.newFiles.length ||
+        referencedFileIndexes.has(idx)
+      ) {
         throw new Error('Photo order references a missing image file.');
       }
+      referencedFileIndexes.add(idx);
     }
+  }
+  if (referencedFileIndexes.size !== mutation.newFiles.length) {
+    throw new Error('Every new image file must be included exactly once in the photo order.');
   }
   for (const file of mutation.newFiles) {
     if (
@@ -267,20 +278,16 @@ export function createSellerListingService<TFile = File>(deps: {
     ownerUid: string,
     listingId: string,
     mutation: InventoryImageMutation<TFile>,
-    rollbackListingOnError: boolean
+    rollbackListingOnError: boolean,
+    previousImages: readonly SellerListingImage[] = []
   ): Promise<void> {
     validateMutationShape(ownerUid, listingId, mutation);
 
-    const uploaded: { id: string; storagePath: string }[] = [];
+    const reservations = mutation.newFiles.map(() => {
+      const id = crypto.randomUUID();
+      return { id, storagePath: buildProductImagePath(ownerUid, listingId, id) };
+    });
     try {
-      for (const file of mutation.newFiles) {
-        const result = await deps.backend.uploadImage(ownerUid, listingId, file);
-        if (!isValidProductImagePath(result.storagePath, ownerUid, listingId)) {
-          throw new Error('Uploaded image path failed ownership validation.');
-        }
-        uploaded.push(result);
-      }
-
       const removedIds = mutation.removed.map((r) => r.id).filter(Boolean);
       if (removedIds.length > 0) {
         await deps.backend.deleteImageRows(removedIds);
@@ -296,14 +303,14 @@ export function createSellerListingService<TFile = File>(deps: {
               position,
             };
           }
-          const uploadedEntry = uploaded[entry.newFileIndex ?? -1];
-          if (!uploadedEntry) {
+          const reservation = reservations[entry.newFileIndex ?? -1];
+          if (!reservation) {
             throw new Error('Photo order references a missing uploaded file.');
           }
           return {
-            id: uploadedEntry.id,
+            id: reservation.id,
             listing_id: listingId,
-            storage_path: uploadedEntry.storagePath,
+            storage_path: reservation.storagePath,
             position,
           };
         }
@@ -312,16 +319,71 @@ export function createSellerListingService<TFile = File>(deps: {
       if (upsertRows.length > 0) {
         await deps.backend.upsertImageRows(upsertRows);
       }
+
+      for (const [index, file] of mutation.newFiles.entries()) {
+        const reservation = reservations[index]!;
+        const uploaded = await deps.backend.uploadImage(
+          ownerUid,
+          listingId,
+          file,
+          reservation.id
+        );
+        if (
+          uploaded.id !== reservation.id ||
+          uploaded.storagePath !== reservation.storagePath ||
+          !isValidProductImagePath(uploaded.storagePath, ownerUid, listingId)
+        ) {
+          throw new Error('Uploaded image path failed reservation or ownership validation.');
+        }
+      }
     } catch (err) {
-      // Roll back Storage objects before removing the newly created listing row,
-      // because storage.objects DELETE RLS verifies parent listing ownership.
-      if (uploaded.length > 0) {
-        await deps.backend
-          .removeStorageObjects(uploaded.map((u) => u.storagePath))
-          .catch(() => undefined);
+      const cleanupErrors: string[] = [];
+      if (reservations.length > 0) {
+        try {
+          await deps.backend.removeStorageObjects(reservations.map((item) => item.storagePath));
+        } catch (cleanupError) {
+          cleanupErrors.push(
+            cleanupError instanceof Error ? cleanupError.message : 'Storage cleanup failed.'
+          );
+        }
+        try {
+          await deps.backend.deleteImageRows(reservations.map((item) => item.id));
+        } catch (cleanupError) {
+          cleanupErrors.push(
+            cleanupError instanceof Error ? cleanupError.message : 'Reservation cleanup failed.'
+          );
+        }
+      }
+      if (previousImages.length > 0) {
+        try {
+          await deps.backend.upsertImageRows(
+            previousImages.map((image) => ({
+              id: image.id,
+              listing_id: listingId,
+              storage_path: image.storagePath,
+              position: image.position,
+            }))
+          );
+        } catch (cleanupError) {
+          cleanupErrors.push(
+            cleanupError instanceof Error ? cleanupError.message : 'Image metadata restore failed.'
+          );
+        }
       }
       if (rollbackListingOnError) {
-        await deps.backend.deleteListing(listingId, ownerUid).catch(() => undefined);
+        try {
+          await deps.backend.deleteListing(listingId, ownerUid);
+        } catch (cleanupError) {
+          cleanupErrors.push(
+            cleanupError instanceof Error ? cleanupError.message : 'Listing rollback failed.'
+          );
+        }
+      }
+      if (cleanupErrors.length > 0) {
+        const originalMessage = err instanceof Error ? err.message : 'Unknown image upload failure.';
+        throw new Error(
+          `${originalMessage} Cleanup was incomplete: ${cleanupErrors.join('; ')}`
+        );
       }
       throw err;
     }
@@ -461,7 +523,7 @@ export function createSellerListingService<TFile = File>(deps: {
       });
 
       if (imageMutation) {
-        await syncListingImages(user.uid, listingId, imageMutation, false);
+        await syncListingImages(user.uid, listingId, imageMutation, false, existing.images);
       }
 
       const updated = await deps.backend.getListingById(listingId);
@@ -702,7 +764,8 @@ const supabaseSellerListingService = createSellerListingService<File>({
       if (error) throw error;
     },
 
-    uploadImage: uploadProductImageObject,
+    uploadImage: async (ownerUid, listingId, file, imageId) =>
+      uploadProductImageObject(ownerUid, listingId, file, imageId),
     removeStorageObjects: removeProductImageObjects,
 
     async deleteImageRows(imageIds) {
