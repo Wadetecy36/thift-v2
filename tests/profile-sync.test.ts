@@ -60,6 +60,7 @@ function makeProfile(id: string, values: Partial<TablesInsert<'profiles'>> = {})
     avatar_url: values.avatar_url ?? null,
     phone: values.phone ?? null,
     default_location: values.default_location ?? null,
+    bio: values.bio ?? null,
     created_at: '2026-12-05T00:00:00.000Z',
     updated_at: '2026-12-05T00:00:00.000Z',
   };
@@ -159,6 +160,22 @@ test('updates only the current Firebase user and whitelisted profile fields', as
   assert.equal(profile.id, 'firebase-user-a');
   assert.equal(backend.updates[0]?.id, 'firebase-user-a');
   assert.deepEqual(backend.updates[0]?.changes, { full_name: 'Updated Name' });
+});
+
+test('persists a personal bio on the current Firebase profile', async () => {
+  const backend = new MemoryProfileBackend();
+  backend.profiles.set('firebase-user-a', makeProfile('firebase-user-a'));
+  const { service } = makeService({
+    uid: 'firebase-user-a',
+    email: null,
+    displayName: null,
+    photoURL: null,
+  }, backend);
+
+  const profile = await service.update({ bio: 'A personal profile bio.' });
+
+  assert.equal(profile.bio, 'A personal profile bio.');
+  assert.deepEqual(backend.updates[0]?.changes, { bio: 'A personal profile bio.' });
 });
 
 test('rejects unauthenticated profile access without calling the backend', async () => {

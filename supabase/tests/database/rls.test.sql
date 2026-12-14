@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select plan(81);
+select plan(84);
 
 create or replace function pg_temp.try_upsert_listing_cost(
   target_listing_id uuid,
@@ -87,6 +87,26 @@ begin
 exception
   when insufficient_privilege then
     return 0;
+end;
+$$;
+
+create or replace function pg_temp.try_update_profile_bio(
+  target_id text,
+  target_bio text
+)
+returns integer
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+begin
+  update public.profiles
+  set bio = target_bio
+  where id = target_id;
+  return 0;
+exception
+  when check_violation then
+    return 1;
 end;
 $$;
 
@@ -495,6 +515,31 @@ select is(
      and full_name = 'Seller A Updated'),
   1,
   'a Firebase user can update their own profile'
+);
+update public.profiles
+set bio = 'A personal profile bio.'
+where id = 'firebase-seller-a';
+select is(
+  (select bio
+   from public.profiles
+   where id = 'firebase-seller-a'),
+  'A personal profile bio.',
+  'a Firebase user can persist their personal profile bio'
+);
+update public.profiles
+set bio = repeat('x', 1000)
+where id = 'firebase-seller-a';
+select is(
+  (select char_length(bio)::integer
+   from public.profiles
+   where id = 'firebase-seller-a'),
+  1000,
+  'profile bios can contain exactly 1000 characters'
+);
+select is(
+  pg_temp.try_update_profile_bio('firebase-seller-a', repeat('x', 1001)),
+  1,
+  'profile bios longer than 1000 characters are rejected'
 );
 insert into public.profiles (id, full_name, email, avatar_url)
 values (

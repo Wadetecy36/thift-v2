@@ -68,7 +68,7 @@ export function ProfilePage() {
   const [phone, setPhone] = useState('');
   const [location, setLocation] = useState<GhanaLocation>('Accra');
   const [shopName, setShopName] = useState(user?.shopName || '');
-  const [bio, setBio] = useState(user?.bio || '');
+  const [bio, setBio] = useState(profile?.bio || '');
   const [profileSaveError, setProfileSaveError] = useState('');
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileSaved, setProfileSaved] = useState(false);
@@ -78,7 +78,7 @@ export function ProfilePage() {
     setPhone(profile?.phone || '');
     setLocation(getProfileLocation(profile?.default_location));
     setShopName(user?.shopName || '');
-    setBio(user?.bio || '');
+    setBio(profile?.bio || '');
     setProfileSaveError('');
     setProfileSaved(false);
   }, [profile, firebaseUser, user]);
@@ -121,8 +121,9 @@ export function ProfilePage() {
         full_name: name.trim(),
         phone: phoneDigits.startsWith('233') ? `+${phoneDigits}` : phoneDigits,
         default_location: location,
+        bio: bio.trim() || null,
       });
-      updateDemoProfile({ shopName, bio });
+      updateDemoProfile({ shopName });
       setProfileSaved(true);
     } catch {
       setProfileSaveError('We could not save your profile. Check your connection and try again.');

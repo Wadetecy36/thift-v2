@@ -185,14 +185,14 @@ isOneToOne: true
                   ]
                 },"profiles": {
                   Row: {
-                    "avatar_url": string | null,"created_at": string,"default_location": string | null,"email": string | null,"full_name": string,"id": string,"phone": string | null,"updated_at": string
+                    "avatar_url": string | null,"bio": string | null,"created_at": string,"default_location": string | null,"email": string | null,"full_name": string,"id": string,"phone": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "avatar_url"?: string | null,"created_at"?: string,"default_location"?: string | null,"email"?: string | null,"full_name": string,"id": string,"phone"?: string | null,"updated_at"?: string
+                    "avatar_url"?: string | null,"bio"?: string | null,"created_at"?: string,"default_location"?: string | null,"email"?: string | null,"full_name": string,"id": string,"phone"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "avatar_url"?: string | null,"created_at"?: string,"default_location"?: string | null,"email"?: string | null,"full_name"?: string,"id"?: string,"phone"?: string | null,"updated_at"?: string
+                    "avatar_url"?: string | null,"bio"?: string | null,"created_at"?: string,"default_location"?: string | null,"email"?: string | null,"full_name"?: string,"id"?: string,"phone"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     

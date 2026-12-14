@@ -6,7 +6,7 @@ import { getSupabaseClient } from './client';
 export type UserProfile = Tables<'profiles'>;
 export type EditableUserProfile = Pick<
   TablesUpdate<'profiles'>,
-  'full_name' | 'phone' | 'default_location'
+  'full_name' | 'phone' | 'default_location' | 'bio'
 >;
 
 type FirebaseProfileIdentity = Pick<User, 'uid' | 'email' | 'displayName' | 'photoURL'>;
@@ -80,6 +80,7 @@ export function createProfileService(dependencies: ProfileServiceDependencies) {
       if (updates.default_location !== undefined) {
         safeUpdates.default_location = updates.default_location;
       }
+      if (updates.bio !== undefined) safeUpdates.bio = updates.bio;
 
       const profile = await dependencies.backend.updateById(user.uid, safeUpdates);
       if (!profile) throw new Error('Your profile was not found or could not be updated.');
