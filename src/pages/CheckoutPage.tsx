@@ -1,10 +1,21 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Check, Handshake, Lock, MapPin, Plus, ShieldAlert, Smartphone } from 'lucide-react';
 import { GHANA_LOCATIONS } from '../data/mockData';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { formatCedi, isValidGhanaPhone } from '../lib/format';
 import { Link, useRouter } from '../lib/router';
 import { GhanaLocation, PaymentMethod, SavedAddress } from '../types/marketplace';
+import { useFirebaseAuth } from '../context/FirebaseAuthContext';
+import { placeCodOrder } from '../lib/supabase/orders';
+import {
+  CheckoutAttemptMismatchError,
+  clearCheckoutAttempt,
+  fingerprintCheckoutRequest,
+  getOrCreateCheckoutAttempt,
+  loadCheckoutAttempt,
+  saveNewCheckoutAttempt,
+} from '../lib/checkoutAttempt';
+import { parseGhsToPesewas } from '../lib/inventoryMath';
 
 const PAYMENT_OPTIONS: { method: PaymentMethod; note: string; accent: string }[] = [
   { method: 'MTN Mobile Money', note: 'Simulated MoMo prompt confirmation', accent: 'bg-brand-yellow text-brand-ink' },
@@ -15,9 +26,20 @@ const PAYMENT_OPTIONS: { method: PaymentMethod; note: string; accent: string }[]
 const QUICK_LABELS = ['Home', 'Campus / Hostel', 'Work', 'Other'];
 
 export function CheckoutPage() {
-  const { cart, getProductById, cartSubtotal, user, savedAddresses, saveAddress, placeDemoOrder } =
-    useMarketplace();
+  const {
+    cart,
+    getProductById,
+    cartSubtotal,
+    user,
+    savedAddresses,
+    saveAddress,
+    placeDemoOrder,
+    catalogSource,
+    clearCart,
+  } = useMarketplace();
+  const { user: firebaseUser, loading: authLoading } = useFirebaseAuth();
   const { navigate } = useRouter();
+  const isSupabaseCheckout = catalogSource === 'supabase';
 
   const defaultAddress = savedAddresses.find((a) => a.isDefault) || savedAddresses[0];
 
@@ -38,6 +60,26 @@ export function CheckoutPage() {
   const [fulfillmentMode, setFulfillmentMode] = useState<'delivery' | 'pickup'>('delivery');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('MTN Mobile Money');
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [confirmedDetailsKey, setConfirmedDetailsKey] = useState<string | null>(null);
+  const [checkoutAttemptMismatch, setCheckoutAttemptMismatch] = useState(false);
+
+  useEffect(() => {
+    if (!firebaseUser) return;
+    const savedAttempt = loadCheckoutAttempt(window.localStorage, firebaseUser.uid);
+    if (!savedAttempt) return;
+    const savedLocation = GHANA_LOCATIONS.find(
+      (location) => location === savedAttempt.details.deliveryLocation
+    );
+    if (!savedLocation) return;
+    setCustomerName(savedAttempt.details.customerName);
+    setPhone(savedAttempt.details.phone);
+    setDeliveryLocation(savedLocation);
+    setDeliveryAddress(savedAttempt.details.deliveryAddress);
+    setDeliveryInstructions(savedAttempt.details.deliveryInstructions);
+    setSelectedAddressId('custom');
+    setSaveToProfile(false);
+  }, [firebaseUser?.uid]);
 
   const handleSelectSavedAddress = (addr: SavedAddress) => {
     setSelectedAddressId(addr.id);
@@ -68,6 +110,12 @@ export function CheckoutPage() {
       return { ...c, product };
     })
     .filter((x): x is NonNullable<typeof x> => x !== null);
+  const checkoutSubtotal = isSupabaseCheckout
+    ? detailedItems.reduce((sum, item) => sum + item.product.price * item.quantity, 0)
+    : cartSubtotal;
+  const hasMissingListings = isSupabaseCheckout && detailedItems.length !== cart.length;
+  const hasOfferPricedItems = isSupabaseCheckout &&
+    detailedItems.some((item) => item.offerId || item.agreedPrice !== undefined);
 
   if (detailedItems.length === 0) {
     return (
@@ -84,8 +132,32 @@ export function CheckoutPage() {
     );
   }
 
-  const deliveryFee = fulfillmentMode === 'pickup' ? 0 : cartSubtotal >= 350 ? 0 : 25;
-  const total = cartSubtotal + deliveryFee;
+  const deliveryFee = isSupabaseCheckout
+    ? checkoutSubtotal >= 350 ? 0 : 25
+    : fulfillmentMode === 'pickup' ? 0 : checkoutSubtotal >= 350 ? 0 : 25;
+  const total = checkoutSubtotal + deliveryFee;
+  const checkoutConfirmationKey = JSON.stringify({
+    customerName,
+    phone,
+    deliveryLocation,
+    deliveryAddress,
+    deliveryInstructions,
+    total,
+    items: detailedItems.map((item) => [item.productId, item.quantity, item.product.price]),
+  });
+  const hasConfirmedDetails = confirmedDetailsKey === checkoutConfirmationKey;
+  const checkoutRequestFingerprint = fingerprintCheckoutRequest({
+    customerName,
+    phone,
+    deliveryLocation,
+    deliveryAddress,
+    deliveryInstructions,
+    items: detailedItems.map((item) => ({
+      listingId: item.productId,
+      quantity: item.quantity,
+      unitPricePesewas: parseGhsToPesewas(item.product.price) ?? -1,
+    })),
+  });
 
   const validate = () => {
     const next: Record<string, string> = {};
@@ -96,41 +168,98 @@ export function CheckoutPage() {
     if (fulfillmentMode === 'delivery' && deliveryAddress.trim().length < 5) {
       next.deliveryAddress = 'Enter your street, hostel, or closest landmark.';
     }
+    if (isSupabaseCheckout && !firebaseUser) {
+      next.account = 'Sign in with your THRIFTED account to place a COD order.';
+    }
+    if (isSupabaseCheckout && hasOfferPricedItems) {
+      next.offer = 'Offer-priced cart items are not available for production checkout yet.';
+    }
+    if (hasMissingListings) {
+      next.items = 'A cart listing is no longer available. Review your cart before placing the order.';
+    }
+    if (isSupabaseCheckout && !hasConfirmedDetails) {
+      next.confirmation = 'Confirm your delivery details and cash-on-delivery total before placing the order.';
+    }
     setErrors(next);
     return Object.keys(next).length === 0;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!validate()) return;
+    if (isSubmitting || !validate()) return;
 
-    if (fulfillmentMode === 'delivery' && selectedAddressId === 'custom' && saveToProfile) {
-      saveAddress({
-        label: addressLabel.trim() || 'Home',
-        recipientName: customerName.trim(),
-        phone: phone.trim(),
-        location: deliveryLocation,
-        address: deliveryAddress.trim(),
-        instructions: deliveryInstructions.trim() || undefined,
-        isDefault: savedAddresses.length === 0,
+    setIsSubmitting(true);
+    setErrors({});
+    try {
+      if (fulfillmentMode === 'delivery' && selectedAddressId === 'custom' && saveToProfile) {
+        saveAddress({
+          label: addressLabel.trim() || 'Home',
+          recipientName: customerName.trim(),
+          phone: phone.trim(),
+          location: deliveryLocation,
+          address: deliveryAddress.trim(),
+          instructions: deliveryInstructions.trim() || undefined,
+          isDefault: savedAddresses.length === 0,
+        });
+      }
+
+      if (isSupabaseCheckout) {
+        if (!firebaseUser) return;
+        const attempt = getOrCreateCheckoutAttempt(
+          window.localStorage,
+          firebaseUser.uid,
+          checkoutRequestFingerprint,
+          {
+            customerName,
+            phone,
+            deliveryLocation,
+            deliveryAddress,
+            deliveryInstructions,
+          }
+        );
+        const order = await placeCodOrder({
+          idempotencyKey: attempt.key,
+          customerName,
+          phone,
+          deliveryLocation,
+          deliveryAddress,
+          deliveryInstructions,
+          items: detailedItems.map((item) => ({
+            listingId: item.productId,
+            quantity: item.quantity,
+            unitPriceGhs: item.product.price,
+            offerId: item.offerId,
+            agreedPrice: item.agreedPrice,
+          })),
+        });
+        clearCheckoutAttempt(window.localStorage, firebaseUser.uid);
+        clearCart();
+        navigate(`/order-confirmation/${encodeURIComponent(order.order_reference)}`);
+      } else {
+        const order = placeDemoOrder({
+          customerName,
+          phone,
+          deliveryLocation,
+          deliveryAddress:
+            fulfillmentMode === 'pickup'
+              ? `Local pickup in ${deliveryLocation} (${deliveryAddress.trim() || 'Arrange pickup spot with seller'})`
+              : deliveryAddress,
+          deliveryInstructions,
+          paymentMethod,
+          fulfillmentMode,
+        });
+
+        if (order) navigate(`/order-confirmation/${encodeURIComponent(order.reference)}`);
+      }
+    } catch (cause) {
+      if (cause instanceof CheckoutAttemptMismatchError) {
+        setCheckoutAttemptMismatch(true);
+      }
+      setErrors({
+        submit: cause instanceof Error ? cause.message : 'Your order could not be placed. Please try again.',
       });
-    }
-
-    const order = placeDemoOrder({
-      customerName,
-      phone,
-      deliveryLocation,
-      deliveryAddress:
-        fulfillmentMode === 'pickup'
-          ? `Local pickup in ${deliveryLocation} (${deliveryAddress.trim() || 'Arrange pickup spot with seller'})`
-          : deliveryAddress,
-      deliveryInstructions,
-      paymentMethod,
-      fulfillmentMode,
-    });
-
-    if (order) {
-      navigate(`/order-confirmation/${encodeURIComponent(order.reference)}`);
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -141,17 +270,28 @@ export function CheckoutPage() {
           ← Back to cart
         </Link>
         <h1 className="font-display font-bold text-2xl sm:text-3xl text-brand-ink mt-1">
-          Checkout (Demo Simulation)
+          {isSupabaseCheckout ? 'Checkout' : 'Checkout (Demo Simulation)'}
         </h1>
       </div>
 
       <div className="mb-7 rounded-xl bg-brand-cream px-4 py-3.5 flex items-start gap-3">
         <ShieldAlert className="w-4 h-4 text-brand-muted shrink-0 mt-0.5" aria-hidden="true" />
         <div className="text-xs sm:text-sm text-brand-ink space-y-0.5">
-          <p className="font-semibold">Simulated Mobile Money Checkout — No Real Payment Processed</p>
-          <p className="text-brand-muted">
-            Do not enter MoMo PINs, OTPs, or financial credentials. Confirming creates a local demo order saved in your browser.
-          </p>
+          {isSupabaseCheckout ? (
+            <>
+              <p className="font-semibold">Cash on delivery — payment is not collected now</p>
+              <p className="text-brand-muted">
+                Your order will be saved securely. Pay the total in cash when the order is delivered.
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="font-semibold">Simulated Mobile Money Checkout — No Real Payment Processed</p>
+              <p className="text-brand-muted">
+                Do not enter MoMo PINs, OTPs, or financial credentials. Confirming creates a local demo order saved in your browser.
+              </p>
+            </>
+          )}
         </div>
       </div>
 
@@ -279,22 +419,24 @@ export function CheckoutPage() {
                 >
                   <p className="text-sm font-semibold text-brand-ink">Rider Delivery</p>
                   <p className="text-xs text-brand-muted mt-0.5 tabular-nums">
-                    {cartSubtotal >= 350 ? 'Free over GH₵ 350' : 'GH₵ 25 illustrative fee'}
+                    {checkoutSubtotal >= 350 ? 'Free over GH₵ 350' : isSupabaseCheckout ? 'GH₵ 25 delivery fee' : 'GH₵ 25 illustrative fee'}
                   </p>
                 </button>
-                <button
-                  type="button"
-                  aria-pressed={fulfillmentMode === 'pickup'}
-                  onClick={() => setFulfillmentMode('pickup')}
-                  className={`min-h-[56px] p-3 rounded-lg border text-left transition-colors cursor-pointer ${
-                    fulfillmentMode === 'pickup'
-                      ? 'border-brand-green bg-brand-green-soft'
-                      : 'border-brand-border bg-brand-cream'
-                  }`}
-                >
-                  <p className="text-sm font-semibold text-brand-ink">Local Pickup</p>
-                  <p className="text-xs text-brand-muted mt-0.5">GH₵ 0 · Meet seller locally</p>
-                </button>
+                {!isSupabaseCheckout && (
+                  <button
+                    type="button"
+                    aria-pressed={fulfillmentMode === 'pickup'}
+                    onClick={() => setFulfillmentMode('pickup')}
+                    className={`min-h-[56px] p-3 rounded-lg border text-left transition-colors cursor-pointer ${
+                      fulfillmentMode === 'pickup'
+                        ? 'border-brand-green bg-brand-green-soft'
+                        : 'border-brand-border bg-brand-cream'
+                    }`}
+                  >
+                    <p className="text-sm font-semibold text-brand-ink">Local Pickup</p>
+                    <p className="text-xs text-brand-muted mt-0.5">GH₵ 0 · Meet seller locally</p>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -390,47 +532,58 @@ export function CheckoutPage() {
 
           <section className="bg-brand-surface border border-brand-border rounded-xl p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display font-bold text-lg text-brand-ink">2. Mobile Money option (Demo)</h2>
+              <h2 className="font-display font-bold text-lg text-brand-ink">
+                {isSupabaseCheckout ? '2. Payment method' : '2. Mobile Money option (Demo)'}
+              </h2>
               <Smartphone className="w-4 h-4 text-brand-green" />
             </div>
 
-            <div className="space-y-2.5">
-              {PAYMENT_OPTIONS.map((opt) => {
-                const selected = paymentMethod === opt.method;
-                return (
-                  <label
-                    key={opt.method}
-                    className={`flex items-center justify-between gap-3 p-3.5 rounded-lg border cursor-pointer transition-colors ${
-                      selected
-                        ? 'border-brand-green bg-brand-green-soft'
-                        : 'border-brand-border bg-brand-cream hover:border-brand-ink/30'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <input
-                        type="radio"
-                        name="paymentMethod"
-                        checked={selected}
-                        onChange={() => setPaymentMethod(opt.method)}
-                        className="accent-brand-green w-4 h-4"
-                      />
-                      <div>
-                        <p className="text-sm font-semibold text-brand-ink">{opt.method}</p>
-                        <p className="text-xs text-brand-muted">{opt.note}</p>
-                      </div>
-                    </div>
-                    <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${opt.accent}`}>
-                      {opt.method.split(' ')[0]}
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
+            {isSupabaseCheckout ? (
+              <div className="rounded-lg border border-brand-green bg-brand-green-soft p-4">
+                <p className="text-sm font-semibold text-brand-ink">Cash on delivery</p>
+                <p className="text-xs text-brand-muted mt-1">Pay in cash when your order arrives. No online payment is taken.</p>
+              </div>
+            ) : (
+              <>
+                <div className="space-y-2.5">
+                  {PAYMENT_OPTIONS.map((opt) => {
+                    const selected = paymentMethod === opt.method;
+                    return (
+                      <label
+                        key={opt.method}
+                        className={`flex items-center justify-between gap-3 p-3.5 rounded-lg border cursor-pointer transition-colors ${
+                          selected
+                            ? 'border-brand-green bg-brand-green-soft'
+                            : 'border-brand-border bg-brand-cream hover:border-brand-ink/30'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <input
+                            type="radio"
+                            name="paymentMethod"
+                            checked={selected}
+                            onChange={() => setPaymentMethod(opt.method)}
+                            className="accent-brand-green w-4 h-4"
+                          />
+                          <div>
+                            <p className="text-sm font-semibold text-brand-ink">{opt.method}</p>
+                            <p className="text-xs text-brand-muted">{opt.note}</p>
+                          </div>
+                        </div>
+                        <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${opt.accent}`}>
+                          {opt.method.split(' ')[0]}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
 
-            <p className="text-xs text-brand-muted flex items-center gap-1.5 pt-1">
-              <Lock className="w-3.5 h-3.5 text-brand-green shrink-0" />
-              No PIN or OTP will be requested. Pressing confirm completes a simulated order only.
-            </p>
+                <p className="text-xs text-brand-muted flex items-center gap-1.5 pt-1">
+                  <Lock className="w-3.5 h-3.5 text-brand-green shrink-0" />
+                  No PIN or OTP will be requested. Pressing confirm completes a simulated order only.
+                </p>
+              </>
+            )}
           </section>
         </div>
 
@@ -472,30 +625,86 @@ export function CheckoutPage() {
           <div className="pt-3 border-t border-brand-border space-y-2 text-sm">
             <div className="flex justify-between">
               <span className="text-brand-muted">Subtotal</span>
-              <span className="font-semibold tabular-nums">{formatCedi(cartSubtotal)}</span>
+              <span className="font-semibold tabular-nums">{formatCedi(checkoutSubtotal)}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-brand-muted">
-                {fulfillmentMode === 'pickup' ? 'Local pickup' : 'Illustrative rider delivery'}
+                {fulfillmentMode === 'pickup' ? 'Local pickup' : isSupabaseCheckout ? 'Rider delivery' : 'Illustrative rider delivery'}
               </span>
               <span className="font-semibold tabular-nums">
                 {deliveryFee === 0 ? 'Free' : formatCedi(deliveryFee)}
               </span>
             </div>
             <div className="flex justify-between pt-2 border-t border-brand-border text-base font-display font-bold text-brand-ink">
-              <span>Total due (Simulated)</span>
+              <span>{isSupabaseCheckout ? 'Total due on delivery' : 'Total due (Simulated)'}</span>
               <span className="tabular-nums text-brand-green">{formatCedi(total)}</span>
             </div>
           </div>
 
+          {isSupabaseCheckout && (
+            <label className="flex items-start gap-2.5 text-xs text-brand-ink cursor-pointer">
+              <input
+                type="checkbox"
+                checked={hasConfirmedDetails}
+                onChange={(event) =>
+                  setConfirmedDetailsKey(event.target.checked ? checkoutConfirmationKey : null)
+                }
+                className="mt-0.5 accent-brand-green"
+              />
+              <span>I confirm these delivery details and will pay {formatCedi(total)} in cash on delivery.</span>
+            </label>
+          )}
+          {errors.confirmation && <p role="alert" className="text-xs text-brand-danger">{errors.confirmation}</p>}
+          {errors.account && (
+            <p role="alert" className="text-xs text-brand-danger">
+              {errors.account} <Link to="/login" className="font-semibold underline">Sign in</Link>
+            </p>
+          )}
+          {errors.offer && <p role="alert" className="text-xs text-brand-danger">{errors.offer}</p>}
+          {errors.items && <p role="alert" className="text-xs text-brand-danger">{errors.items}</p>}
+              {checkoutAttemptMismatch && firebaseUser && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!window.confirm(
+                      'A previous order attempt may already have succeeded. Starting a new attempt can create a second order if so. Continue?'
+                    )) {
+                      return;
+                    }
+                    saveNewCheckoutAttempt(
+                      window.localStorage,
+                      firebaseUser.uid,
+                      checkoutRequestFingerprint,
+                      {
+                        customerName,
+                        phone,
+                        deliveryLocation,
+                        deliveryAddress,
+                        deliveryInstructions,
+                      }
+                    );
+                    setCheckoutAttemptMismatch(false);
+                    setErrors({});
+                  }}
+                  className="text-xs font-semibold text-brand-danger underline"
+                >
+                  Start a new checkout attempt
+                </button>
+              )}
+          {errors.submit && <p role="alert" className="text-xs text-brand-danger">{errors.submit}</p>}
           <button
             type="submit"
-            className="w-full min-h-[48px] py-3 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white type-btn transition-colors cursor-pointer"
+            disabled={isSubmitting || (isSupabaseCheckout && authLoading)}
+            className="w-full min-h-[48px] py-3 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white type-btn transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            Confirm demo order · {formatCedi(total)}
+            {isSubmitting
+              ? 'Placing order…'
+              : isSupabaseCheckout
+                ? `Place COD order · ${formatCedi(total)}`
+                : `Confirm demo order · ${formatCedi(total)}`}
           </button>
           <p className="text-[11px] text-brand-muted text-center leading-relaxed">
-            By placing this demo order, you can review our{' '}
+            By placing this {isSupabaseCheckout ? 'order' : 'demo order'}, you can review our{' '}
             <Link to="/buyer-policy" className="text-brand-green font-semibold hover:underline">
               Buyer Policy
             </Link>{' '}

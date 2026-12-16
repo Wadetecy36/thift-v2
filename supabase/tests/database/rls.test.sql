@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select plan(99);
+select plan(164);
 
 create or replace function pg_temp.try_upsert_listing_cost(
   target_listing_id uuid,
@@ -262,6 +262,80 @@ begin
 exception
   when insufficient_privilege then
     return 0;
+end;
+$$;
+
+create or replace function pg_temp.try_place_cod_order(
+  target_idempotency_key uuid,
+  target_items jsonb,
+  target_delivery_address text default '12 Market Street, Accra'
+)
+returns uuid
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  created_order public.orders;
+begin
+  created_order := public.place_cod_order(
+    target_idempotency_key,
+    'Checkout Test Buyer',
+    '0245550001',
+    'Accra',
+    target_delivery_address,
+    null,
+    target_items
+  );
+  return created_order.id;
+exception
+  when others then
+    return null;
+end;
+$$;
+
+create or replace function pg_temp.try_transition_order_status(
+  target_order_id uuid,
+  target_status text,
+  cod_collected boolean default false
+)
+returns uuid
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  updated_order public.orders;
+begin
+  updated_order := public.transition_order_status(
+    target_order_id,
+    target_status,
+    cod_collected
+  );
+  return updated_order.id;
+exception
+  when others then
+    return null;
+end;
+$$;
+
+create or replace function pg_temp.try_transition_seller_items(
+  target_order_id uuid,
+  target_status text
+)
+returns uuid
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  updated_order public.orders;
+begin
+  updated_order := public.transition_seller_order_items(target_order_id, target_status);
+  return updated_order.id;
+exception
+  when others then
+    return null;
 end;
 $$;
 
@@ -1382,6 +1456,641 @@ select is(
    where id = '20000000-0000-0000-0000-000000000002'),
   1,
   'registered administrator can read another sellers non-public listing'
+);
+
+-- Database-backed COD checkout, stock locking, history, and RLS
+reset role;
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"firebase-seller-a","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  pg_temp.try_place_cod_order(
+    '80000000-0000-0000-0000-000000000001',
+    '[{"listing_id":"20000000-0000-0000-0000-000000000001","quantity":1,"expected_unit_price_pesewas":12500}]'
+  ) is not null,
+  true,
+  'COD checkout creates an order for a published listing'
+);
+select is(
+  (select status from public.orders
+   where customer_uid = 'firebase-seller-a'
+     and idempotency_key = '80000000-0000-0000-0000-000000000001'),
+  'pending',
+  'new COD order starts pending'
+);
+select is(
+  (select payment_method from public.orders
+   where idempotency_key = '80000000-0000-0000-0000-000000000001'),
+  'cash_on_delivery',
+  'new order uses cash on delivery only'
+);
+select is(
+  (select payment_status from public.orders
+   where idempotency_key = '80000000-0000-0000-0000-000000000001'),
+  'unpaid',
+  'COD order is unpaid when placed'
+);
+select is(
+  (select total_pesewas from public.orders
+   where idempotency_key = '80000000-0000-0000-0000-000000000001'),
+  15000::bigint,
+  'COD total uses database listing price and server-calculated delivery fee'
+);
+select is(
+  (select stock from public.listings
+   where id = '20000000-0000-0000-0000-000000000001'),
+  0::smallint,
+  'successful checkout deducts stock atomically'
+);
+select is(
+  (select product_name || ':' || unit_price_pesewas::text || ':' || seller_uid
+   from public.order_items
+   where order_id = (
+     select id from public.orders
+     where idempotency_key = '80000000-0000-0000-0000-000000000001'
+   )),
+  'Published listing:12500:firebase-seller-a',
+  'order item stores immutable name, database price, and seller snapshots'
+);
+select is(
+  pg_temp.try_place_cod_order(
+    '80000000-0000-0000-0000-000000000001',
+    '[{"listing_id":"20000000-0000-0000-0000-000000000001","quantity":1,"expected_unit_price_pesewas":12500}]'
+  ),
+  (select id from public.orders
+   where idempotency_key = '80000000-0000-0000-0000-000000000001'),
+  'retrying the same idempotency key returns the existing order'
+);
+select is(
+  (select stock from public.listings
+   where id = '20000000-0000-0000-0000-000000000001'),
+  0::smallint,
+  'idempotent retry does not deduct stock twice'
+);
+select is(
+  pg_temp.try_place_cod_order(
+    '80000000-0000-0000-0000-000000000001',
+    '[{"listing_id":"20000000-0000-0000-0000-000000000001","quantity":1,"expected_unit_price_pesewas":12000}]'
+  ),
+  null::uuid,
+  'reusing an idempotency key with changed item pricing is rejected'
+);
+select is(
+  pg_temp.try_place_cod_order(
+    '80000000-0000-0000-0000-000000000001',
+    '[{"listing_id":"20000000-0000-0000-0000-000000000001","quantity":2,"expected_unit_price_pesewas":12500}]'
+  ),
+  null::uuid,
+  'reusing an idempotency key with changed quantity is rejected'
+);
+select is(
+  pg_temp.try_place_cod_order(
+    '80000000-0000-0000-0000-000000000001',
+    '[{"listing_id":"20000000-0000-0000-0000-000000000001","quantity":1,"expected_unit_price_pesewas":12500}]',
+    '99 Changed Road, Accra'
+  ),
+  null::uuid,
+  'reusing an idempotency key with changed delivery details is rejected'
+);
+select is(
+  pg_temp.try_transition_order_status(
+    (select id from public.orders
+     where idempotency_key = '80000000-0000-0000-0000-000000000001'),
+    'cancelled'
+  ) is not null,
+  true,
+  'customer can cancel their not-yet-dispatched order'
+);
+select is(
+  (select stock from public.listings
+   where id = '20000000-0000-0000-0000-000000000001'),
+  1::smallint,
+  'cancellation restores stock'
+);
+select is(
+  pg_temp.try_transition_order_status(
+    (select id from public.orders
+     where idempotency_key = '80000000-0000-0000-0000-000000000001'),
+    'cancelled'
+  ) is not null,
+  true,
+  'repeating cancellation is idempotent'
+);
+select is(
+  (select stock from public.listings
+   where id = '20000000-0000-0000-0000-000000000001'),
+  1::smallint,
+  'repeated cancellation does not restore stock twice'
+);
+select is(
+  pg_temp.try_place_cod_order(
+    '80000000-0000-0000-0000-000000000002',
+    '[{"listing_id":"20000000-0000-0000-0000-000000000001","quantity":2,"expected_unit_price_pesewas":12500}]'
+  ),
+  null::uuid,
+  'checkout rejects insufficient stock'
+);
+select is(
+  (select stock from public.listings
+   where id = '20000000-0000-0000-0000-000000000001'),
+  1::smallint,
+  'insufficient-stock checkout leaves inventory unchanged'
+);
+select is(
+  pg_temp.try_place_cod_order(
+    '80000000-0000-0000-0000-000000000003',
+    '[{"listing_id":"20000000-0000-0000-0000-000000000002","quantity":1,"expected_unit_price_pesewas":15000}]'
+  ),
+  null::uuid,
+  'checkout rejects an unpublished listing'
+);
+reset role;
+select is(
+  (select stock from public.listings
+   where id = '20000000-0000-0000-0000-000000000002'),
+  1::smallint,
+  'unpublished listing checkout leaves its stock unchanged'
+);
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"firebase-seller-a","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  pg_temp.try_place_cod_order(
+    '80000000-0000-0000-0000-000000000004',
+    '[{"listing_id":"20000000-0000-0000-0000-000000000001","quantity":0,"expected_unit_price_pesewas":12500}]'
+  ),
+  null::uuid,
+  'checkout rejects a zero quantity'
+);
+select is(
+  pg_temp.try_place_cod_order(
+    '80000000-0000-0000-0000-000000000005',
+    '[{"listing_id":"20000000-0000-0000-0000-000000000001","quantity":1,"expected_unit_price_pesewas":1}]'
+  ),
+  null::uuid,
+  'client price manipulation is rejected and cannot change database pricing'
+);
+select is(
+  pg_temp.try_place_cod_order(
+    '80000000-0000-0000-0000-000000000006',
+    '[{"listing_id":"20000000-0000-0000-0000-000000000001","quantity":1,"expected_unit_price_pesewas":12500},{"listing_id":"20000000-0000-0000-0000-000000000002","quantity":1,"expected_unit_price_pesewas":15000}]'
+  ),
+  null::uuid,
+  'multi-item checkout rejects the complete order if one listing is unpublished'
+);
+select is(
+  (select stock from public.listings
+   where id = '20000000-0000-0000-0000-000000000001'),
+  1::smallint,
+  'failed multi-item checkout rolls back earlier stock deductions'
+);
+select is(
+  (select count(*)::integer from public.orders
+   where idempotency_key in (
+     '80000000-0000-0000-0000-000000000002',
+     '80000000-0000-0000-0000-000000000003',
+     '80000000-0000-0000-0000-000000000004',
+     '80000000-0000-0000-0000-000000000005',
+     '80000000-0000-0000-0000-000000000006'
+   )),
+  0,
+  'rejected and rolled-back checkout attempts do not create order records'
+);
+
+reset role;
+update public.listings
+set status = 'published'
+where id = '20000000-0000-0000-0000-000000000002';
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"firebase-seller-a","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  pg_temp.try_place_cod_order(
+    '80000000-0000-0000-0000-000000000007',
+    '[{"listing_id":"20000000-0000-0000-0000-000000000002","quantity":1,"expected_unit_price_pesewas":15000}]'
+  ) is not null,
+  true,
+  'customer can place an order containing another sellers listing'
+);
+select is(
+  (select count(*)::integer
+   from public.orders
+   where idempotency_key = '80000000-0000-0000-0000-000000000001'),
+  1,
+  'customer can read their own order'
+);
+select is(
+  (select count(*)::integer
+   from public.order_items
+   where order_id = (
+     select id from public.orders
+     where idempotency_key = '80000000-0000-0000-0000-000000000007'
+   )),
+  1,
+  'customer can read all item snapshots for their own order'
+);
+select is(
+  has_table_privilege('anon', 'public.orders', 'UPDATE'),
+  false,
+  'clients cannot update order status directly'
+);
+
+reset role;
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"firebase-seller-b","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  (select count(*)::integer
+   from public.orders
+   where idempotency_key = '80000000-0000-0000-0000-000000000001'),
+  0,
+  'seller cannot read an unrelated order'
+);
+select is(
+  (select count(*)::integer
+   from public.order_items
+   where order_id = (
+     select id from public.orders
+     where idempotency_key = '80000000-0000-0000-0000-000000000001'
+   )),
+  0,
+  'seller cannot read unrelated order items'
+);
+select is(
+  (select count(*)::integer
+   from public.orders
+   where idempotency_key = '80000000-0000-0000-0000-000000000007'),
+  1,
+  'seller can read an order containing their listing'
+);
+select is(
+  (select count(*)::integer
+   from public.order_items
+   where order_id = (
+     select id from public.orders
+     where idempotency_key = '80000000-0000-0000-0000-000000000007'
+   )
+     and seller_uid = 'firebase-seller-b'),
+  1,
+  'seller can read only their own item snapshots'
+);
+select is(
+  pg_temp.try_transition_order_status(
+    (select id from public.orders
+     where idempotency_key = '80000000-0000-0000-0000-000000000001'),
+    'confirmed'
+  ),
+  null::uuid,
+  'seller cannot change status on an unrelated order'
+);
+select is(
+  pg_temp.try_transition_order_status(
+    (select id from public.orders
+     where idempotency_key = '80000000-0000-0000-0000-000000000007'),
+    'confirmed'
+  ) is not null,
+  true,
+  'seller can confirm an order containing only their own listings'
+);
+select is(
+  pg_temp.try_transition_order_status(
+    (select id from public.orders
+     where idempotency_key = '80000000-0000-0000-0000-000000000007'),
+    'processing'
+  ) is not null,
+  true,
+  'seller can process their confirmed order'
+);
+select is(
+  pg_temp.try_transition_order_status(
+    (select id from public.orders
+     where idempotency_key = '80000000-0000-0000-0000-000000000007'),
+    'dispatched'
+  ) is not null,
+  true,
+  'seller can dispatch their processing order'
+);
+select is(
+  pg_temp.try_transition_order_status(
+    (select id from public.orders
+     where idempotency_key = '80000000-0000-0000-0000-000000000007'),
+    'delivered'
+  ),
+  null::uuid,
+  'unpaid COD order cannot be delivered without collection confirmation'
+);
+select is(
+  (select status from public.orders
+   where idempotency_key = '80000000-0000-0000-0000-000000000007'),
+  'dispatched',
+  'failed delivery transition leaves order dispatched'
+);
+select is(
+  (select payment_status from public.orders
+   where idempotency_key = '80000000-0000-0000-0000-000000000007'),
+  'unpaid',
+  'failed delivery transition leaves COD payment unpaid'
+);
+select is(
+  pg_temp.try_transition_order_status(
+    (select id from public.orders
+     where idempotency_key = '80000000-0000-0000-0000-000000000007'),
+    'delivered',
+    true
+  ) is not null,
+  true,
+  'authorized seller can complete delivery after confirming COD collection'
+);
+select is(
+  (select status || ':' || payment_status from public.orders
+   where idempotency_key = '80000000-0000-0000-0000-000000000007'),
+  'delivered:paid',
+  'COD is marked paid only during authorized delivery completion'
+);
+select is(
+  (select count(*)::integer
+   from public.order_status_events
+   where order_id = (
+     select id from public.orders
+     where idempotency_key = '80000000-0000-0000-0000-000000000007'
+   )
+     and actor_uid = 'firebase-seller-b'
+     and to_status in ('confirmed', 'processing', 'dispatched', 'delivered')),
+  4,
+  'order history records the actor and each seller status transition'
+);
+
+reset role;
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"firebase-seller-c","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  (select count(*)::integer
+   from public.orders
+   where idempotency_key = '80000000-0000-0000-0000-000000000007'),
+  0,
+  'another customer cannot access the order'
+);
+select is(
+  pg_temp.try_transition_order_status(
+    (select id from public.orders
+     where idempotency_key = '80000000-0000-0000-0000-000000000007'),
+    'cancelled'
+  ),
+  null::uuid,
+  'another customer cannot cancel the order'
+);
+
+reset role;
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"firebase-seller-a","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  pg_temp.try_transition_order_status(
+    (select id from public.orders
+     where idempotency_key = '80000000-0000-0000-0000-000000000007'),
+    'cancelled'
+  ),
+  null::uuid,
+  'customer cannot cancel an order after delivery'
+);
+
+reset role;
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"DXKaXE98rVNVhAgPApxIZDdNgNJ2","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  (select count(*)::integer from public.orders),
+  2,
+  'active administrator has oversight of all orders'
+);
+
+reset role;
+update public.listings
+set stock = 1
+where id in (
+  '20000000-0000-0000-0000-000000000001',
+  '20000000-0000-0000-0000-000000000002'
+);
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"firebase-seller-c","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  pg_temp.try_place_cod_order(
+    '80000000-0000-0000-0000-000000000008',
+    '[{"listing_id":"20000000-0000-0000-0000-000000000001","quantity":1,"expected_unit_price_pesewas":12500},{"listing_id":"20000000-0000-0000-0000-000000000002","quantity":1,"expected_unit_price_pesewas":15000}]'
+  ) is not null,
+  true,
+  'customer can place a multi-seller COD order'
+);
+
+reset role;
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"firebase-seller-a","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  pg_temp.try_transition_seller_items(
+    (select id from public.orders where idempotency_key = '80000000-0000-0000-0000-000000000008'),
+    'confirmed'
+  ) is not null,
+  true,
+  'seller can confirm their own items in a multi-seller order'
+);
+select is(
+  (select string_agg(seller_uid || ':' || fulfillment_status, ',' order by seller_uid)
+   from public.order_items
+   where order_id = (
+     select id from public.orders where idempotency_key = '80000000-0000-0000-0000-000000000008'
+   )),
+  'firebase-seller-a:confirmed',
+  'seller transition does not modify another sellers items'
+);
+select is(
+  pg_temp.try_transition_seller_items(
+    (select id from public.orders where idempotency_key = '80000000-0000-0000-0000-000000000008'),
+    'dispatched'
+  ),
+  null::uuid,
+  'seller cannot skip required fulfilment transitions'
+);
+
+reset role;
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"firebase-seller-c","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  pg_temp.try_transition_seller_items(
+    (select id from public.orders where idempotency_key = '80000000-0000-0000-0000-000000000008'),
+    'confirmed'
+  ),
+  null::uuid,
+  'customer cannot advance seller fulfilment items'
+);
+
+reset role;
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"firebase-seller-b","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  (select string_agg(seller_uid || ':' || fulfillment_status, ',' order by seller_uid)
+   from public.order_items
+   where order_id = (
+     select id from public.orders where idempotency_key = '80000000-0000-0000-0000-000000000008'
+   )),
+  'firebase-seller-b:pending',
+  'second seller sees only their own pending items'
+);
+select is(
+  pg_temp.try_transition_seller_items(
+    (select id from public.orders where idempotency_key = '80000000-0000-0000-0000-000000000008'),
+    'processing'
+  ),
+  null::uuid,
+  'seller cannot skip confirmation for their own items'
+);
+select is(
+  pg_temp.try_transition_seller_items(
+    (select id from public.orders where idempotency_key = '80000000-0000-0000-0000-000000000008'),
+    'confirmed'
+  ) is not null,
+  true,
+  'second seller can independently confirm their own items'
+);
+select is(
+  (select status from public.orders
+   where idempotency_key = '80000000-0000-0000-0000-000000000008'),
+  'confirmed',
+  'overall order advances after all sellers confirm'
+);
+reset role;
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"firebase-seller-a","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  pg_temp.try_transition_seller_items(
+    (select id from public.orders where idempotency_key = '80000000-0000-0000-0000-000000000008'),
+    'processing'
+  ) is not null,
+  true,
+  'first seller can process their confirmed items'
+);
+select is(
+  pg_temp.try_transition_seller_items(
+    (select id from public.orders where idempotency_key = '80000000-0000-0000-0000-000000000008'),
+    'dispatched'
+  ) is not null,
+  true,
+  'first seller can dispatch their processed items'
+);
+select is(
+  (select status from public.orders
+   where idempotency_key = '80000000-0000-0000-0000-000000000008'),
+  'confirmed',
+  'overall order reflects the least-advanced seller item status'
+);
+
+reset role;
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"firebase-seller-b","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  pg_temp.try_transition_seller_items(
+    (select id from public.orders where idempotency_key = '80000000-0000-0000-0000-000000000008'),
+    'processing'
+  ) is not null,
+  true,
+  'second seller can process their confirmed items'
+);
+select is(
+  pg_temp.try_transition_seller_items(
+    (select id from public.orders where idempotency_key = '80000000-0000-0000-0000-000000000008'),
+    'dispatched'
+  ) is not null,
+  true,
+  'second seller can dispatch their processed items'
+);
+select is(
+  (select status || ':' || payment_status from public.orders
+   where idempotency_key = '80000000-0000-0000-0000-000000000008'),
+  'dispatched:unpaid',
+  'multi-seller order becomes dispatched but remains unpaid'
+);
+reset role;
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"firebase-seller-c","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  pg_temp.try_transition_order_status(
+    (select id from public.orders where idempotency_key = '80000000-0000-0000-0000-000000000008'),
+    'cancelled'
+  ),
+  null::uuid,
+  'customer cannot cancel after any seller dispatches an item'
+);
+
+reset role;
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"DXKaXE98rVNVhAgPApxIZDdNgNJ2","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  pg_temp.try_transition_order_status(
+    (select id from public.orders where idempotency_key = '80000000-0000-0000-0000-000000000008'),
+    'delivered',
+    true
+  ) is not null,
+  true,
+  'active admin can complete multi-seller delivery after confirming COD collection'
+);
+select is(
+  (select status || ':' || payment_status from public.orders
+   where idempotency_key = '80000000-0000-0000-0000-000000000008'),
+  'delivered:paid',
+  'multi-seller COD payment becomes paid only after authorized delivery completion'
 );
 
 select * from finish();

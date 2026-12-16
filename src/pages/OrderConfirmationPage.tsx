@@ -3,9 +3,13 @@ import { useMarketplace } from '../context/MarketplaceContext';
 import { formatCedi } from '../lib/format';
 import { Link } from '../lib/router';
 import { ProductMedia } from '../components/ProductMedia';
+import { SupabaseOrderConfirmationPage } from './SupabaseOrdersPages';
 
 export function OrderConfirmationPage({ reference }: { reference: string }) {
-  const { orders } = useMarketplace();
+  const { orders, catalogSource } = useMarketplace();
+  if (catalogSource === 'supabase') {
+    return <SupabaseOrderConfirmationPage reference={reference} />;
+  }
   const order = orders.find((o) => o.reference === reference) || orders[0];
 
   if (!order) {

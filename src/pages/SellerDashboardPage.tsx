@@ -6,6 +6,7 @@ import { formatCedi, formatRelativeDate } from '../lib/format';
 import { Link } from '../lib/router';
 import { getSwatchLabel } from '../lib/swatches';
 import { ProductMedia } from '../components/ProductMedia';
+import { SellerOrdersPanel } from './SupabaseOrdersPages';
 
 export function SellerDashboardPage() {
   const {
@@ -172,7 +173,7 @@ export function SellerDashboardPage() {
         <p>
           {catalogSource === 'supabase' ? (
             <>
-              <strong>Live Listings + Local Demo Orders:</strong> Listings and product photos you publish below are saved persistently to Supabase under your account. Earnings, orders, and incoming offers remain local browser demo previews. All listings remain subject to our{' '}
+              <strong>Live Listings + COD Orders:</strong> Listings, product photos, and order fulfilment are saved persistently to Supabase. Earnings and incoming offers remain local browser demo previews. All listings remain subject to our{' '}
             </>
           ) : (
             <>
@@ -559,7 +560,10 @@ export function SellerDashboardPage() {
         )}
       </section>
 
-      {/* Recent Orders */}
+      {catalogSource === 'supabase' ? (
+        <SellerOrdersPanel />
+      ) : (
+      /* Recent Orders */
       <section className="bg-brand-surface border border-brand-border rounded-xl overflow-hidden">
         <div className="p-5 border-b border-brand-border">
           <h2 className="font-display font-bold text-lg text-brand-ink">Recent orders (Simulated)</h2>
@@ -604,6 +608,7 @@ export function SellerDashboardPage() {
           </table>
         </div>
       </section>
+      )}
     </div>
   );
 }

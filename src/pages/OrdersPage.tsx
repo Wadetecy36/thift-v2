@@ -18,6 +18,7 @@ import { useMarketplace } from '../context/MarketplaceContext';
 import { formatCedi, formatRelativeDate } from '../lib/format';
 import { Link } from '../lib/router';
 import { Order, OrderItem } from '../types/marketplace';
+import { SupabaseOrdersPage } from './SupabaseOrdersPages';
 
 type OrderFilter = 'all' | 'active' | 'delivered';
 
@@ -33,12 +34,15 @@ function getStepIndex(status: Order['status']): number {
 }
 
 export function OrdersPage() {
-  const { orders, getSellerById, advanceOrderStatus, getReviewForOrderItem } = useMarketplace();
+  const { orders, getSellerById, advanceOrderStatus, getReviewForOrderItem, catalogSource } =
+    useMarketplace();
   const [filter, setFilter] = useState<OrderFilter>('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [reviewTarget, setReviewTarget] = useState<{ orderReference: string; item: OrderItem } | null>(
     null
   );
+
+  if (catalogSource === 'supabase') return <SupabaseOrdersPage />;
 
   const counts = useMemo(() => {
     const delivered = orders.filter((o) => o.status === 'Delivered (Demo)').length;

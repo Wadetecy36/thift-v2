@@ -23,6 +23,7 @@ import {
 import { BrandLogo } from '../components/BrandLogo';
 import { AdminInventoryPanel } from '../components/admin/AdminInventoryPanel';
 import { AdminProductForm } from '../components/admin/AdminProductForm';
+import { AdminOrdersPanel } from './SupabaseOrdersPages';
 import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { useTheme } from '../context/ThemeContext';
@@ -95,13 +96,9 @@ export const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
   {
     id: 'orders',
     label: 'Orders',
-    description: 'Monitor buyer purchases, rider dispatch, and pickup confirmations.',
+    description: 'Review COD order snapshots and manage authorized fulfilment and collection status.',
     icon: Receipt,
-    plannedModules: [
-      'Order lifecycle view from payment confirmation to delivery.',
-      'Dispute, return, and cancellation resolution tools.',
-      'Ghana location routing notes (Accra, Kumasi, Takoradi, Tema).',
-    ],
+    plannedModules: [],
   },
   {
     id: 'customers',
@@ -991,6 +988,8 @@ export function AdminDashboardPage() {
             />
           )}
 
+          {activeSectionId === 'orders' && <AdminOrdersPanel />}
+
           {/* LIVE PRODUCT CREATION / EDITING */}
           {activeSectionId === 'products' && user && (
             <AdminProductForm
@@ -1009,6 +1008,7 @@ export function AdminDashboardPage() {
           {/* REMAINING FOUNDATION SHELLS (Orders, Customers, Finances, Analytics, Settings) */}
           {activeSectionId !== 'overview' &&
             activeSectionId !== 'inventory' &&
+            activeSectionId !== 'orders' &&
             activeSectionId !== 'products' && (
               <section className="bg-brand-surface border border-brand-border rounded-xl p-6 space-y-5">
                 <div className="flex items-start gap-3.5 pb-4 border-b border-brand-border">

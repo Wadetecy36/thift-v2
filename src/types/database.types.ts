@@ -55,7 +55,7 @@ isOneToOne: false
                     "created_at"?: string,"firebase_uid"?: string,"is_active"?: boolean,"notes"?: string | null,"role"?: string,"updated_at"?: string
                   }
                   Relationships: [
-                    
+
                   ]
                 },"categories": {
                   Row: {
@@ -70,6 +70,46 @@ isOneToOne: false
                   }
                   Relationships: [
                     
+                  ]
+                },"conversation_messages": {
+                  Row: {
+                    "body": string,"conversation_id": string,"created_at": string,"direction": string,"external_message_id": string | null,"id": string,"metadata": NonNullable<Json>,"sender_jid": string | null,"sent_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "body": string,"conversation_id": string,"created_at"?: string,"direction": string,"external_message_id"?: string | null,"id"?: string,"metadata"?: NonNullable<Json>,"sender_jid"?: string | null,"sent_at"?: string
+                  }
+                  Update: {
+                    "body"?: string,"conversation_id"?: string,"created_at"?: string,"direction"?: string,"external_message_id"?: string | null,"id"?: string,"metadata"?: NonNullable<Json>,"sender_jid"?: string | null,"sent_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "conversation_messages_conversation_id_fkey"
+      columns: ["conversation_id"]
+isOneToOne: false
+      referencedRelation: "customer_conversations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"customer_conversations": {
+                  Row: {
+                    "channel": string,"created_at": string,"customer_jid": string,"customer_name": string | null,"customer_phone": string | null,"id": string,"last_message_at": string | null,"listing_id": string | null,"status": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "channel"?: string,"created_at"?: string,"customer_jid": string,"customer_name"?: string | null,"customer_phone"?: string | null,"id"?: string,"last_message_at"?: string | null,"listing_id"?: string | null,"status"?: string,"updated_at"?: string
+                  }
+                  Update: {
+                    "channel"?: string,"created_at"?: string,"customer_jid"?: string,"customer_name"?: string | null,"customer_phone"?: string | null,"id"?: string,"last_message_at"?: string | null,"listing_id"?: string | null,"status"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "customer_conversations_listing_id_fkey"
+      columns: ["listing_id"]
+isOneToOne: false
+      referencedRelation: "listings"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"favorites": {
                   Row: {
@@ -183,6 +223,92 @@ isOneToOne: true
       referencedColumns: ["id"]
     }
                   ]
+                },"order_item_status_events": {
+                  Row: {
+                    "actor_type": string,"actor_uid": string,"created_at": string,"from_status": string | null,"id": string,"order_id": string,"order_item_id": string,"to_status": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "actor_type": string,"actor_uid": string,"created_at"?: string,"from_status"?: string | null,"id"?: string,"order_id": string,"order_item_id": string,"to_status": string
+                  }
+                  Update: {
+                    "actor_type"?: string,"actor_uid"?: string,"created_at"?: string,"from_status"?: string | null,"id"?: string,"order_id"?: string,"order_item_id"?: string,"to_status"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "order_item_status_events_order_id_fkey"
+      columns: ["order_id"]
+isOneToOne: false
+      referencedRelation: "orders"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "order_item_status_events_order_item_id_fkey"
+      columns: ["order_item_id"]
+isOneToOne: false
+      referencedRelation: "order_items"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"order_items": {
+                  Row: {
+                    "created_at": string,"fulfillment_status": string,"id": string,"line_total_pesewas": number,"listing_id": string | null,"order_id": string,"product_image_reference": string | null,"product_name": string,"quantity": number,"seller_uid": string,"unit_price_pesewas": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"fulfillment_status"?: string,"id"?: string,"line_total_pesewas": number,"listing_id"?: string | null,"order_id": string,"product_image_reference"?: string | null,"product_name": string,"quantity": number,"seller_uid": string,"unit_price_pesewas": number
+                  }
+                  Update: {
+                    "created_at"?: string,"fulfillment_status"?: string,"id"?: string,"line_total_pesewas"?: number,"listing_id"?: string | null,"order_id"?: string,"product_image_reference"?: string | null,"product_name"?: string,"quantity"?: number,"seller_uid"?: string,"unit_price_pesewas"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "order_items_listing_id_fkey"
+      columns: ["listing_id"]
+isOneToOne: false
+      referencedRelation: "listings"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "order_items_order_id_fkey"
+      columns: ["order_id"]
+isOneToOne: false
+      referencedRelation: "orders"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"order_status_events": {
+                  Row: {
+                    "actor_type": string,"actor_uid": string,"created_at": string,"from_status": string | null,"id": string,"order_id": string,"to_status": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "actor_type": string,"actor_uid": string,"created_at"?: string,"from_status"?: string | null,"id"?: string,"order_id": string,"to_status": string
+                  }
+                  Update: {
+                    "actor_type"?: string,"actor_uid"?: string,"created_at"?: string,"from_status"?: string | null,"id"?: string,"order_id"?: string,"to_status"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "order_status_events_order_id_fkey"
+      columns: ["order_id"]
+isOneToOne: false
+      referencedRelation: "orders"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"orders": {
+                  Row: {
+                    "created_at": string,"customer_name": string,"customer_phone": string,"customer_uid": string,"delivery_address": string,"delivery_fee_pesewas": number,"delivery_instructions": string | null,"delivery_location": string,"id": string,"idempotency_key": string,"order_reference": string,"paid_at": string | null,"payment_method": string,"payment_status": string,"request_fingerprint": Json | null,"status": string,"subtotal_pesewas": number,"total_pesewas": number,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"customer_name": string,"customer_phone": string,"customer_uid": string,"delivery_address": string,"delivery_fee_pesewas": number,"delivery_instructions"?: string | null,"delivery_location": string,"id"?: string,"idempotency_key": string,"order_reference": string,"paid_at"?: string | null,"payment_method"?: string,"payment_status"?: string,"request_fingerprint"?: Json | null,"status"?: string,"subtotal_pesewas": number,"total_pesewas": number,"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"customer_name"?: string,"customer_phone"?: string,"customer_uid"?: string,"delivery_address"?: string,"delivery_fee_pesewas"?: number,"delivery_instructions"?: string | null,"delivery_location"?: string,"id"?: string,"idempotency_key"?: string,"order_reference"?: string,"paid_at"?: string | null,"payment_method"?: string,"payment_status"?: string,"request_fingerprint"?: Json | null,"status"?: string,"subtotal_pesewas"?: number,"total_pesewas"?: number,"updated_at"?: string
+                  }
+                  Relationships: [
+
+                  ]
                 },"profiles": {
                   Row: {
                     "avatar_url": string | null,"bio": string | null,"created_at": string,"default_location": string | null,"email": string | null,"full_name": string,"id": string,"phone": string | null,"updated_at": string
@@ -223,12 +349,105 @@ isOneToOne: true
             [_ in never]: never
           }
           Functions: {
-            "is_thrifted_admin":
+            "can_read_order":
+{ Args: { "target_order_id": string }; Returns: boolean
+                           },
+"can_read_order_item":
+{ Args: { "target_order_id": string,"target_seller_uid": string }; Returns: boolean
+                           },
+"can_read_order_item_status_event":
+{ Args: { "target_order_item_id": string }; Returns: boolean
+                           },
+"is_thrifted_admin":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
-            "is_thrifted_firebase_jwt":
+"is_thrifted_firebase_jwt":
 { Args: Record<PropertyKey, never>; Returns: boolean
-                           }
+                           },
+"place_cod_order":
+{ Args: { "p_customer_name": string,"p_customer_phone": string,"p_delivery_address": string,"p_delivery_instructions": string,"p_delivery_location": string,"p_idempotency_key": string,"p_items": Json }; Returns: {
+              "created_at": string,
+"customer_name": string,
+"customer_phone": string,
+"customer_uid": string,
+"delivery_address": string,
+"delivery_fee_pesewas": number,
+"delivery_instructions": string | null,
+"delivery_location": string,
+"id": string,
+"idempotency_key": string,
+"order_reference": string,
+"paid_at": string | null,
+"payment_method": string,
+"payment_status": string,
+"request_fingerprint": Json | null,
+"status": string,
+"subtotal_pesewas": number,
+"total_pesewas": number,
+"updated_at": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "orders"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"transition_order_status":
+{ Args: { "p_cod_collected"?: boolean,"p_next_status": string,"p_order_id": string }; Returns: {
+              "created_at": string,
+"customer_name": string,
+"customer_phone": string,
+"customer_uid": string,
+"delivery_address": string,
+"delivery_fee_pesewas": number,
+"delivery_instructions": string | null,
+"delivery_location": string,
+"id": string,
+"idempotency_key": string,
+"order_reference": string,
+"paid_at": string | null,
+"payment_method": string,
+"payment_status": string,
+"request_fingerprint": Json | null,
+"status": string,
+"subtotal_pesewas": number,
+"total_pesewas": number,
+"updated_at": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "orders"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"transition_seller_order_items":
+{ Args: { "p_next_status": string,"p_order_id": string }; Returns: {
+              "created_at": string,
+"customer_name": string,
+"customer_phone": string,
+"customer_uid": string,
+"delivery_address": string,
+"delivery_fee_pesewas": number,
+"delivery_instructions": string | null,
+"delivery_location": string,
+"id": string,
+"idempotency_key": string,
+"order_reference": string,
+"paid_at": string | null,
+"payment_method": string,
+"payment_status": string,
+"request_fingerprint": Json | null,
+"status": string,
+"subtotal_pesewas": number,
+"total_pesewas": number,
+"updated_at": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "orders"
+        isOneToOne: true
+        isSetofReturn: false
+      } }
           }
           Enums: {
             [_ in never]: never
