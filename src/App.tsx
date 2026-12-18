@@ -29,6 +29,7 @@ import { HomePage } from './pages/HomePage';
 import { AboutPage, ContactPage } from './pages/InfoPages';
 import { MessagesPage } from './pages/MessagesPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { NotificationsPage } from './pages/NotificationsPage';
 import { OffersPage } from './pages/OffersPage';
 import { OrderConfirmationPage } from './pages/OrderConfirmationPage';
 import { OrdersPage } from './pages/OrdersPage';
@@ -47,6 +48,7 @@ function getRouteLabel(pathname: string): string {
   if (pathname.startsWith('/product/')) return 'Listing Details — THRIFTED Ghana';
   if (pathname.startsWith('/seller-profile/')) return 'Seller Shop Profile — THRIFTED Ghana';
   if (pathname === '/offers') return 'My Offers & Negotiations — THRIFTED Ghana';
+  if (pathname === '/notifications') return 'Notifications — THRIFTED Ghana';
   if (pathname === '/messages') return 'Messages — THRIFTED Ghana';
   if (pathname === '/orders') return 'My Orders — THRIFTED Ghana';
   if (pathname === '/cart') return 'Shopping Cart — THRIFTED Ghana';
@@ -236,6 +238,7 @@ function AppRoutes() {
       return <SellerProfilePage sellerId={sellerId} />;
     }
     if (pathname === '/offers') return <OffersPage />;
+    if (pathname === '/notifications') return <NotificationsPage />;
     if (pathname === '/messages') return <MessagesPage />;
     if (pathname === '/orders') return <OrdersPage />;
     if (pathname === '/cart') return <CartPage />;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Accessibility, Heart, Home, LayoutGrid, MessageSquare, Moon, Plus, ShoppingBag, Sun, User, X } from 'lucide-react';
+import { Accessibility, Bell, Heart, Home, LayoutGrid, MessageSquare, Moon, Plus, ShoppingBag, Sun, User, X } from 'lucide-react';
 import { CATEGORIES } from '../data/mockData';
 import { useAccessibility } from '../context/AccessibilityContext';
 import { useMarketplace } from '../context/MarketplaceContext';
@@ -9,7 +9,7 @@ import { AndroidApkDownloadLink, PWAInstallButton } from './PWAInstallButton';
 import { CATEGORY_THEMES, CategoryIllustration } from './ThriftedIllustrations';
 
 export function MobileBottomNav() {
-  const { cartCount, wishlist, unreadMessagesCount } = useMarketplace();
+  const { cartCount, wishlist, unreadMessagesCount, unreadNotificationsCount } = useMarketplace();
   const { openAccessibilityModal } = useAccessibility();
   const { isDark, toggleTheme } = useTheme();
   const { pathname, navigate } = useRouter();
@@ -215,6 +215,19 @@ export function MobileBottomNav() {
                 My Offers
               </Link>
               <Link
+                to="/notifications"
+                onClick={() => setCategoriesOpen(false)}
+                className="min-h-[44px] px-3 rounded-xl border border-brand-border bg-brand-cream/60 hover:border-brand-green flex items-center justify-center gap-1.5 font-semibold text-brand-ink"
+              >
+                <Bell className="w-3.5 h-3.5 text-brand-green" aria-hidden="true" />
+                <span>Notifications</span>
+                {unreadNotificationsCount > 0 && (
+                  <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#EF4444] text-white text-[10px] font-mono font-bold inline-flex items-center justify-center tabular-nums">
+                    {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
+                  </span>
+                )}
+              </Link>
+              <Link
                 to="/cart"
                 onClick={() => setCategoriesOpen(false)}
                 className="col-span-2 min-h-[44px] px-3 rounded-xl border border-brand-border bg-brand-cream/60 hover:border-brand-green flex items-center justify-center gap-2 font-semibold text-brand-ink"
@@ -225,7 +238,7 @@ export function MobileBottomNav() {
               <Link
                 to="/profile"
                 onClick={() => setCategoriesOpen(false)}
-                className="min-h-[44px] px-3 rounded-xl border border-brand-border bg-brand-cream/60 hover:border-brand-green flex items-center justify-center gap-1.5 font-semibold text-brand-ink"
+                className="col-span-2 min-h-[44px] px-3 rounded-xl border border-brand-border bg-brand-cream/60 hover:border-brand-green flex items-center justify-center gap-1.5 font-semibold text-brand-ink"
               >
                 <User className="w-3.5 h-3.5" aria-hidden="true" />
                 Account

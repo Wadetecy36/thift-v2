@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
+import { NotificationBellDropdown } from '../components/NotificationBellDropdown';
 import { AdminInventoryPanel } from '../components/admin/AdminInventoryPanel';
 import { AdminProductForm } from '../components/admin/AdminProductForm';
 import { AdminOrdersPanel } from './SupabaseOrdersPages';
@@ -725,6 +726,7 @@ export function AdminDashboardPage() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <NotificationBellDropdown buttonClassName="relative w-10 h-10 rounded-lg border border-brand-border bg-brand-cream hover:border-brand-green text-brand-ink inline-flex items-center justify-center transition-colors cursor-pointer" />
             <button
               type="button"
               onClick={toggleTheme}

@@ -223,6 +223,38 @@ isOneToOne: true
       referencedColumns: ["id"]
     }
                   ]
+                },"notifications": {
+                  Row: {
+                    "created_at": string,"dedupe_key": string | null,"entity_id": string,"entity_ref": string | null,"entity_type": string,"id": string,"is_read": boolean,"listing_id": string | null,"message": string,"offer_id": string | null,"order_id": string | null,"read_at": string | null,"recipient_role": string,"recipient_uid": string,"title": string,"type": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"dedupe_key"?: string | null,"entity_id": string,"entity_ref"?: string | null,"entity_type": string,"id"?: string,"is_read"?: boolean,"listing_id"?: string | null,"message": string,"offer_id"?: string | null,"order_id"?: string | null,"read_at"?: string | null,"recipient_role": string,"recipient_uid": string,"title": string,"type": string
+                  }
+                  Update: {
+                    "created_at"?: string,"dedupe_key"?: string | null,"entity_id"?: string,"entity_ref"?: string | null,"entity_type": string,"id"?: string,"is_read"?: boolean,"listing_id"?: string | null,"message"?: string,"offer_id"?: string | null,"order_id"?: string | null,"read_at"?: string | null,"recipient_role"?: string,"recipient_uid"?: string,"title"?: string,"type": string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "notifications_listing_id_fkey"
+      columns: ["listing_id"]
+isOneToOne: false
+      referencedRelation: "listings"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "notifications_offer_id_fkey"
+      columns: ["offer_id"]
+isOneToOne: false
+      referencedRelation: "offers"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "notifications_order_id_fkey"
+      columns: ["order_id"]
+isOneToOne: false
+      referencedRelation: "orders"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"offer_events": {
                   Row: {
                     "action": string,"actor": string,"actor_uid": string,"amount_pesewas": number,"created_at": string,"id": string,"message": string | null,"offer_id": string
@@ -434,6 +466,9 @@ isOneToOne: true
 "can_read_order_item_status_event":
 { Args: { "target_order_item_id": string }; Returns: boolean
                            },
+"clear_notifications":
+{ Args: { "p_read_only"?: boolean }; Returns: number
+                           },
 "close_listing_offer":
 { Args: { "p_action": string,"p_message"?: string | null,"p_offer_id": string }; Returns: {
               "agreed_price_pesewas": number | null,
@@ -515,6 +550,34 @@ isOneToOne: true
 "is_thrifted_firebase_jwt":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
+"mark_all_notifications_read":
+{ Args: Record<PropertyKey, never>; Returns: number
+                           },
+"mark_notification_read":
+{ Args: { "p_notification_id": string }; Returns: {
+              "created_at": string,
+"dedupe_key": string | null,
+"entity_id": string,
+"entity_ref": string | null,
+"entity_type": string,
+"id": string,
+"is_read": boolean,
+"listing_id": string | null,
+"message": string,
+"offer_id": string | null,
+"order_id": string | null,
+"read_at": string | null,
+"recipient_role": string,
+"recipient_uid": string,
+"title": string,
+"type": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "notifications"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "place_cod_order":
 { Args: { "p_customer_name": string,"p_customer_phone": string,"p_delivery_address": string,"p_delivery_instructions": string,"p_delivery_location": string,"p_idempotency_key": string,"p_items": Json }; Returns: {
               "created_at": string,

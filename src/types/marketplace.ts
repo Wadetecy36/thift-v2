@@ -239,6 +239,42 @@ export interface NotificationPreferences {
   marketingEmails: boolean;
 }
 
+export type NotificationRecipientRole = 'buyer' | 'seller' | 'admin';
+
+export type NotificationEntityType = 'offer' | 'order' | 'listing';
+
+export type NotificationType =
+  | 'offer_received'
+  | 'offer_accepted'
+  | 'offer_rejected'
+  | 'offer_countered'
+  | 'offer_withdrawn'
+  | 'offer_expired'
+  | 'order_received'
+  | 'order_confirmed'
+  | 'order_processing'
+  | 'order_dispatched'
+  | 'order_delivered'
+  | 'order_cancelled'
+  | 'admin_new_order'
+  | 'admin_moderation'
+  | 'listing_moderated';
+
+export interface AppNotification {
+  id: string;
+  recipientUid: string;
+  recipientRole: NotificationRecipientRole;
+  type: NotificationType;
+  title: string;
+  message: string;
+  entityType: NotificationEntityType;
+  entityId: string;
+  entityRef?: string;
+  isRead: boolean;
+  readAt?: string;
+  createdAt: string;
+}
+
 export interface ConsentCategories {
   necessary: true;
   functional: boolean;

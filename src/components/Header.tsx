@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bell, Heart, MessageSquare, Moon, Plus, Search, ShoppingBag, Sun, User } from 'lucide-react';
+import { Heart, MessageSquare, Moon, Plus, Search, ShoppingBag, Sun, User } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { Link, useRouter } from '../lib/router';
 import { BrandLogo } from './BrandLogo';
+import { NotificationBellDropdown } from './NotificationBellDropdown';
 
 export function Header() {
   const { user: firebaseUser } = useFirebaseAuth();
@@ -59,8 +60,6 @@ export function Header() {
       document.getElementById('marketplace-results')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 60);
   };
-
-  const totalMobileAlerts = unreadMessagesCount + totalOfferAlerts;
 
   return (
     <header
@@ -188,19 +187,7 @@ export function Header() {
             )}
           </button>
 
-          {/* Mobile Notifications Bell (combines real unread messages & offer alerts) */}
-          <Link
-            to={totalOfferAlerts > 0 ? '/offers' : '/messages'}
-            ariaLabel={`Notifications (${totalMobileAlerts} alerts)`}
-            className="relative sm:hidden w-9 h-9 rounded-xl inline-flex items-center justify-center text-brand-ink hover:bg-brand-cream transition-colors"
-          >
-            <Bell className="w-[19px] h-[19px]" aria-hidden="true" />
-            {totalMobileAlerts > 0 && (
-              <span className="absolute top-0.5 right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#EF4444] text-white text-[9.5px] font-mono font-bold flex items-center justify-center tabular-nums leading-none">
-                {totalMobileAlerts}
-              </span>
-            )}
-          </Link>
+          <NotificationBellDropdown />
 
           <Link
             to="/messages"

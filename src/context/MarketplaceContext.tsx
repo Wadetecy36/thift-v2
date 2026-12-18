@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { onIdTokenChanged } from 'firebase/auth';
 import {
   INITIAL_MESSAGES,
   INITIAL_OFFERS,
@@ -8,6 +9,7 @@ import {
   INITIAL_SELLERS,
 } from '../data/mockData';
 import { formatCedi, generateOrderReference } from '../lib/format';
+import { getFirebaseAuth } from '../lib/firebase/client';
 import {
   acceptOfferDecision,
   createOfferDecision,
@@ -24,6 +26,22 @@ import {
   fetchPublicStorefrontCatalog,
   type InventoryImageMutation,
 } from '../lib/supabase/inventory';
+import {
+  applyMarkAllNotificationsRead,
+  applyMarkNotificationRead,
+  clearRealtimeAuth,
+  clearUserNotifications,
+  countUnreadNotifications,
+  deleteUserNotification,
+  fetchUserNotifications,
+  markAllNotificationsAsRead,
+  markNotificationAsRead,
+  refreshRealtimeAuth,
+  removeNotificationItem,
+  subscribeToUserNotifications,
+  upsertNotificationItem,
+  type RealtimeSubscriptionStatus,
+} from '../lib/supabase/notifications';
 import {
   acceptListingOffer,
   closeListingOffer,
@@ -44,6 +62,7 @@ import {
 } from '../lib/supabase/sellerListings';
 import { useFirebaseAuth } from './FirebaseAuthContext';
 import {
+  AppNotification,
   CartItem,
   Category,
   Condition,
@@ -75,6 +94,7 @@ const STORAGE_KEYS = {
   recentlyViewed: 'thrifted_v2_recent',
   orders: 'thrifted_v2_orders',
   offers: 'thrifted_v2_offers',
+  notifications: 'thrifted_v2_notifications',
   messages: 'thrifted_v2_messages',
   reviews: 'thrifted_v2_reviews',
   user: 'thrifted_v2_user',
@@ -83,6 +103,35 @@ const STORAGE_KEYS = {
   reports: 'thrifted_v2_reports',
   notificationPrefs: 'thrifted_v2_notification_prefs',
 };
+
+const INITIAL_DEMO_NOTIFICATIONS: AppNotification[] = [
+  {
+    id: 'demo-notif-offer-countered',
+    recipientUid: 'buyer-demo',
+    recipientRole: 'buyer',
+    type: 'offer_countered',
+    title: 'Seller sent a counteroffer',
+    message: 'Kofi countered with GH₵ 160 for "Vintage Levi Denim Jacket". Review and respond.',
+    entityType: 'offer',
+    entityId: 'offer-seed-1',
+    isRead: false,
+    createdAt: new Date(Date.now() - 1000 * 60 * 45).toISOString(),
+  },
+  {
+    id: 'demo-notif-order-confirmed',
+    recipientUid: 'buyer-demo',
+    recipientRole: 'buyer',
+    type: 'order_confirmed',
+    title: 'Order confirmed',
+    message: 'Demo order THR-88412 is confirmed and ready for rider dispatch.',
+    entityType: 'order',
+    entityId: 'demo-order-88412',
+    entityRef: 'THR-88412',
+    isRead: true,
+    readAt: new Date(Date.now() - 1000 * 60 * 20).toISOString(),
+    createdAt: new Date(Date.now() - 1000 * 60 * 180).toISOString(),
+  },
+];
 
 function loadFromStorage<T>(key: string, fallback: T): T {
   try {
@@ -238,6 +287,16 @@ interface MarketplaceContextValue {
   actionableBuyerOffersCount: number;
   pendingSellerOffersCount: number;
   unreadMessagesCount: number;
+  notifications: AppNotification[];
+  notificationsLoading: boolean;
+  notificationsError: string | null;
+  unreadNotificationsCount: number;
+  notificationsRealtimeStatus: RealtimeSubscriptionStatus | 'idle' | 'local';
+  refreshNotifications: () => Promise<void>;
+  markNotificationRead: (notificationId: string) => Promise<void>;
+  markAllNotificationsRead: () => Promise<void>;
+  clearNotifications: (readOnly?: boolean) => Promise<void>;
+  deleteNotification: (notificationId: string) => Promise<void>;
 }
 
 const MarketplaceContext = createContext<MarketplaceContextValue | null>(null);
@@ -356,6 +415,16 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [offerModalProductId, setOfferModalProductId] = useState<string | null>(null);
   const activeChatSellerIdRef = useRef<string | null>(null);
+  const [notifications, setNotifications] = useState<AppNotification[]>(() =>
+    supabaseEnabled
+      ? []
+      : loadFromStorage<AppNotification[]>(STORAGE_KEYS.notifications, INITIAL_DEMO_NOTIFICATIONS)
+  );
+  const [notificationsLoading, setNotificationsLoading] = useState<boolean>(false);
+  const [notificationsError, setNotificationsError] = useState<string | null>(null);
+  const [notificationsRealtimeStatus, setNotificationsRealtimeStatus] = useState<
+    RealtimeSubscriptionStatus | 'idle' | 'local'
+  >(supabaseEnabled ? 'idle' : 'local');
 
   const refreshReservedListings = useCallback(async () => {
     if (!supabaseEnabled) return;
@@ -422,6 +491,136 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     void refreshOffers();
     void refreshReservedListings();
   }, [supabaseEnabled, refreshOffers, refreshReservedListings]);
+
+  const refreshNotifications = useCallback(async () => {
+    if (!supabaseEnabled) return;
+    if (!firebaseUser?.uid) {
+      setNotifications([]);
+      setNotificationsError(null);
+      setNotificationsLoading(false);
+      return;
+    }
+
+    setNotificationsLoading(true);
+    setNotificationsError(null);
+    try {
+      const liveNotifications = await fetchUserNotifications(60);
+      setNotifications(liveNotifications);
+    } catch (err) {
+      setNotificationsError(
+        err instanceof Error
+          ? err.message
+          : 'Could not load notifications from Supabase.'
+      );
+    } finally {
+      setNotificationsLoading(false);
+    }
+  }, [supabaseEnabled, firebaseUser?.uid]);
+
+  useEffect(() => {
+    if (!supabaseEnabled) {
+      setNotificationsRealtimeStatus('local');
+      return;
+    }
+
+    if (!firebaseUser?.uid) {
+      setNotifications([]);
+      setNotificationsError(null);
+      setNotificationsLoading(false);
+      setNotificationsRealtimeStatus('idle');
+      void clearRealtimeAuth();
+      return;
+    }
+
+    let disposed = false;
+    void refreshNotifications();
+
+    const unsubscribeRealtime = subscribeToUserNotifications({
+      uid: firebaseUser.uid,
+      getIdToken: async () => {
+        const current = getFirebaseAuth().currentUser;
+        if (!current) return null;
+        return current.getIdToken(false);
+      },
+      onInsert: (incoming) => {
+        if (disposed) return;
+        setNotifications((prev) => upsertNotificationItem(prev, incoming));
+        if (incoming.entityType === 'offer') {
+          void refreshOffers();
+          void refreshReservedListings();
+        }
+      },
+      onUpdate: (updated) => {
+        if (disposed) return;
+        setNotifications((prev) => upsertNotificationItem(prev, updated));
+      },
+      onDelete: (deletedId) => {
+        if (disposed) return;
+        setNotifications((prev) => removeNotificationItem(prev, deletedId));
+      },
+      onStatusChange: (status) => {
+        if (disposed) return;
+        setNotificationsRealtimeStatus(status);
+        if (status === 'SUBSCRIBED') {
+          void refreshNotifications();
+        }
+      },
+    });
+
+    let unsubscribeToken: (() => void) | undefined;
+    try {
+      unsubscribeToken = onIdTokenChanged(getFirebaseAuth(), (nextUser) => {
+        if (!nextUser) {
+          void clearRealtimeAuth();
+          return;
+        }
+        void nextUser
+          .getIdToken(false)
+          .then((token) => refreshRealtimeAuth(token))
+          .catch(() => {
+            // Token refresh failure handled by fallback polling
+          });
+      });
+    } catch {
+      // Ignore if Firebase auth is not initialized in test environments
+    }
+
+    const handleReconnectRefresh = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine !== false) {
+        void refreshNotifications();
+      }
+    };
+
+    window.addEventListener('online', handleReconnectRefresh);
+    document.addEventListener('visibilitychange', handleReconnectRefresh);
+
+    return () => {
+      disposed = true;
+      window.removeEventListener('online', handleReconnectRefresh);
+      document.removeEventListener('visibilitychange', handleReconnectRefresh);
+      unsubscribeToken?.();
+      void unsubscribeRealtime();
+    };
+  }, [
+    supabaseEnabled,
+    firebaseUser?.uid,
+    refreshNotifications,
+    refreshOffers,
+    refreshReservedListings,
+  ]);
+
+  useEffect(() => {
+    if (!supabaseEnabled || !firebaseUser?.uid) return;
+    if (notificationsRealtimeStatus === 'SUBSCRIBED') return;
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && navigator.onLine !== false) {
+        void refreshNotifications();
+      }
+    }, 25000);
+
+    return () => window.clearInterval(intervalId);
+  }, [supabaseEnabled, firebaseUser?.uid, notificationsRealtimeStatus, refreshNotifications]);
 
   const refreshSellerListings = useCallback(async () => {
     if (!supabaseEnabled || !firebaseUser?.uid) {
@@ -543,6 +742,11 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   }, [notificationPrefs]);
 
   useEffect(() => {
+    if (supabaseEnabled) return;
+    saveToStorage(STORAGE_KEYS.notifications, notifications);
+  }, [notifications, supabaseEnabled]);
+
+  useEffect(() => {
     if (user) {
       saveToStorage(STORAGE_KEYS.user, user);
     } else {
@@ -573,6 +777,118 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const dismissToast = useCallback(() => setToast(null), []);
   const openOfferModal = useCallback((productId: string) => setOfferModalProductId(productId), []);
   const closeOfferModal = useCallback(() => setOfferModalProductId(null), []);
+
+  const appendDemoNotification = useCallback(
+    (entry: Omit<AppNotification, 'id' | 'recipientUid' | 'isRead' | 'createdAt'> & { id?: string }) => {
+      if (supabaseEnabled) return;
+      const item: AppNotification = {
+        id: entry.id || `demo-notif-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        recipientUid: currentBuyerId || 'buyer-demo',
+        recipientRole: entry.recipientRole,
+        type: entry.type,
+        title: entry.title,
+        message: entry.message,
+        entityType: entry.entityType,
+        entityId: entry.entityId,
+        entityRef: entry.entityRef,
+        isRead: false,
+        createdAt: new Date().toISOString(),
+      };
+      setNotifications((prev) => upsertNotificationItem(prev, item));
+    },
+    [supabaseEnabled, currentBuyerId]
+  );
+
+  const markNotificationRead = useCallback(
+    async (notificationId: string) => {
+      if (!supabaseEnabled) {
+        setNotifications((prev) => applyMarkNotificationRead(prev, notificationId));
+        return;
+      }
+      if (!firebaseUser?.uid) return;
+      setNotifications((prev) => applyMarkNotificationRead(prev, notificationId));
+      try {
+        const updated = await markNotificationAsRead(notificationId);
+        setNotifications((prev) => upsertNotificationItem(prev, updated));
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'Unable to mark notification as read.',
+          'error'
+        );
+        void refreshNotifications();
+      }
+    },
+    [supabaseEnabled, firebaseUser?.uid, showToast, refreshNotifications]
+  );
+
+  const markAllNotificationsRead = useCallback(async () => {
+    if (!supabaseEnabled) {
+      setNotifications((prev) => applyMarkAllNotificationsRead(prev));
+      showToast('All notifications marked as read.', 'info');
+      return;
+    }
+    if (!firebaseUser?.uid) return;
+    setNotifications((prev) => applyMarkAllNotificationsRead(prev));
+    try {
+      await markAllNotificationsAsRead();
+      showToast('All notifications marked as read.', 'info');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Unable to mark notifications as read.',
+        'error'
+      );
+      void refreshNotifications();
+    }
+  }, [supabaseEnabled, firebaseUser?.uid, showToast, refreshNotifications]);
+
+  const clearNotifications = useCallback(
+    async (readOnly = false) => {
+      if (!supabaseEnabled) {
+        setNotifications((prev) => (readOnly ? prev.filter((item) => !item.isRead) : []));
+        showToast(
+          readOnly ? 'Cleared read notifications.' : 'All notifications cleared.',
+          'info'
+        );
+        return;
+      }
+      if (!firebaseUser?.uid) return;
+      try {
+        await clearUserNotifications(readOnly);
+        setNotifications((prev) => (readOnly ? prev.filter((item) => !item.isRead) : []));
+        showToast(
+          readOnly ? 'Cleared read notifications.' : 'All notifications cleared.',
+          'info'
+        );
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'Unable to clear notifications.',
+          'error'
+        );
+      }
+    },
+    [supabaseEnabled, firebaseUser?.uid, showToast]
+  );
+
+  const deleteNotification = useCallback(
+    async (notificationId: string) => {
+      if (!supabaseEnabled) {
+        setNotifications((prev) => removeNotificationItem(prev, notificationId));
+        return;
+      }
+      if (!firebaseUser?.uid) return;
+      setNotifications((prev) => removeNotificationItem(prev, notificationId));
+      try {
+        await deleteUserNotification(notificationId);
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'Unable to remove notification.',
+          'error'
+        );
+        void refreshNotifications();
+      }
+    },
+    [supabaseEnabled, firebaseUser?.uid, showToast, refreshNotifications]
+  );
 
   const setSelectedLocation = useCallback((loc: GhanaLocation | 'All Ghana') => {
     setSelectedLocationState(loc);
@@ -806,6 +1122,15 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
 
       const newOffer = decision.value;
       setOffers((prev) => [newOffer, ...prev]);
+      appendDemoNotification({
+        id: `demo-notif-offer-new-${newOffer.id}`,
+        recipientRole: 'seller',
+        type: 'offer_received',
+        title: 'New offer received',
+        message: `${currentBuyerName} offered ${formatCedi(newOffer.currentProposedPrice)} for "${product?.title || 'listing'}".`,
+        entityType: 'offer',
+        entityId: newOffer.id,
+      });
       showToast(`Offer of ${formatCedi(newOffer.currentProposedPrice)} sent.`, 'success');
       return newOffer;
     },
@@ -819,6 +1144,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       offers,
       currentBuyerId,
       currentBuyerName,
+      appendDemoNotification,
       showToast,
     ]
   );
@@ -864,6 +1190,15 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
 
       const { offers: nextOffers, acceptedOffer } = decision.value;
       setOffers(nextOffers);
+      appendDemoNotification({
+        id: `demo-notif-offer-accepted-${acceptedOffer.id}`,
+        recipientRole: 'buyer',
+        type: 'offer_accepted',
+        title: 'Offer accepted!',
+        message: `Your ${formatCedi(acceptedOffer.agreedPrice ?? acceptedOffer.currentProposedPrice)} offer for "${acceptedOffer.productTitle || 'listing'}" was accepted.`,
+        entityType: 'offer',
+        entityId: acceptedOffer.id,
+      });
       showToast(`Accepted offer at ${formatCedi(acceptedOffer.agreedPrice ?? acceptedOffer.currentProposedPrice)}.`, 'success');
       return true;
     },
@@ -875,6 +1210,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       refreshReservedListings,
       offers,
       products,
+      appendDemoNotification,
       showToast,
     ]
   );
@@ -927,10 +1263,19 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
             : o
         )
       );
+      appendDemoNotification({
+        id: `demo-notif-offer-rejected-${offerId}-${Date.now()}`,
+        recipientRole: 'buyer',
+        type: 'offer_rejected',
+        title: 'Offer declined',
+        message: `The seller declined your ${formatCedi(target.currentProposedPrice)} offer for "${target.productTitle || 'listing'}".`,
+        entityType: 'offer',
+        entityId: offerId,
+      });
       showToast('Offer declined.', 'info');
       return true;
     },
-    [supabaseEnabled, firebaseUser?.uid, upsertLiveOffer, refreshOffers, offers, showToast]
+    [supabaseEnabled, firebaseUser?.uid, upsertLiveOffer, refreshOffers, offers, appendDemoNotification, showToast]
   );
 
   const sellerCounterOffer = useCallback(
@@ -997,10 +1342,19 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         )
       );
 
+      appendDemoNotification({
+        id: `demo-notif-offer-counter-${offerId}-${Date.now()}`,
+        recipientRole: 'buyer',
+        type: 'offer_countered',
+        title: 'Seller sent a counteroffer',
+        message: `Seller countered with ${formatCedi(rounded)} for "${product.title}". Review and respond.`,
+        entityType: 'offer',
+        entityId: offerId,
+      });
       showToast(`Counteroffer of ${formatCedi(rounded)} sent to buyer.`, 'success');
       return true;
     },
-    [supabaseEnabled, firebaseUser?.uid, upsertLiveOffer, refreshOffers, offers, products, showToast]
+    [supabaseEnabled, firebaseUser?.uid, upsertLiveOffer, refreshOffers, offers, products, appendDemoNotification, showToast]
   );
 
   const buyerAcceptCounterOffer = useCallback(
@@ -1043,6 +1397,15 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
 
       const { offers: nextOffers, acceptedOffer } = decision.value;
       setOffers(nextOffers);
+      appendDemoNotification({
+        id: `demo-notif-counter-accepted-${acceptedOffer.id}`,
+        recipientRole: 'seller',
+        type: 'offer_accepted',
+        title: 'Counteroffer accepted',
+        message: `${acceptedOffer.buyerName} accepted your ${formatCedi(acceptedOffer.agreedPrice ?? acceptedOffer.currentProposedPrice)} counteroffer.`,
+        entityType: 'offer',
+        entityId: acceptedOffer.id,
+      });
       showToast(`Agreed price ${formatCedi(acceptedOffer.agreedPrice ?? acceptedOffer.currentProposedPrice)} locked in.`, 'success');
       return true;
     },
@@ -1054,6 +1417,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       refreshReservedListings,
       offers,
       products,
+      appendDemoNotification,
       showToast,
     ]
   );
@@ -1169,10 +1533,19 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
             : o
         )
       );
+      appendDemoNotification({
+        id: `demo-notif-offer-${mode}-${offerId}-${Date.now()}`,
+        recipientRole: 'seller',
+        type: mode === 'reject' ? 'offer_rejected' : 'offer_withdrawn',
+        title: mode === 'reject' ? 'Counteroffer declined' : 'Offer withdrawn',
+        message: `${target.buyerName} ${mode === 'reject' ? 'declined your counteroffer' : 'withdrew their offer'} for "${target.productTitle || 'listing'}".`,
+        entityType: 'offer',
+        entityId: offerId,
+      });
       showToast(mode === 'reject' ? 'Counteroffer declined.' : 'Offer withdrawn.', 'info');
       return true;
     },
-    [supabaseEnabled, firebaseUser?.uid, upsertLiveOffer, refreshOffers, offers, showToast]
+    [supabaseEnabled, firebaseUser?.uid, upsertLiveOffer, refreshOffers, offers, appendDemoNotification, showToast]
   );
 
   const setActiveChatSeller = useCallback((sellerId: string | null) => {
@@ -1348,6 +1721,11 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     [messages]
   );
 
+  const unreadNotificationsCount = useMemo(
+    () => countUnreadNotifications(notifications),
+    [notifications]
+  );
+
   const placeDemoOrder = useCallback(
     (input: CheckoutInput): Order | null => {
       const cartCheck = validateCartBeforeCheckout({
@@ -1456,14 +1834,25 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       );
 
       setCart([]);
+      appendDemoNotification({
+        id: `demo-notif-order-placed-${newOrder.reference}`,
+        recipientRole: 'buyer',
+        type: 'order_confirmed',
+        title: 'Order confirmed',
+        message: `Demo order ${newOrder.reference} (${formatCedi(newOrder.total)}) has been placed for ${newOrder.deliveryLocation}.`,
+        entityType: 'order',
+        entityId: newOrder.reference,
+        entityRef: newOrder.reference,
+      });
       showToast(`Order ${newOrder.reference} confirmed (Demo).`, 'success');
       return newOrder;
     },
-    [cart, products, offers, showToast]
+    [cart, products, offers, appendDemoNotification, showToast]
   );
 
   const advanceOrderStatus = useCallback(
     (reference: string) => {
+      let nextStatusLabel: Order['status'] | null = null;
       setOrders((prev) =>
         prev.map((order) => {
           if (order.reference !== reference) return order;
@@ -1471,12 +1860,36 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
             order.status === 'Confirmed (Demo)'
               ? 'Preparing Rider (Demo)'
               : 'Delivered (Demo)';
+          nextStatusLabel = nextStatus;
           return { ...order, status: nextStatus };
         })
       );
+      if (nextStatusLabel === 'Preparing Rider (Demo)') {
+        appendDemoNotification({
+          id: `demo-notif-order-dispatched-${reference}`,
+          recipientRole: 'buyer',
+          type: 'order_dispatched',
+          title: 'Rider preparing dispatch',
+          message: `Demo order ${reference} is now preparing for rider delivery.`,
+          entityType: 'order',
+          entityId: reference,
+          entityRef: reference,
+        });
+      } else if (nextStatusLabel === 'Delivered (Demo)') {
+        appendDemoNotification({
+          id: `demo-notif-order-delivered-${reference}`,
+          recipientRole: 'buyer',
+          type: 'order_delivered',
+          title: 'Order delivered',
+          message: `Demo order ${reference} has been delivered. You can leave a verified review now.`,
+          entityType: 'order',
+          entityId: reference,
+          entityRef: reference,
+        });
+      }
       showToast(`Updated demo status for ${reference}.`, 'info');
     },
-    [showToast]
+    [appendDemoNotification, showToast]
   );
 
   const getReviewsForProduct = useCallback(
@@ -2040,6 +2453,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     setRecentlyViewed([]);
     setOrders(INITIAL_ORDERS);
     setOffers(INITIAL_OFFERS);
+    setNotifications(INITIAL_DEMO_NOTIFICATIONS);
     setMessages(INITIAL_MESSAGES);
     setReviews(INITIAL_REVIEWS);
     setSafetyReports([]);
@@ -2137,6 +2551,16 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     actionableBuyerOffersCount,
     pendingSellerOffersCount,
     unreadMessagesCount,
+    notifications,
+    notificationsLoading,
+    notificationsError,
+    unreadNotificationsCount,
+    notificationsRealtimeStatus,
+    refreshNotifications,
+    markNotificationRead,
+    markAllNotificationsRead,
+    clearNotifications,
+    deleteNotification,
   };
 
   return <MarketplaceContext.Provider value={value}>{children}</MarketplaceContext.Provider>;
