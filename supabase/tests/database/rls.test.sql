@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select plan(213);
+select plan(226);
 
 create or replace function pg_temp.try_upsert_listing_cost(
   target_listing_id uuid,
@@ -3109,6 +3109,80 @@ select is(
   0,
   'clear_notifications(true) deletes caller read notifications'
 );
+
+-- Assertions 214-226: supabase_realtime publication membership, exclusions, RLS, and unauthenticated isolation
+reset role;
+
+select ok(
+  exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'offers'
+  ),
+  'public.offers is published in supabase_realtime'
+);
+select ok(
+  exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'offer_events'
+  ),
+  'public.offer_events is published in supabase_realtime'
+);
+select ok(
+  exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'orders'
+  ),
+  'public.orders is published in supabase_realtime'
+);
+select ok(
+  exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'order_items'
+  ),
+  'public.order_items is published in supabase_realtime'
+);
+select ok(
+  exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'listings'
+  ),
+  'public.listings is published in supabase_realtime'
+);
+select ok(
+  exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'notifications'
+  ),
+  'public.notifications remains published in supabase_realtime'
+);
+select is(
+  (select count(*)::integer
+   from pg_publication_tables
+   where pubname = 'supabase_realtime'
+     and schemaname = 'public'
+     and tablename = any(array['profiles', 'addresses', 'listing_costs', 'admin_users'])),
+  0,
+  'private profile, address, cost, and admin tables are excluded from supabase_realtime'
+);
+select is(
+  (select count(*)::integer
+   from pg_class c
+   join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public'
+     and c.relname = any(array['offers', 'offer_events', 'orders', 'order_items', 'listings', 'notifications'])
+     and c.relrowsecurity is true),
+  6,
+  'all six supabase_realtime tables have Row Level Security enabled'
+);
+
+set local role anon;
+select set_config('request.jwt.claims', '', true);
+
+select is((select count(*)::integer from public.offers), 0, 'unauthenticated anon reads zero offers');
+select is((select count(*)::integer from public.offer_events), 0, 'unauthenticated anon reads zero offer_events');
+select is((select count(*)::integer from public.orders), 0, 'unauthenticated anon reads zero orders');
+select is((select count(*)::integer from public.order_items), 0, 'unauthenticated anon reads zero order_items');
+select is((select count(*)::integer from public.notifications), 0, 'unauthenticated anon reads zero notifications');
 
 select * from finish();
 rollback;

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import {
   computeBackoffDelayMs,
@@ -647,4 +649,46 @@ test('diagnostics tracker is no-op when disabled and records bounded metrics whe
   enabled.reset();
   assert.equal(enabled.getSnapshot().pollingFallbackTicks, 0);
   assert.equal(enabled.getSnapshot().channels.offers.eventsReceived, 0);
+});
+
+test('supabase_realtime publication migration is forward-only, idempotent, and excludes private tables', () => {
+  const migrationPath = path.resolve(
+    process.cwd(),
+    'supabase/migrations/20261218100000_supabase_realtime_publication.sql'
+  );
+  const sql = fs.readFileSync(migrationPath, 'utf8');
+
+  // Verify transaction wrapper and safe existence guards.
+  assert.match(sql, /\bbegin;/i);
+  assert.match(sql, /\bcommit;/i);
+  assert.match(sql, /from\s+pg_publication\s+where\s+pubname\s*=\s*'supabase_realtime'/i);
+  assert.match(sql, /from\s+pg_publication_tables\s+where\s+pubname\s*=\s*'supabase_realtime'/i);
+  assert.match(sql, /to_regclass/i);
+  assert.match(sql, /alter publication supabase_realtime add table public\.%I/i);
+
+  // Required tables included in array.
+  for (const tableName of [
+    'offers',
+    'offer_events',
+    'orders',
+    'order_items',
+    'listings',
+    'notifications',
+  ]) {
+    assert.match(sql, new RegExp(`'${tableName}'`), `Expected ${tableName} in realtime_tables`);
+  }
+
+  // Must not alter RLS, grants, policies, or replica identity.
+  assert.doesNotMatch(sql, /\bcreate\s+policy\b/i);
+  assert.doesNotMatch(sql, /\bdrop\s+policy\b/i);
+  assert.doesNotMatch(sql, /\bdisable\s+row\s+level\s+security\b/i);
+  assert.doesNotMatch(sql, /\bgrant\b/i);
+  assert.doesNotMatch(sql, /\breplica\s+identity\s+full\b/i);
+
+  // Verify pgTAP plan updated cleanly to include the 13 new publication/isolation assertions.
+  const rlsTestPath = path.resolve(process.cwd(), 'supabase/tests/database/rls.test.sql');
+  const rlsSql = fs.readFileSync(rlsTestPath, 'utf8');
+  assert.match(rlsSql, /select\s+plan\(226\);/i);
+  assert.match(rlsSql, /public\.notifications remains published in supabase_realtime/i);
+  assert.match(rlsSql, /unauthenticated anon reads zero notifications/i);
 });
