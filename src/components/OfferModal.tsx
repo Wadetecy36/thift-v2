@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Handshake, Lock, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
+import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { formatCedi } from '../lib/format';
+import { parseGhsToPesewas } from '../lib/inventoryMath';
 import { Link } from '../lib/router';
 import { ProductMedia } from './ProductMedia';
 
@@ -14,7 +16,9 @@ export function OfferModal() {
     getSellerById,
     getBuyerOfferForProduct,
     createOffer,
+    catalogSource,
   } = useMarketplace();
+  const { user: firebaseUser, loading: authLoading } = useFirebaseAuth();
 
   const product = offerModalProductId ? getProductById(offerModalProductId) : undefined;
   const seller = product ? getSellerById(product.sellerId) : undefined;
@@ -23,6 +27,7 @@ export function OfferModal() {
   const [proposedPrice, setProposedPrice] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const prevFocusRef = useRef<HTMLElement | null>(null);
@@ -33,6 +38,7 @@ export function OfferModal() {
       setProposedPrice(String(suggested));
       setMessage('');
       setError('');
+      setIsSubmitting(false);
     }
   }, [product]);
 
@@ -76,7 +82,12 @@ export function OfferModal() {
   }, [offerModalProductId, closeOfferModal]);
 
   const numericPrice = product ? Number(proposedPrice) : 0;
-  const isValidPositive = Boolean(product) && Number.isFinite(numericPrice) && numericPrice > 0;
+  const parsedPesewas = parseGhsToPesewas(proposedPrice);
+  const isValidPositive =
+    Boolean(product) &&
+    Number.isFinite(numericPrice) &&
+    numericPrice > 0 &&
+    (catalogSource !== 'supabase' || (parsedPesewas !== null && parsedPesewas > 0));
   const isSignificantlyBelow = Boolean(product) && isValidPositive && numericPrice < (product?.price ?? 0) * 0.6;
   const hasActiveNegotiation =
     existingOffer &&
@@ -84,18 +95,25 @@ export function OfferModal() {
     (existingOffer.status === 'Pending' ||
       existingOffer.status === 'Countered' ||
       existingOffer.status === 'Accepted');
+  const requiresSignIn = catalogSource === 'supabase' && !authLoading && !firebaseUser;
+  const isOwnListing = Boolean(firebaseUser && product && product.sellerId === firebaseUser.uid);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!product) return;
+    if (!product || isSubmitting) return;
     if (!isValidPositive) {
       setError('Please enter a valid offer amount greater than GH₵ 0.');
       return;
     }
     setError('');
-    const created = createOffer(product.id, numericPrice, message);
-    if (created) {
-      closeOfferModal();
+    setIsSubmitting(true);
+    try {
+      const created = await createOffer(product.id, numericPrice, message);
+      if (created) {
+        closeOfferModal();
+      }
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -165,7 +183,39 @@ export function OfferModal() {
                 </div>
               </div>
 
-              {hasActiveNegotiation ? (
+              {requiresSignIn ? (
+                <div className="rounded-xl bg-brand-cream border border-brand-border p-4 space-y-3 text-sm">
+                  <p className="font-semibold text-brand-ink">
+                    Sign in to send an offer
+                  </p>
+                  <p className="text-xs text-brand-muted">
+                    Offers and agreed prices are tied to your THRIFTED account so the seller can reply and you can check out at your agreed price.
+                  </p>
+                  <Link
+                    to={`/login?next=${encodeURIComponent(`/product/${product.id}`)}`}
+                    onClick={closeOfferModal}
+                    className="min-h-[44px] inline-flex items-center justify-center w-full py-2.5 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-xs font-semibold"
+                  >
+                    Sign in to make an offer
+                  </Link>
+                </div>
+              ) : isOwnListing ? (
+                <div className="rounded-xl bg-brand-cream border border-brand-border p-4 space-y-2.5 text-sm">
+                  <p className="font-semibold text-brand-ink">
+                    This is your own listing
+                  </p>
+                  <p className="text-xs text-brand-muted">
+                    You can review incoming buyer offers on this item from your Seller Dashboard.
+                  </p>
+                  <Link
+                    to="/seller/dashboard"
+                    onClick={closeOfferModal}
+                    className="min-h-[44px] inline-flex items-center justify-center w-full py-2.5 rounded-lg bg-brand-green text-white text-xs font-semibold"
+                  >
+                    Open Seller Dashboard
+                  </Link>
+                </div>
+              ) : hasActiveNegotiation ? (
                 <div className="rounded-xl bg-brand-green-soft p-4 space-y-2.5 text-sm">
                   <p className="font-semibold text-brand-green-dark">
                     You already have an active negotiation on this item ({existingOffer.status}).
@@ -194,8 +244,8 @@ export function OfferModal() {
                       <input
                         id="offer-amount"
                         type="number"
-                        min="1"
-                        step="1"
+                        min={catalogSource === 'supabase' ? '0.01' : '1'}
+                        step={catalogSource === 'supabase' ? '0.01' : '1'}
                         value={proposedPrice}
                         onChange={(e) => setProposedPrice(e.target.value)}
                         aria-invalid={Boolean(error)}
@@ -226,6 +276,7 @@ export function OfferModal() {
                     <textarea
                       id="offer-message"
                       rows={2}
+                      maxLength={500}
                       value={message}
                       onChange={(e) => setMessage(e.target.value)}
                       placeholder="e.g. Can I pick this up in Madina today if we agree on this price?"
@@ -236,7 +287,9 @@ export function OfferModal() {
                   <div className="text-[11px] text-brand-muted flex items-start gap-1.5">
                     <Lock className="w-3.5 h-3.5 text-brand-green shrink-0 mt-0.5" aria-hidden="true" />
                     <span>
-                      Private negotiation between you and the seller. This prototype stores offers locally in your browser and does not message real external users.
+                      {catalogSource === 'supabase'
+                        ? 'Private negotiation between you and the seller. Offers and agreed prices are saved to your THRIFTED account for COD checkout.'
+                        : 'Private negotiation between you and the seller. This prototype stores offers locally in your browser and does not message real external users.'}
                     </span>
                   </div>
 
@@ -244,15 +297,17 @@ export function OfferModal() {
                     <button
                       type="button"
                       onClick={closeOfferModal}
-                      className="flex-1 min-h-[44px] py-2.5 rounded-lg border border-brand-border text-sm font-semibold text-brand-ink hover:bg-brand-cream cursor-pointer"
+                      disabled={isSubmitting}
+                      className="flex-1 min-h-[44px] py-2.5 rounded-lg border border-brand-border text-sm font-semibold text-brand-ink hover:bg-brand-cream cursor-pointer disabled:opacity-50"
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
-                      className="flex-1 min-h-[44px] py-2.5 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white type-btn transition-colors cursor-pointer"
+                      disabled={isSubmitting || (catalogSource === 'supabase' && authLoading)}
+                      className="flex-1 min-h-[44px] py-2.5 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white type-btn transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      Send Offer
+                      {isSubmitting ? 'Sending…' : 'Send Offer'}
                     </button>
                   </div>
                 </form>

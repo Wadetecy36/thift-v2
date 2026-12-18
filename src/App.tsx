@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Info, X } from 'lucide-react';
+import { Check, CheckCircle2, Copy, Globe, Info, X } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { AccessibilityModal } from './components/AccessibilityModal';
 import { CookieConsentBanner } from './components/CookieConsentBanner';
@@ -110,6 +110,94 @@ function ToastBanner() {
   );
 }
 
+function PreviewOriginBanner() {
+  const [dismissed, setDismissed] = useState(false);
+  const [copiedField, setCopiedField] = useState<'hostname' | 'origin' | null>(null);
+  const [locationInfo, setLocationInfo] = useState<{ hostname: string; origin: string }>(() => ({
+    hostname: typeof window !== 'undefined' ? window.location.hostname : '',
+    origin: typeof window !== 'undefined' ? window.location.origin : '',
+  }));
+
+  useEffect(() => {
+    setLocationInfo({
+      hostname: window.location.hostname,
+      origin: window.location.origin,
+    });
+  }, []);
+
+  if (dismissed) return null;
+
+  const copyValue = async (field: 'hostname' | 'origin', value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedField(field);
+      window.setTimeout(() => setCopiedField((prev) => (prev === field ? null : prev)), 1500);
+    } catch {
+      // Clipboard may be restricted in some preview frames
+    }
+  };
+
+  return (
+    <aside
+      aria-label="Temporary preview origin details"
+      className="bg-[#16151C] dark:bg-[#0B1220] text-[#F5F4F9] border-b border-white/15 px-3 py-2.5 text-xs sm:text-sm"
+    >
+      <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 min-w-0">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-brand-yellow shrink-0">
+            <Globe className="w-4 h-4" aria-hidden="true" />
+            Preview Location:
+          </span>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="text-white/75 shrink-0">window.location.hostname:</span>
+            <code className="font-mono bg-white/10 px-2 py-0.5 rounded text-emerald-300 break-all select-all">
+              {locationInfo.hostname || '(unavailable)'}
+            </code>
+            <button
+              type="button"
+              onClick={() => void copyValue('hostname', locationInfo.hostname)}
+              aria-label="Copy hostname"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-white/90 cursor-pointer shrink-0"
+            >
+              {copiedField === 'hostname' ? (
+                <Check className="w-3.5 h-3.5 text-emerald-300" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" />
+              )}
+            </button>
+          </div>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="text-white/75 shrink-0">window.location.origin:</span>
+            <code className="font-mono bg-white/10 px-2 py-0.5 rounded text-sky-300 break-all select-all">
+              {locationInfo.origin || '(unavailable)'}
+            </code>
+            <button
+              type="button"
+              onClick={() => void copyValue('origin', locationInfo.origin)}
+              aria-label="Copy origin"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-white/90 cursor-pointer shrink-0"
+            >
+              {copiedField === 'origin' ? (
+                <Check className="w-3.5 h-3.5 text-emerald-300" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" />
+              )}
+            </button>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setDismissed(true)}
+          aria-label="Dismiss preview location banner"
+          className="p-1 rounded hover:bg-white/10 text-white/75 hover:text-white cursor-pointer shrink-0"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+    </aside>
+  );
+}
+
 function AppRoutes() {
   const { pathname } = useRouter();
   const { openAccessibilityModal } = useAccessibility();
@@ -215,6 +303,8 @@ function AppRoutes() {
         <div role="status" aria-live="polite" className="sr-only">
           {routeAnnouncement}
         </div>
+
+        <PreviewOriginBanner />
 
         {pathname === '/admin' ? (
           <AdminDashboardPage />

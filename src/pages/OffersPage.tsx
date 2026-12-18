@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ArrowRight, Check, Clock, Handshake, ShoppingBag, X } from 'lucide-react';
+import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { formatCedi, formatRelativeDate } from '../lib/format';
 import { Link, useRouter } from '../lib/router';
@@ -8,6 +9,10 @@ import { ProductMedia } from '../components/ProductMedia';
 export function OffersPage() {
   const {
     offers,
+    offersLoading,
+    offersError,
+    refreshOffers,
+    catalogSource,
     currentBuyerId,
     getProductById,
     getSellerById,
@@ -19,14 +24,62 @@ export function OffersPage() {
     isProductReservedForAnotherBuyer,
     pendingSellerOffersCount,
   } = useMarketplace();
+  const { user: firebaseUser, loading: authLoading } = useFirebaseAuth();
   const { navigate } = useRouter();
 
   const [counterDrafts, setCounterDrafts] = useState<Record<string, { amount: string; message: string }>>({});
   const [openCounterId, setOpenCounterId] = useState<string | null>(null);
+  const [busyOfferId, setBusyOfferId] = useState<string | null>(null);
+
+  if (catalogSource === 'supabase' && authLoading) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-16 text-center">
+        <p className="text-sm font-medium text-brand-muted">Loading your offers…</p>
+      </div>
+    );
+  }
+
+  if (catalogSource === 'supabase' && !firebaseUser) {
+    return (
+      <div className="max-w-xl mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
+        <div className="w-12 h-12 rounded-xl bg-brand-green-soft text-brand-green flex items-center justify-center mx-auto">
+          <Handshake className="w-6 h-6" />
+        </div>
+        <h1 className="font-display font-bold text-2xl text-brand-ink">My Offers &amp; Negotiations</h1>
+        <p className="text-sm text-brand-muted">
+          Sign in to view your offers, reply to seller counteroffers, and check out at your agreed prices.
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+          <Link
+            to="/login?next=%2Foffers"
+            className="inline-flex items-center px-5 py-2.5 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-sm font-semibold transition-colors"
+          >
+            Sign in to view offers
+          </Link>
+          <Link
+            to="/shop"
+            className="inline-flex items-center px-4 py-2.5 rounded-lg border border-brand-border bg-brand-surface text-sm font-semibold text-brand-ink hover:bg-brand-cream transition-colors"
+          >
+            Browse listings
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   const buyerOffers = offers
     .filter((o) => o.buyerId === currentBuyerId)
     .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+
+  const runOfferAction = async (offerId: string, action: () => Promise<boolean>) => {
+    if (busyOfferId) return false;
+    setBusyOfferId(offerId);
+    try {
+      return await action();
+    } finally {
+      setBusyOfferId((prev) => (prev === offerId ? null : prev));
+    }
+  };
 
   const handleCheckoutAgreed = (offerId: string) => {
     const ok = addOfferToCart(offerId);
@@ -35,10 +88,13 @@ export function OffersPage() {
     }
   };
 
-  const handleCounterSubmit = (offerId: string) => {
+  const handleCounterSubmit = async (offerId: string) => {
     const draft = counterDrafts[offerId];
     const amt = Number(draft?.amount || 0);
-    if (buyerCounterOffer(offerId, amt, draft?.message)) {
+    const ok = await runOfferAction(offerId, () =>
+      buyerCounterOffer(offerId, amt, draft?.message)
+    );
+    if (ok) {
       setOpenCounterId(null);
     }
   };
@@ -62,7 +118,9 @@ export function OffersPage() {
         <div>
           <h1 className="font-display font-bold text-2xl sm:text-3xl text-brand-ink">My Offers &amp; Negotiations</h1>
           <p className="text-sm text-brand-muted mt-1">
-            Private buyer-to-seller price negotiations stored locally in your browser.
+            {catalogSource === 'supabase'
+              ? 'Private buyer-to-seller price negotiations saved to your THRIFTED account.'
+              : 'Private buyer-to-seller price negotiations stored locally in your browser.'}
           </p>
         </div>
 
@@ -79,7 +137,24 @@ export function OffersPage() {
         </Link>
       </div>
 
-      {buyerOffers.length === 0 ? (
+      {catalogSource === 'supabase' && offersError && (
+        <div className="rounded-xl border border-brand-danger/30 bg-brand-danger/5 p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-brand-danger">
+          <span>{offersError}</span>
+          <button
+            type="button"
+            onClick={() => void refreshOffers()}
+            className="px-3 py-1.5 rounded-lg border border-brand-danger/40 font-semibold hover:bg-brand-danger/10 cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {catalogSource === 'supabase' && offersLoading && buyerOffers.length === 0 ? (
+        <div className="bg-brand-surface border border-brand-border rounded-xl p-10 text-center text-sm text-brand-muted">
+          Loading your negotiations…
+        </div>
+      ) : buyerOffers.length === 0 ? (
         <div className="bg-brand-surface border border-brand-border rounded-xl p-10 text-center space-y-3">
           <div className="w-12 h-12 rounded-xl bg-brand-green-soft text-brand-green flex items-center justify-center mx-auto">
             <Handshake className="w-6 h-6" />
@@ -104,6 +179,7 @@ export function OffersPage() {
             const isOutOfStock = !product || product.stock <= 0 || product.active === false;
             const reservedOther = product ? isProductReservedForAnotherBuyer(product.id) : false;
             const awaitingBuyer = offer.status === 'Countered' && offer.lastActionBy === 'seller';
+            const isBusy = busyOfferId === offer.id;
             const canReOffer =
               (offer.status === 'Rejected' || offer.status === 'Withdrawn' || offer.status === 'Expired') &&
               Boolean(product) &&
@@ -145,11 +221,12 @@ export function OffersPage() {
                         to={product ? `/product/${product.id}` : '/'}
                         className="font-display font-bold text-base text-brand-ink hover:text-brand-green block truncate"
                       >
-                        {product?.title || 'Listing removed'}
+                        {product?.title || offer.productTitle || 'Listing unavailable'}
                       </Link>
 
                       <p className="text-xs text-brand-muted">
-                        Seller: {seller?.shopName || 'Seller'} ({seller?.location}) · Asking:{' '}
+                        Seller: {seller?.shopName || 'Seller'}
+                        {seller?.location ? ` (${seller.location})` : ''} · Asking:{' '}
                         <span className="line-through tabular-nums">{formatCedi(offer.askingPrice)}</span>
                       </p>
                     </div>
@@ -174,8 +251,9 @@ export function OffersPage() {
                     <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
-                        onClick={() => buyerAcceptCounterOffer(offer.id)}
-                        className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-xs font-semibold cursor-pointer"
+                        disabled={isBusy}
+                        onClick={() => void runOfferAction(offer.id, () => buyerAcceptCounterOffer(offer.id))}
+                        className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
                       >
                         <Check className="w-3.5 h-3.5" aria-hidden="true" />
                         Accept {formatCedi(offer.currentProposedPrice)}
@@ -183,6 +261,7 @@ export function OffersPage() {
 
                       <button
                         type="button"
+                        disabled={isBusy}
                         aria-expanded={openCounterId === offer.id}
                         onClick={() => {
                           setOpenCounterId(openCounterId === offer.id ? null : offer.id);
@@ -194,15 +273,18 @@ export function OffersPage() {
                             },
                           }));
                         }}
-                        className="min-h-[44px] sm:min-h-0 px-4 py-2 rounded-lg border border-brand-border bg-brand-surface text-xs font-semibold text-brand-ink hover:border-brand-green cursor-pointer"
+                        className="min-h-[44px] sm:min-h-0 px-4 py-2 rounded-lg border border-brand-border bg-brand-surface text-xs font-semibold text-brand-ink hover:border-brand-green cursor-pointer disabled:opacity-50"
                       >
                         Send counteroffer
                       </button>
 
                       <button
                         type="button"
-                        onClick={() => buyerRejectOrWithdrawOffer(offer.id, 'reject')}
-                        className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-3 py-2 rounded-lg text-xs font-semibold text-brand-muted hover:text-brand-orange cursor-pointer"
+                        disabled={isBusy}
+                        onClick={() =>
+                          void runOfferAction(offer.id, () => buyerRejectOrWithdrawOffer(offer.id, 'reject'))
+                        }
+                        className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-3 py-2 rounded-lg text-xs font-semibold text-brand-muted hover:text-brand-orange cursor-pointer disabled:opacity-50"
                       >
                         <X className="w-3.5 h-3.5" aria-hidden="true" />
                         Decline
@@ -213,7 +295,8 @@ export function OffersPage() {
                       <div className="pt-2 border-t border-brand-border flex flex-col sm:flex-row gap-2">
                         <input
                           type="number"
-                          min="1"
+                          min={catalogSource === 'supabase' ? '0.01' : '1'}
+                          step={catalogSource === 'supabase' ? '0.01' : '1'}
                           value={counterDrafts[offer.id]?.amount || ''}
                           onChange={(e) =>
                             setCounterDrafts((prev) => ({
@@ -227,6 +310,7 @@ export function OffersPage() {
                         />
                         <input
                           type="text"
+                          maxLength={500}
                           value={counterDrafts[offer.id]?.message || ''}
                           onChange={(e) =>
                             setCounterDrafts((prev) => ({
@@ -240,10 +324,11 @@ export function OffersPage() {
                         />
                         <button
                           type="button"
-                          onClick={() => handleCounterSubmit(offer.id)}
-                          className="min-h-[44px] sm:min-h-0 px-4 py-2 rounded-lg bg-brand-green text-white text-xs font-semibold cursor-pointer"
+                          disabled={isBusy}
+                          onClick={() => void handleCounterSubmit(offer.id)}
+                          className="min-h-[44px] sm:min-h-0 px-4 py-2 rounded-lg bg-brand-green text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
                         >
-                          Send
+                          {isBusy ? 'Sending…' : 'Send'}
                         </button>
                       </div>
                     )}
@@ -258,8 +343,11 @@ export function OffersPage() {
                     </span>
                     <button
                       type="button"
-                      onClick={() => buyerRejectOrWithdrawOffer(offer.id, 'withdraw')}
-                      className="min-h-[44px] sm:min-h-0 px-2 sm:px-0 inline-flex items-center text-brand-muted hover:text-brand-orange font-semibold cursor-pointer"
+                      disabled={isBusy}
+                      onClick={() =>
+                        void runOfferAction(offer.id, () => buyerRejectOrWithdrawOffer(offer.id, 'withdraw'))
+                      }
+                      className="min-h-[44px] sm:min-h-0 px-2 sm:px-0 inline-flex items-center text-brand-muted hover:text-brand-orange font-semibold cursor-pointer disabled:opacity-50"
                     >
                       Withdraw offer
                     </button>
@@ -270,7 +358,7 @@ export function OffersPage() {
                   <div className="rounded-xl bg-brand-green-soft p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     {offer.consumedByOrderRef ? (
                       <div className="text-xs font-semibold text-brand-green-dark">
-                        Order completed ({offer.consumedByOrderRef}) at agreed price {formatCedi(offer.agreedPrice ?? offer.currentProposedPrice)}.
+                        Order placed ({offer.consumedByOrderRef}) at agreed price {formatCedi(offer.agreedPrice ?? offer.currentProposedPrice)}.
                       </div>
                     ) : isOutOfStock ? (
                       <div className="text-xs font-semibold text-brand-orange">

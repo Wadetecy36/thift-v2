@@ -52,12 +52,6 @@ export function buildCodOrderItems(items: readonly CodCheckoutItem[]): Json {
 
   const seenListingIds = new Set<string>();
   return items.map((item) => {
-    if (item.offerId || item.agreedPrice !== undefined) {
-      throw new Error(
-        'Checkout with an accepted offer is not available yet. Remove the offer-priced item and add it again at the listed price.'
-      );
-    }
-
     if (!UUID_PATTERN.test(item.listingId)) {
       throw new Error('One or more cart items are not linked to a live listing.');
     }
@@ -66,7 +60,18 @@ export function buildCodOrderItems(items: readonly CodCheckoutItem[]): Json {
     }
     seenListingIds.add(item.listingId);
 
-    const unitPricePesewas = parseGhsToPesewas(item.unitPriceGhs);
+    if (item.offerId !== undefined && !UUID_PATTERN.test(item.offerId)) {
+      throw new Error('An accepted offer in your cart is not linked to a live negotiation.');
+    }
+    if (item.agreedPrice !== undefined && !item.offerId) {
+      throw new Error('An offer-priced cart item is missing its accepted offer reference.');
+    }
+    if (item.offerId && item.quantity !== 1) {
+      throw new Error('Agreed offer pricing applies to 1 unit.');
+    }
+
+    const effectiveUnitPriceGhs = item.offerId ? (item.agreedPrice ?? item.unitPriceGhs) : item.unitPriceGhs;
+    const unitPricePesewas = parseGhsToPesewas(effectiveUnitPriceGhs);
     if (
       !Number.isSafeInteger(item.quantity) ||
       item.quantity < 1 ||
@@ -77,11 +82,18 @@ export function buildCodOrderItems(items: readonly CodCheckoutItem[]): Json {
       throw new Error('One or more cart items have an invalid quantity or price.');
     }
 
-    return {
-      listing_id: item.listingId,
-      quantity: item.quantity,
-      expected_unit_price_pesewas: unitPricePesewas,
-    };
+    return item.offerId
+      ? {
+          listing_id: item.listingId,
+          quantity: item.quantity,
+          expected_unit_price_pesewas: unitPricePesewas,
+          offer_id: item.offerId,
+        }
+      : {
+          listing_id: item.listingId,
+          quantity: item.quantity,
+          expected_unit_price_pesewas: unitPricePesewas,
+        };
   });
 }
 

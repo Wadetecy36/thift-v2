@@ -25,6 +25,14 @@ import {
   type InventoryImageMutation,
 } from '../lib/supabase/inventory';
 import {
+  acceptListingOffer,
+  closeListingOffer,
+  counterListingOffer,
+  createListingOffer,
+  fetchReservedListingIds,
+  fetchUserOffers,
+} from '../lib/supabase/offers';
+import {
   deleteSellerListing,
   fetchSellerOwnListings,
   ghsAmountToPesewas,
@@ -148,6 +156,9 @@ interface MarketplaceContextValue {
   recentlyViewed: string[];
   orders: Order[];
   offers: Offer[];
+  offersLoading: boolean;
+  offersError: string | null;
+  refreshOffers: () => Promise<void>;
   messages: SellerChatMessage[];
   reviews: Review[];
   safetyReports: SafetyReport[];
@@ -175,13 +186,13 @@ interface MarketplaceContextValue {
   getProductById: (productId: string) => Product | undefined;
   getBuyerOfferForProduct: (productId: string) => Offer | undefined;
   isProductReservedForAnotherBuyer: (productId: string) => boolean;
-  createOffer: (productId: string, amount: number, message?: string) => Offer | null;
-  sellerAcceptOffer: (offerId: string, message?: string) => boolean;
-  sellerRejectOffer: (offerId: string, message?: string) => boolean;
-  sellerCounterOffer: (offerId: string, amount: number, message?: string) => boolean;
-  buyerAcceptCounterOffer: (offerId: string) => boolean;
-  buyerCounterOffer: (offerId: string, amount: number, message?: string) => boolean;
-  buyerRejectOrWithdrawOffer: (offerId: string, mode: 'reject' | 'withdraw') => boolean;
+  createOffer: (productId: string, amount: number, message?: string) => Promise<Offer | null>;
+  sellerAcceptOffer: (offerId: string, message?: string) => Promise<boolean>;
+  sellerRejectOffer: (offerId: string, message?: string) => Promise<boolean>;
+  sellerCounterOffer: (offerId: string, amount: number, message?: string) => Promise<boolean>;
+  buyerAcceptCounterOffer: (offerId: string) => Promise<boolean>;
+  buyerCounterOffer: (offerId: string, amount: number, message?: string) => Promise<boolean>;
+  buyerRejectOrWithdrawOffer: (offerId: string, mode: 'reject' | 'withdraw') => Promise<boolean>;
   sendMessageToSeller: (sellerId: string, text: string, productId?: string) => void;
   markThreadRead: (sellerId: string) => void;
   markAllMessagesRead: () => void;
@@ -243,7 +254,7 @@ function isSupabaseConfigured(): boolean {
 }
 
 export function MarketplaceProvider({ children }: { children: React.ReactNode }) {
-  const { user: firebaseUser } = useFirebaseAuth();
+  const { user: firebaseUser, profile: firebaseProfile } = useFirebaseAuth();
   const { consent, hasConsentFor } = useConsent();
   const functionalConsent = hasConsentFor('functional');
   const supabaseEnabled = useMemo(() => isSupabaseConfigured(), []);
@@ -255,6 +266,9 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const [sellerListingRecords, setSellerListingRecords] = useState<SellerListingRecord[]>([]);
   const [sellerListingsLoading, setSellerListingsLoading] = useState<boolean>(false);
   const [sellerListingsError, setSellerListingsError] = useState<string | null>(null);
+  const [offersLoading, setOffersLoading] = useState<boolean>(false);
+  const [offersError, setOffersError] = useState<string | null>(null);
+  const [reservedListingIds, setReservedListingIds] = useState<Set<string>>(() => new Set());
 
   const [products, setProducts] = useState<Product[]>(() => {
     if (supabaseEnabled) {
@@ -302,7 +316,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     }));
   });
   const [offers, setOffers] = useState<Offer[]>(() =>
-    loadFromStorage<Offer[]>(STORAGE_KEYS.offers, supabaseEnabled ? [] : INITIAL_OFFERS)
+    supabaseEnabled ? [] : loadFromStorage<Offer[]>(STORAGE_KEYS.offers, INITIAL_OFFERS)
   );
   const [messages, setMessages] = useState<SellerChatMessage[]>(() => {
     if (supabaseEnabled) {
@@ -343,6 +357,16 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const [offerModalProductId, setOfferModalProductId] = useState<string | null>(null);
   const activeChatSellerIdRef = useRef<string | null>(null);
 
+  const refreshReservedListings = useCallback(async () => {
+    if (!supabaseEnabled) return;
+    try {
+      const ids = await fetchReservedListingIds();
+      setReservedListingIds(new Set(ids));
+    } catch {
+      // Non-fatal: reserved indicators rely on live RPC when available
+    }
+  }, [supabaseEnabled]);
+
   const refreshStorefrontCatalog = useCallback(async () => {
     if (!supabaseEnabled) return;
     setCatalogLoading(true);
@@ -351,6 +375,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       const catalog = await fetchPublicStorefrontCatalog();
       setProducts(catalog.products);
       setLiveSellers(catalog.sellers);
+      await refreshReservedListings();
     } catch (err) {
       setCatalogError(
         err instanceof Error
@@ -361,13 +386,42 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     } finally {
       setCatalogLoading(false);
     }
-  }, [supabaseEnabled]);
+  }, [supabaseEnabled, refreshReservedListings]);
 
   useEffect(() => {
     if (supabaseEnabled) {
       void refreshStorefrontCatalog();
     }
   }, [supabaseEnabled, refreshStorefrontCatalog]);
+
+  const refreshOffers = useCallback(async () => {
+    if (!supabaseEnabled) return;
+    if (!firebaseUser?.uid) {
+      setOffers([]);
+      setOffersError(null);
+      setOffersLoading(false);
+      return;
+    }
+
+    setOffersLoading(true);
+    setOffersError(null);
+    try {
+      const liveOffers = await fetchUserOffers();
+      setOffers(liveOffers);
+    } catch (err) {
+      setOffersError(
+        err instanceof Error ? err.message : 'Could not load your offers from Supabase.'
+      );
+    } finally {
+      setOffersLoading(false);
+    }
+  }, [supabaseEnabled, firebaseUser?.uid]);
+
+  useEffect(() => {
+    if (!supabaseEnabled) return;
+    void refreshOffers();
+    void refreshReservedListings();
+  }, [supabaseEnabled, refreshOffers, refreshReservedListings]);
 
   const refreshSellerListings = useCallback(async () => {
     if (!supabaseEnabled || !firebaseUser?.uid) {
@@ -428,8 +482,10 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     );
   }, [supabaseEnabled, liveSellers, user]);
 
-  const currentBuyerId = user?.id || 'buyer-demo';
-  const currentBuyerName = user?.name || 'Demo Shopper';
+  const currentBuyerId = supabaseEnabled ? firebaseUser?.uid || '' : user?.id || 'buyer-demo';
+  const currentBuyerName = supabaseEnabled
+    ? firebaseProfile?.full_name || firebaseUser?.displayName || 'THRIFTED Shopper'
+    : user?.name || 'Demo Shopper';
 
   useEffect(() => {
     if (supabaseEnabled) return;
@@ -466,8 +522,9 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   }, [orders]);
 
   useEffect(() => {
+    if (supabaseEnabled) return;
     saveToStorage(STORAGE_KEYS.offers, offers);
-  }, [offers]);
+  }, [offers, supabaseEnabled]);
 
   useEffect(() => {
     saveToStorage(STORAGE_KEYS.messages, messages);
@@ -547,8 +604,10 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
 
   const isProductReservedForAnotherBuyer = useCallback(
     (productId: string) =>
-      checkReservedForAnotherBuyer(productId, currentBuyerId, products, offers),
-    [offers, products, currentBuyerId]
+      supabaseEnabled
+        ? reservedListingIds.has(productId)
+        : checkReservedForAnotherBuyer(productId, currentBuyerId, products, offers),
+    [supabaseEnabled, reservedListingIds, offers, products, currentBuyerId]
   );
 
   const addToCart = useCallback(
@@ -572,6 +631,12 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
 
       const existing = cart.find((item) => item.productId === productId);
       const currentQty = existing ? existing.quantity : 0;
+
+      if (buyerAcceptedOffer && (currentQty >= 1 || qty > 1)) {
+        showToast('Agreed offer pricing applies to 1 unit.', 'info');
+        return false;
+      }
+
       const nextQty = currentQty + qty;
 
       if (nextQty > product.stock) {
@@ -619,7 +684,12 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   const addOfferToCart = useCallback(
     (offerId: string): boolean => {
       const offer = offers.find((o) => o.id === offerId);
-      if (!offer || offer.status !== 'Accepted' || offer.agreedPrice === undefined) {
+      if (
+        !offer ||
+        offer.status !== 'Accepted' ||
+        offer.agreedPrice === undefined ||
+        (supabaseEnabled && offer.buyerId !== currentBuyerId)
+      ) {
         showToast('This offer is not ready for checkout.', 'error');
         return false;
       }
@@ -650,7 +720,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       showToast(`Locked in ${formatCedi(offer.agreedPrice)} for "${product.title}".`, 'success');
       return true;
     },
-    [offers, products, showToast]
+    [offers, products, supabaseEnabled, currentBuyerId, showToast]
   );
 
   const updateCartQty = useCallback(
@@ -689,8 +759,36 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     setCart([]);
   }, []);
 
+  const upsertLiveOffer = useCallback((nextOffer: Offer) => {
+    setOffers((prev) => {
+      const without = prev.filter((o) => o.id !== nextOffer.id);
+      return [nextOffer, ...without];
+    });
+  }, []);
+
   const createOffer = useCallback(
-    (productId: string, amount: number, message?: string): Offer | null => {
+    async (productId: string, amount: number, message?: string): Promise<Offer | null> => {
+      if (supabaseEnabled) {
+        if (!firebaseUser?.uid) {
+          showToast('Sign in with your THRIFTED account to send an offer.', 'error');
+          return null;
+        }
+        try {
+          const created = await createListingOffer(productId, amount, message);
+          upsertLiveOffer(created);
+          void refreshOffers();
+          void refreshReservedListings();
+          showToast(`Offer of ${formatCedi(created.currentProposedPrice)} sent.`, 'success');
+          return created;
+        } catch (err) {
+          showToast(
+            err instanceof Error ? err.message : 'Unable to send offer.',
+            'error'
+          );
+          return null;
+        }
+      }
+
       const product = products.find((p) => p.id === productId);
       const decision = createOfferDecision({
         product,
@@ -711,11 +809,46 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       showToast(`Offer of ${formatCedi(newOffer.currentProposedPrice)} sent.`, 'success');
       return newOffer;
     },
-    [products, offers, currentBuyerId, currentBuyerName, showToast]
+    [
+      supabaseEnabled,
+      firebaseUser?.uid,
+      upsertLiveOffer,
+      refreshOffers,
+      refreshReservedListings,
+      products,
+      offers,
+      currentBuyerId,
+      currentBuyerName,
+      showToast,
+    ]
   );
 
   const sellerAcceptOffer = useCallback(
-    (offerId: string, message?: string): boolean => {
+    async (offerId: string, message?: string): Promise<boolean> => {
+      if (supabaseEnabled) {
+        if (!firebaseUser?.uid) {
+          showToast('Sign in with your THRIFTED account to accept offers.', 'error');
+          return false;
+        }
+        try {
+          const accepted = await acceptListingOffer(offerId, message);
+          upsertLiveOffer(accepted);
+          await refreshOffers();
+          await refreshReservedListings();
+          showToast(
+            `Accepted offer at ${formatCedi(accepted.agreedPrice ?? accepted.currentProposedPrice)}.`,
+            'success'
+          );
+          return true;
+        } catch (err) {
+          showToast(
+            err instanceof Error ? err.message : 'Unable to accept offer.',
+            'error'
+          );
+          return false;
+        }
+      }
+
       const decision = acceptOfferDecision({
         offerId,
         actor: 'seller',
@@ -734,11 +867,40 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       showToast(`Accepted offer at ${formatCedi(acceptedOffer.agreedPrice ?? acceptedOffer.currentProposedPrice)}.`, 'success');
       return true;
     },
-    [offers, products, showToast]
+    [
+      supabaseEnabled,
+      firebaseUser?.uid,
+      upsertLiveOffer,
+      refreshOffers,
+      refreshReservedListings,
+      offers,
+      products,
+      showToast,
+    ]
   );
 
   const sellerRejectOffer = useCallback(
-    (offerId: string, message?: string): boolean => {
+    async (offerId: string, message?: string): Promise<boolean> => {
+      if (supabaseEnabled) {
+        if (!firebaseUser?.uid) {
+          showToast('Sign in with your THRIFTED account to manage offers.', 'error');
+          return false;
+        }
+        try {
+          const rejected = await closeListingOffer(offerId, 'reject', message);
+          upsertLiveOffer(rejected);
+          void refreshOffers();
+          showToast('Offer declined.', 'info');
+          return true;
+        } catch (err) {
+          showToast(
+            err instanceof Error ? err.message : 'Unable to decline offer.',
+            'error'
+          );
+          return false;
+        }
+      }
+
       const target = offers.find((o) => o.id === offerId);
       if (!target || (target.status !== 'Pending' && target.status !== 'Countered')) return false;
 
@@ -768,11 +930,34 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       showToast('Offer declined.', 'info');
       return true;
     },
-    [offers, showToast]
+    [supabaseEnabled, firebaseUser?.uid, upsertLiveOffer, refreshOffers, offers, showToast]
   );
 
   const sellerCounterOffer = useCallback(
-    (offerId: string, amount: number, message?: string): boolean => {
+    async (offerId: string, amount: number, message?: string): Promise<boolean> => {
+      if (supabaseEnabled) {
+        if (!firebaseUser?.uid) {
+          showToast('Sign in with your THRIFTED account to counter offers.', 'error');
+          return false;
+        }
+        try {
+          const countered = await counterListingOffer(offerId, amount, message);
+          upsertLiveOffer(countered);
+          void refreshOffers();
+          showToast(
+            `Counteroffer of ${formatCedi(countered.currentProposedPrice)} sent to buyer.`,
+            'success'
+          );
+          return true;
+        } catch (err) {
+          showToast(
+            err instanceof Error ? err.message : 'Unable to send counteroffer.',
+            'error'
+          );
+          return false;
+        }
+      }
+
       const target = offers.find((o) => o.id === offerId);
       if (!target || (target.status !== 'Pending' && target.status !== 'Countered')) return false;
       if (!Number.isFinite(amount) || amount <= 0) {
@@ -815,11 +1000,35 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       showToast(`Counteroffer of ${formatCedi(rounded)} sent to buyer.`, 'success');
       return true;
     },
-    [offers, products, showToast]
+    [supabaseEnabled, firebaseUser?.uid, upsertLiveOffer, refreshOffers, offers, products, showToast]
   );
 
   const buyerAcceptCounterOffer = useCallback(
-    (offerId: string): boolean => {
+    async (offerId: string): Promise<boolean> => {
+      if (supabaseEnabled) {
+        if (!firebaseUser?.uid) {
+          showToast('Sign in with your THRIFTED account to accept counteroffers.', 'error');
+          return false;
+        }
+        try {
+          const accepted = await acceptListingOffer(offerId);
+          upsertLiveOffer(accepted);
+          await refreshOffers();
+          await refreshReservedListings();
+          showToast(
+            `Agreed price ${formatCedi(accepted.agreedPrice ?? accepted.currentProposedPrice)} locked in.`,
+            'success'
+          );
+          return true;
+        } catch (err) {
+          showToast(
+            err instanceof Error ? err.message : 'Unable to accept counteroffer.',
+            'error'
+          );
+          return false;
+        }
+      }
+
       const decision = acceptOfferDecision({
         offerId,
         actor: 'buyer',
@@ -837,11 +1046,43 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       showToast(`Agreed price ${formatCedi(acceptedOffer.agreedPrice ?? acceptedOffer.currentProposedPrice)} locked in.`, 'success');
       return true;
     },
-    [offers, products, showToast]
+    [
+      supabaseEnabled,
+      firebaseUser?.uid,
+      upsertLiveOffer,
+      refreshOffers,
+      refreshReservedListings,
+      offers,
+      products,
+      showToast,
+    ]
   );
 
   const buyerCounterOffer = useCallback(
-    (offerId: string, amount: number, message?: string): boolean => {
+    async (offerId: string, amount: number, message?: string): Promise<boolean> => {
+      if (supabaseEnabled) {
+        if (!firebaseUser?.uid) {
+          showToast('Sign in with your THRIFTED account to send counteroffers.', 'error');
+          return false;
+        }
+        try {
+          const countered = await counterListingOffer(offerId, amount, message);
+          upsertLiveOffer(countered);
+          void refreshOffers();
+          showToast(
+            `New offer of ${formatCedi(countered.currentProposedPrice)} sent to seller.`,
+            'success'
+          );
+          return true;
+        } catch (err) {
+          showToast(
+            err instanceof Error ? err.message : 'Unable to send counteroffer.',
+            'error'
+          );
+          return false;
+        }
+      }
+
       const target = offers.find((o) => o.id === offerId);
       if (!target || target.status !== 'Countered' || target.lastActionBy !== 'seller') return false;
       if (!Number.isFinite(amount) || amount <= 0) {
@@ -878,11 +1119,31 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       showToast(`New offer of ${formatCedi(rounded)} sent to seller.`, 'success');
       return true;
     },
-    [offers, showToast]
+    [supabaseEnabled, firebaseUser?.uid, upsertLiveOffer, refreshOffers, offers, showToast]
   );
 
   const buyerRejectOrWithdrawOffer = useCallback(
-    (offerId: string, mode: 'reject' | 'withdraw'): boolean => {
+    async (offerId: string, mode: 'reject' | 'withdraw'): Promise<boolean> => {
+      if (supabaseEnabled) {
+        if (!firebaseUser?.uid) {
+          showToast('Sign in with your THRIFTED account to update offers.', 'error');
+          return false;
+        }
+        try {
+          const updated = await closeListingOffer(offerId, mode);
+          upsertLiveOffer(updated);
+          void refreshOffers();
+          showToast(mode === 'reject' ? 'Counteroffer declined.' : 'Offer withdrawn.', 'info');
+          return true;
+        } catch (err) {
+          showToast(
+            err instanceof Error ? err.message : 'Unable to update offer.',
+            'error'
+          );
+          return false;
+        }
+      }
+
       const target = offers.find((o) => o.id === offerId);
       if (!target || (target.status !== 'Pending' && target.status !== 'Countered')) return false;
 
@@ -911,7 +1172,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       showToast(mode === 'reject' ? 'Counteroffer declined.' : 'Offer withdrawn.', 'info');
       return true;
     },
-    [offers, showToast]
+    [supabaseEnabled, firebaseUser?.uid, upsertLiveOffer, refreshOffers, offers, showToast]
   );
 
   const setActiveChatSeller = useCallback((sellerId: string | null) => {
@@ -1072,8 +1333,14 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   );
 
   const pendingSellerOffersCount = useMemo(
-    () => offers.filter((o) => o.status === 'Pending' && o.lastActionBy === 'buyer').length,
-    [offers]
+    () =>
+      offers.filter(
+        (o) =>
+          o.status === 'Pending' &&
+          o.lastActionBy === 'buyer' &&
+          (!supabaseEnabled || o.sellerId === currentBuyerId)
+      ).length,
+    [offers, supabaseEnabled, currentBuyerId]
   );
 
   const unreadMessagesCount = useMemo(
@@ -1800,6 +2067,9 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     recentlyViewed,
     orders,
     offers,
+    offersLoading,
+    offersError,
+    refreshOffers,
     messages,
     reviews,
     safetyReports,

@@ -3,6 +3,7 @@ import test from 'node:test';
 import { buildCodOrderItems } from '../src/lib/supabase/orders';
 
 const LISTING_ID = '20000000-0000-0000-0000-000000000001';
+const OFFER_ID = '30000000-0000-0000-0000-000000000001';
 
 test('checkout payload converts displayed GHS prices to integer pesewas', () => {
   assert.deepEqual(
@@ -19,7 +20,29 @@ test('checkout payload converts displayed GHS prices to integer pesewas', () => 
   );
 });
 
-test('checkout rejects local offer prices because no production offer model exists', () => {
+test('checkout payload includes validated offer_id and agreed pesewa price for accepted offers', () => {
+  assert.deepEqual(
+    buildCodOrderItems([
+      {
+        listingId: LISTING_ID,
+        quantity: 1,
+        unitPriceGhs: 19.99,
+        offerId: OFFER_ID,
+        agreedPrice: 15.5,
+      },
+    ]),
+    [
+      {
+        listing_id: LISTING_ID,
+        quantity: 1,
+        expected_unit_price_pesewas: 1550,
+        offer_id: OFFER_ID,
+      },
+    ]
+  );
+});
+
+test('checkout rejects malformed or mismatched offer-priced items', () => {
   assert.throws(
     () =>
       buildCodOrderItems([
@@ -31,7 +54,32 @@ test('checkout rejects local offer prices because no production offer model exis
           agreedPrice: 15,
         },
       ]),
-    /accepted offer is not available/
+    /not linked to a live negotiation/
+  );
+  assert.throws(
+    () =>
+      buildCodOrderItems([
+        {
+          listingId: LISTING_ID,
+          quantity: 1,
+          unitPriceGhs: 19.99,
+          agreedPrice: 15,
+        },
+      ]),
+    /missing its accepted offer reference/
+  );
+  assert.throws(
+    () =>
+      buildCodOrderItems([
+        {
+          listingId: LISTING_ID,
+          quantity: 2,
+          unitPriceGhs: 19.99,
+          offerId: OFFER_ID,
+          agreedPrice: 15,
+        },
+      ]),
+    /applies to 1 unit/
   );
 });
 

@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select plan(164);
+select plan(182);
 
 create or replace function pg_temp.try_upsert_listing_cost(
   target_listing_id uuid,
@@ -2091,6 +2091,384 @@ select is(
    where idempotency_key = '80000000-0000-0000-0000-000000000008'),
   'delivered:paid',
   'multi-seller COD payment becomes paid only after authorized delivery completion'
+);
+
+-- Offers, bargaining, single-stock reservation & offer-priced COD checkout
+reset role;
+
+create or replace function pg_temp.try_insert_offer_directly(target_listing_id uuid)
+returns integer
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+begin
+  insert into public.offers (
+    listing_id,
+    listing_title,
+    buyer_uid,
+    buyer_name,
+    seller_uid,
+    asking_price_pesewas,
+    current_proposed_price_pesewas,
+    status,
+    last_action_by
+  )
+  values (
+    target_listing_id,
+    'Bypass Test',
+    'firebase-seller-b',
+    'Buyer B',
+    'firebase-seller-a',
+    20000,
+    15000,
+    'Pending',
+    'buyer'
+  );
+  return 1;
+exception
+  when insufficient_privilege then
+    return 0;
+end;
+$$;
+
+create or replace function pg_temp.try_create_listing_offer(
+  target_listing_id uuid,
+  amount_pesewas integer,
+  note text default null
+)
+returns uuid
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  created_offer public.offers;
+begin
+  created_offer := public.create_listing_offer(target_listing_id, amount_pesewas, note);
+  return created_offer.id;
+exception
+  when others then
+    return null;
+end;
+$$;
+
+create or replace function pg_temp.try_counter_listing_offer(
+  target_offer_id uuid,
+  amount_pesewas integer,
+  note text default null
+)
+returns uuid
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  updated_offer public.offers;
+begin
+  updated_offer := public.counter_listing_offer(target_offer_id, amount_pesewas, note);
+  return updated_offer.id;
+exception
+  when others then
+    return null;
+end;
+$$;
+
+create or replace function pg_temp.try_accept_listing_offer(target_offer_id uuid)
+returns uuid
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  accepted_offer public.offers;
+begin
+  accepted_offer := public.accept_listing_offer(target_offer_id, null);
+  return accepted_offer.id;
+exception
+  when others then
+    return null;
+end;
+$$;
+
+insert into public.listings (
+  id,
+  seller_id,
+  category_id,
+  title,
+  description,
+  gender,
+  price_pesewas,
+  condition,
+  size,
+  location,
+  delivery_option,
+  negotiable,
+  status,
+  stock
+)
+values (
+  '20000000-0000-0000-0000-000000000099',
+  'firebase-seller-a',
+  (select id from public.categories where slug = 'vintage'),
+  'Negotiable Single-Stock Jacket',
+  'A negotiable single-stock listing for bargaining RLS tests.',
+  'Unisex',
+  20000,
+  'Used',
+  'L',
+  'Accra',
+  'Pickup & Rider Delivery',
+  true,
+  'published',
+  1
+);
+
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"firebase-seller-a","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  pg_temp.try_create_listing_offer('20000000-0000-0000-0000-000000000099', 15000, null),
+  null::uuid,
+  'seller cannot submit an offer on their own listing'
+);
+
+reset role;
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"firebase-seller-b","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  pg_temp.try_insert_offer_directly('20000000-0000-0000-0000-000000000099'),
+  0,
+  'direct INSERT into public.offers is denied; bargaining must go through RPCs'
+);
+select is(
+  pg_temp.try_create_listing_offer('20000000-0000-0000-0000-000000000099', 17000, 'Pickup today') is not null,
+  true,
+  'buyer 1 can submit an offer on a published negotiable listing'
+);
+select is(
+  pg_temp.try_create_listing_offer('20000000-0000-0000-0000-000000000099', 17500, null),
+  null::uuid,
+  'buyer 1 cannot create a duplicate open negotiation on the same listing'
+);
+
+reset role;
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"firebase-seller-c","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  pg_temp.try_create_listing_offer('20000000-0000-0000-0000-000000000099', 16500, 'Cash ready') is not null,
+  true,
+  'buyer 2 can submit a competing offer before any offer is accepted'
+);
+
+reset role;
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"firebase-outsider","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  (select count(*)::integer from public.offers where listing_id = '20000000-0000-0000-0000-000000000099')
+  + (select count(*)::integer from public.offer_events),
+  0,
+  'outsiders cannot read other users offers or offer history'
+);
+
+reset role;
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"firebase-seller-a","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  pg_temp.try_counter_listing_offer(
+    (select id from public.offers
+     where listing_id = '20000000-0000-0000-0000-000000000099'
+       and buyer_uid = 'firebase-seller-b'),
+    18000,
+    'Meet at 180'
+  ) is not null,
+  true,
+  'seller can send a counteroffer to buyer 1'
+);
+select is(
+  pg_temp.try_counter_listing_offer(
+    (select id from public.offers
+     where listing_id = '20000000-0000-0000-0000-000000000099'
+       and buyer_uid = 'firebase-seller-b'),
+    17800,
+    null
+  ),
+  null::uuid,
+  'seller cannot send another counteroffer before buyer responds'
+);
+
+reset role;
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"firebase-seller-b","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  pg_temp.try_accept_listing_offer(
+    (select id from public.offers
+     where listing_id = '20000000-0000-0000-0000-000000000099'
+       and buyer_uid = 'firebase-seller-b')
+  ) is not null,
+  true,
+  'buyer 1 can accept the seller counteroffer to lock in agreed price'
+);
+select is(
+  count(*)::integer,
+  0,
+  'get_reserved_listing_ids excludes the listing for the buyer holding the accepted offer'
+)
+from public.get_reserved_listing_ids() as reserved_id
+where reserved_id = '20000000-0000-0000-0000-000000000099';
+
+reset role;
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"firebase-seller-c","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  (select status from public.offers
+   where listing_id = '20000000-0000-0000-0000-000000000099'
+     and buyer_uid = 'firebase-seller-c'),
+  'Expired',
+  'accepting a single-stock offer automatically expires competing open offers'
+);
+select is(
+  count(*)::integer,
+  1,
+  'get_reserved_listing_ids marks the single-stock listing reserved for other buyers'
+)
+from public.get_reserved_listing_ids() as reserved_id
+where reserved_id = '20000000-0000-0000-0000-000000000099';
+select is(
+  pg_temp.try_place_cod_order(
+    '80000000-0000-0000-0000-000000000091',
+    jsonb_build_array(
+      jsonb_build_object(
+        'listing_id', '20000000-0000-0000-0000-000000000099',
+        'quantity', 1,
+        'expected_unit_price_pesewas', 20000
+      )
+    )
+  ),
+  null::uuid,
+  'other buyer cannot check out at list price while single-stock listing has an accepted offer'
+);
+select is(
+  pg_temp.try_place_cod_order(
+    '80000000-0000-0000-0000-000000000092',
+    jsonb_build_array(
+      jsonb_build_object(
+        'listing_id', '20000000-0000-0000-0000-000000000099',
+        'quantity', 1,
+        'expected_unit_price_pesewas', 18000,
+        'offer_id', (
+          select id from public.offers
+          where listing_id = '20000000-0000-0000-0000-000000000099'
+            and buyer_uid = 'firebase-seller-b'
+        )
+      )
+    )
+  ),
+  null::uuid,
+  'other buyer cannot hijack buyer 1 accepted offer_id during COD checkout'
+);
+
+reset role;
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"firebase-seller-b","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
+);
+select is(
+  pg_temp.try_place_cod_order(
+    '80000000-0000-0000-0000-000000000093',
+    jsonb_build_array(
+      jsonb_build_object(
+        'listing_id', '20000000-0000-0000-0000-000000000099',
+        'quantity', 1,
+        'expected_unit_price_pesewas', 15000,
+        'offer_id', (
+          select id from public.offers
+          where listing_id = '20000000-0000-0000-0000-000000000099'
+            and buyer_uid = 'firebase-seller-b'
+        )
+      )
+    )
+  ),
+  null::uuid,
+  'buyer cannot tamper with agreed offer price during COD checkout'
+);
+select is(
+  pg_temp.try_place_cod_order(
+    '80000000-0000-0000-0000-000000000094',
+    jsonb_build_array(
+      jsonb_build_object(
+        'listing_id', '20000000-0000-0000-0000-000000000099',
+        'quantity', 2,
+        'expected_unit_price_pesewas', 18000,
+        'offer_id', (
+          select id from public.offers
+          where listing_id = '20000000-0000-0000-0000-000000000099'
+            and buyer_uid = 'firebase-seller-b'
+        )
+      )
+    )
+  ),
+  null::uuid,
+  'agreed offer checkout rejects quantity greater than 1'
+);
+select is(
+  pg_temp.try_place_cod_order(
+    '80000000-0000-0000-0000-000000000095',
+    jsonb_build_array(
+      jsonb_build_object(
+        'listing_id', '20000000-0000-0000-0000-000000000099',
+        'quantity', 1,
+        'expected_unit_price_pesewas', 18000,
+        'offer_id', (
+          select id from public.offers
+          where listing_id = '20000000-0000-0000-0000-000000000099'
+            and buyer_uid = 'firebase-seller-b'
+        )
+      )
+    )
+  ) is not null,
+  true,
+  'buyer 1 can place a COD order at the agreed offer price'
+);
+select is(
+  (
+    select order_record.subtotal_pesewas::text || ':' || (item.offer_id = offer_record.id)::text || ':' || (offer_record.consumed_by_order_ref = order_record.order_reference)::text
+      from public.orders as order_record
+      join public.order_items as item on item.order_id = order_record.id
+      join public.offers as offer_record on offer_record.id = item.offer_id
+     where order_record.idempotency_key = '80000000-0000-0000-0000-000000000095'
+  ),
+  '18000:true:true',
+  'COD order uses agreed offer pesewas, links order_items.offer_id, and marks offer consumed'
 );
 
 select * from finish();

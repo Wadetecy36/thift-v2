@@ -223,6 +223,52 @@ isOneToOne: true
       referencedColumns: ["id"]
     }
                   ]
+                },"offer_events": {
+                  Row: {
+                    "action": string,"actor": string,"actor_uid": string,"amount_pesewas": number,"created_at": string,"id": string,"message": string | null,"offer_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "action": string,"actor": string,"actor_uid": string,"amount_pesewas": number,"created_at"?: string,"id"?: string,"message"?: string | null,"offer_id": string
+                  }
+                  Update: {
+                    "action"?: string,"actor"?: string,"actor_uid"?: string,"amount_pesewas"?: number,"created_at"?: string,"id"?: string,"message"?: string | null,"offer_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "offer_events_offer_id_fkey"
+      columns: ["offer_id"]
+isOneToOne: false
+      referencedRelation: "offers"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"offers": {
+                  Row: {
+                    "agreed_price_pesewas": number | null,"asking_price_pesewas": number,"buyer_name": string,"buyer_uid": string,"consumed_by_order_id": string | null,"consumed_by_order_ref": string | null,"created_at": string,"current_proposed_price_pesewas": number,"id": string,"last_action_by": string,"listing_id": string,"listing_title": string,"seller_uid": string,"status": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "agreed_price_pesewas"?: number | null,"asking_price_pesewas": number,"buyer_name": string,"buyer_uid": string,"consumed_by_order_id"?: string | null,"consumed_by_order_ref"?: string | null,"created_at"?: string,"current_proposed_price_pesewas": number,"id"?: string,"last_action_by": string,"listing_id": string,"listing_title": string,"seller_uid": string,"status": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "agreed_price_pesewas"?: number | null,"asking_price_pesewas"?: number,"buyer_name"?: string,"buyer_uid"?: string,"consumed_by_order_id"?: string | null,"consumed_by_order_ref"?: string | null,"created_at"?: string,"current_proposed_price_pesewas"?: number,"id"?: string,"last_action_by"?: string,"listing_id"?: string,"listing_title"?: string,"seller_uid"?: string,"status"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "offers_consumed_by_order_id_fkey"
+      columns: ["consumed_by_order_id"]
+isOneToOne: false
+      referencedRelation: "orders"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "offers_listing_id_fkey"
+      columns: ["listing_id"]
+isOneToOne: false
+      referencedRelation: "listings"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"order_item_status_events": {
                   Row: {
                     "actor_type": string,"actor_uid": string,"created_at": string,"from_status": string | null,"id": string,"order_id": string,"order_item_id": string,"to_status": string
@@ -251,14 +297,14 @@ isOneToOne: false
                   ]
                 },"order_items": {
                   Row: {
-                    "created_at": string,"fulfillment_status": string,"id": string,"line_total_pesewas": number,"listing_id": string | null,"order_id": string,"product_image_reference": string | null,"product_name": string,"quantity": number,"seller_uid": string,"unit_price_pesewas": number
+                    "created_at": string,"fulfillment_status": string,"id": string,"line_total_pesewas": number,"listing_id": string | null,"offer_id": string | null,"order_id": string,"product_image_reference": string | null,"product_name": string,"quantity": number,"seller_uid": string,"unit_price_pesewas": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"fulfillment_status"?: string,"id"?: string,"line_total_pesewas": number,"listing_id"?: string | null,"order_id": string,"product_image_reference"?: string | null,"product_name": string,"quantity": number,"seller_uid": string,"unit_price_pesewas": number
+                    "created_at"?: string,"fulfillment_status"?: string,"id"?: string,"line_total_pesewas": number,"listing_id"?: string | null,"offer_id"?: string | null,"order_id": string,"product_image_reference"?: string | null,"product_name": string,"quantity": number,"seller_uid": string,"unit_price_pesewas": number
                   }
                   Update: {
-                    "created_at"?: string,"fulfillment_status"?: string,"id"?: string,"line_total_pesewas"?: number,"listing_id"?: string | null,"order_id"?: string,"product_image_reference"?: string | null,"product_name"?: string,"quantity"?: number,"seller_uid"?: string,"unit_price_pesewas"?: number
+                    "created_at"?: string,"fulfillment_status"?: string,"id"?: string,"line_total_pesewas"?: number,"listing_id"?: string | null,"offer_id"?: string | null,"order_id"?: string,"product_image_reference"?: string | null,"product_name"?: string,"quantity"?: number,"seller_uid"?: string,"unit_price_pesewas"?: number
                   }
                   Relationships: [
                     {
@@ -266,6 +312,12 @@ isOneToOne: false
       columns: ["listing_id"]
 isOneToOne: false
       referencedRelation: "listings"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "order_items_offer_id_fkey"
+      columns: ["offer_id"]
+isOneToOne: false
+      referencedRelation: "offers"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "order_items_order_id_fkey"
@@ -349,7 +401,31 @@ isOneToOne: true
             [_ in never]: never
           }
           Functions: {
-            "can_read_order":
+            "accept_listing_offer":
+{ Args: { "p_message"?: string | null,"p_offer_id": string }; Returns: {
+              "agreed_price_pesewas": number | null,
+"asking_price_pesewas": number,
+"buyer_name": string,
+"buyer_uid": string,
+"consumed_by_order_id": string | null,
+"consumed_by_order_ref": string | null,
+"created_at": string,
+"current_proposed_price_pesewas": number,
+"id": string,
+"last_action_by": string,
+"listing_id": string,
+"listing_title": string,
+"seller_uid": string,
+"status": string,
+"updated_at": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "offers"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"can_read_order":
 { Args: { "target_order_id": string }; Returns: boolean
                            },
 "can_read_order_item":
@@ -357,6 +433,81 @@ isOneToOne: true
                            },
 "can_read_order_item_status_event":
 { Args: { "target_order_item_id": string }; Returns: boolean
+                           },
+"close_listing_offer":
+{ Args: { "p_action": string,"p_message"?: string | null,"p_offer_id": string }; Returns: {
+              "agreed_price_pesewas": number | null,
+"asking_price_pesewas": number,
+"buyer_name": string,
+"buyer_uid": string,
+"consumed_by_order_id": string | null,
+"consumed_by_order_ref": string | null,
+"created_at": string,
+"current_proposed_price_pesewas": number,
+"id": string,
+"last_action_by": string,
+"listing_id": string,
+"listing_title": string,
+"seller_uid": string,
+"status": string,
+"updated_at": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "offers"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"counter_listing_offer":
+{ Args: { "p_amount_pesewas": number,"p_message"?: string | null,"p_offer_id": string }; Returns: {
+              "agreed_price_pesewas": number | null,
+"asking_price_pesewas": number,
+"buyer_name": string,
+"buyer_uid": string,
+"consumed_by_order_id": string | null,
+"consumed_by_order_ref": string | null,
+"created_at": string,
+"current_proposed_price_pesewas": number,
+"id": string,
+"last_action_by": string,
+"listing_id": string,
+"listing_title": string,
+"seller_uid": string,
+"status": string,
+"updated_at": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "offers"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"create_listing_offer":
+{ Args: { "p_amount_pesewas": number,"p_listing_id": string,"p_message"?: string | null }; Returns: {
+              "agreed_price_pesewas": number | null,
+"asking_price_pesewas": number,
+"buyer_name": string,
+"buyer_uid": string,
+"consumed_by_order_id": string | null,
+"consumed_by_order_ref": string | null,
+"created_at": string,
+"current_proposed_price_pesewas": number,
+"id": string,
+"last_action_by": string,
+"listing_id": string,
+"listing_title": string,
+"seller_uid": string,
+"status": string,
+"updated_at": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "offers"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"get_reserved_listing_ids":
+{ Args: Record<PropertyKey, never>; Returns: string[]
                            },
 "is_thrifted_admin":
 { Args: Record<PropertyKey, never>; Returns: boolean

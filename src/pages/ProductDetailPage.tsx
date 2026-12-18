@@ -67,6 +67,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
   const [galleryMounted, setGalleryMounted] = useState(false);
   const [galleryMode, setGalleryMode] = useState<'full' | 'closeup'>('full');
   const [selectedQty, setSelectedQty] = useState(1);
+  const [acceptingOffer, setAcceptingOffer] = useState(false);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
 
@@ -151,6 +152,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
       (catalogSource === 'local' && product.sellerId === DEMO_SELLER_ID) ||
       (firebaseUser && product.sellerId === firebaseUser.uid)
   );
+  const isOwnListing = Boolean(firebaseUser && product.sellerId === firebaseUser.uid);
 
   const saved = isInWishlist(product.id);
   const isSoldOut = product.stock <= 0 || product.active === false;
@@ -163,7 +165,9 @@ export function ProductDetailPage({ productId }: { productId: string }) {
     buyerOffer.agreedPrice !== undefined;
 
   const cartEntry = cart.find((c) => c.productId === product.id);
-  const remainingAddable = Math.max(0, product.stock - (cartEntry?.quantity || 0));
+  const remainingAddable = hasAgreedOffer
+    ? Math.max(0, 1 - (cartEntry?.quantity || 0))
+    : Math.max(0, product.stock - (cartEntry?.quantity || 0));
 
   const photos =
     product.images && product.images.length > 0
@@ -397,10 +401,21 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                   </span>
                   <button
                     type="button"
-                    onClick={() => buyerAcceptCounterOffer(buyerOffer.id)}
-                    className="px-3 py-1.5 rounded-lg bg-brand-green text-white font-semibold cursor-pointer"
+                    disabled={acceptingOffer}
+                    onClick={async () => {
+                      if (acceptingOffer) return;
+                      setAcceptingOffer(true);
+                      try {
+                        await buyerAcceptCounterOffer(buyerOffer.id);
+                      } finally {
+                        setAcceptingOffer(false);
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-brand-green text-white font-semibold cursor-pointer disabled:opacity-50"
                   >
-                    Accept {formatCedi(buyerOffer.currentProposedPrice)}
+                    {acceptingOffer
+                      ? 'Accepting…'
+                      : `Accept ${formatCedi(buyerOffer.currentProposedPrice)}`}
                   </button>
                 </div>
               )}
@@ -462,7 +477,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                         : 'Add to cart'}
               </button>
 
-              {product.negotiable && !isSoldOut && !reservedForOther && !hasAgreedOffer ? (
+              {product.negotiable && !isSoldOut && !reservedForOther && !hasAgreedOffer && !isOwnListing ? (
                 <button
                   type="button"
                   onClick={() => openOfferModal(product.id)}
@@ -488,7 +503,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
               )}
             </div>
 
-            {product.negotiable && !isSoldOut && !reservedForOther && !hasAgreedOffer && (
+            {product.negotiable && !isSoldOut && !reservedForOther && !hasAgreedOffer && !isOwnListing && (
               <button
                 type="button"
                 aria-pressed={saved}

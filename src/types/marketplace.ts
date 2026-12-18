@@ -115,6 +115,7 @@ export interface OfferEvent {
 export interface Offer {
   id: string;
   productId: string;
+  productTitle?: string;
   buyerId: string;
   buyerName: string;
   sellerId: string;

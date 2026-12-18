@@ -129,3 +129,25 @@ test('checkout concurrency test rejects remote and unrecognized database URLs', 
     '127.0.0.1'
   );
 });
+
+test('checkout fingerprint changes when an item switches to an accepted offerId', () => {
+  const listPriceFingerprint = fingerprintCheckoutRequest(
+    request({
+      items: [{ listingId: 'listing-a', quantity: 1, unitPricePesewas: 12500 }],
+    })
+  );
+  const offerPriceFingerprint = fingerprintCheckoutRequest(
+    request({
+      items: [
+        {
+          listingId: 'listing-a',
+          quantity: 1,
+          unitPricePesewas: 10500,
+          offerId: '30000000-0000-0000-0000-000000000001',
+        },
+      ],
+    })
+  );
+  assert.notEqual(listPriceFingerprint, offerPriceFingerprint);
+});
+

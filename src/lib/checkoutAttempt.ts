@@ -8,6 +8,7 @@ export interface CheckoutRequest {
     listingId: string;
     quantity: number;
     unitPricePesewas: number;
+    offerId?: string;
   }[];
 }
 
@@ -44,7 +45,7 @@ function storageKey(customerUid: string): string {
 
 export function fingerprintCheckoutRequest(request: CheckoutRequest): string {
   const items = [...request.items]
-    .map((item) => [item.listingId, item.quantity, item.unitPricePesewas] as const)
+    .map((item) => [item.listingId, item.quantity, item.unitPricePesewas, item.offerId ?? null] as const)
     .sort(([listingA], [listingB]) => listingA.localeCompare(listingB));
 
   return JSON.stringify([

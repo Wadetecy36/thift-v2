@@ -1,6 +1,7 @@
 import React from 'react';
 import { Camera, Heart, MapPin } from 'lucide-react';
 import { motion } from 'motion/react';
+import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { resolveProductConditionGrade } from '../lib/conditionSystem';
 import { formatCedi } from '../lib/format';
@@ -24,12 +25,14 @@ export function ProductCard({
     getBuyerOfferForProduct,
     isProductReservedForAnotherBuyer,
   } = useMarketplace();
+  const { user: firebaseUser } = useFirebaseAuth();
 
   const saved = isInWishlist(product.id);
   const seller = getSellerById(product.sellerId);
   const isSoldOut = product.stock <= 0 || product.active === false;
   const reservedForOther = isProductReservedForAnotherBuyer(product.id);
   const buyerOffer = getBuyerOfferForProduct(product.id);
+  const isOwnListing = Boolean(firebaseUser && product.sellerId === firebaseUser.uid);
   const primaryPhoto = product.images?.[0] || product.imageUrl;
   const photoCount = product.images?.length ?? (product.imageUrl ? 1 : 0);
   const conditionGrade = resolveProductConditionGrade(product);
@@ -60,7 +63,7 @@ export function ProductCard({
   };
 
   const offerControl =
-    !isSoldOut && !reservedForOther && product.negotiable ? (
+    !isSoldOut && !reservedForOther && product.negotiable && !isOwnListing ? (
       buyerOffer &&
       !buyerOffer.consumedByOrderRef &&
       buyerOffer.status !== 'Rejected' &&

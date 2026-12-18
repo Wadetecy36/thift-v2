@@ -36,6 +36,10 @@ export function CheckoutPage() {
     placeDemoOrder,
     catalogSource,
     clearCart,
+    offers,
+    offersLoading,
+    refreshOffers,
+    refreshStorefrontCatalog,
   } = useMarketplace();
   const { user: firebaseUser, loading: authLoading } = useFirebaseAuth();
   const { navigate } = useRouter();
@@ -111,11 +115,35 @@ export function CheckoutPage() {
     })
     .filter((x): x is NonNullable<typeof x> => x !== null);
   const checkoutSubtotal = isSupabaseCheckout
-    ? detailedItems.reduce((sum, item) => sum + item.product.price * item.quantity, 0)
+    ? detailedItems.reduce(
+        (sum, item) => sum + (item.agreedPrice ?? item.product.price) * item.quantity,
+        0
+      )
     : cartSubtotal;
   const hasMissingListings = isSupabaseCheckout && detailedItems.length !== cart.length;
-  const hasOfferPricedItems = isSupabaseCheckout &&
-    detailedItems.some((item) => item.offerId || item.agreedPrice !== undefined);
+  const invalidOfferItem = isSupabaseCheckout
+    ? detailedItems.find((item) => {
+        if (!item.offerId && item.agreedPrice === undefined) return false;
+        if (
+          !item.offerId ||
+          item.agreedPrice === undefined ||
+          item.agreedPrice <= 0 ||
+          item.quantity !== 1
+        ) {
+          return true;
+        }
+        if (offersLoading || !firebaseUser) return false;
+        const matchedOffer = offers.find((o) => o.id === item.offerId);
+        return (
+          !matchedOffer ||
+          matchedOffer.productId !== item.productId ||
+          matchedOffer.buyerId !== firebaseUser.uid ||
+          matchedOffer.status !== 'Accepted' ||
+          Boolean(matchedOffer.consumedByOrderRef) ||
+          matchedOffer.agreedPrice !== item.agreedPrice
+        );
+      })
+    : undefined;
 
   if (detailedItems.length === 0) {
     return (
@@ -143,7 +171,12 @@ export function CheckoutPage() {
     deliveryAddress,
     deliveryInstructions,
     total,
-    items: detailedItems.map((item) => [item.productId, item.quantity, item.product.price]),
+    items: detailedItems.map((item) => [
+      item.productId,
+      item.quantity,
+      item.agreedPrice ?? item.product.price,
+      item.offerId ?? null,
+    ]),
   });
   const hasConfirmedDetails = confirmedDetailsKey === checkoutConfirmationKey;
   const checkoutRequestFingerprint = fingerprintCheckoutRequest({
@@ -155,7 +188,8 @@ export function CheckoutPage() {
     items: detailedItems.map((item) => ({
       listingId: item.productId,
       quantity: item.quantity,
-      unitPricePesewas: parseGhsToPesewas(item.product.price) ?? -1,
+      unitPricePesewas: parseGhsToPesewas(item.agreedPrice ?? item.product.price) ?? -1,
+      offerId: item.offerId,
     })),
   });
 
@@ -171,8 +205,8 @@ export function CheckoutPage() {
     if (isSupabaseCheckout && !firebaseUser) {
       next.account = 'Sign in with your THRIFTED account to place a COD order.';
     }
-    if (isSupabaseCheckout && hasOfferPricedItems) {
-      next.offer = 'Offer-priced cart items are not available for production checkout yet.';
+    if (invalidOfferItem) {
+      next.offer = `The agreed offer for "${invalidOfferItem.product.title}" is no longer valid or already used. Remove it from your cart to continue.`;
     }
     if (hasMissingListings) {
       next.items = 'A cart listing is no longer available. Review your cart before placing the order.';
@@ -234,6 +268,8 @@ export function CheckoutPage() {
         });
         clearCheckoutAttempt(window.localStorage, firebaseUser.uid);
         clearCart();
+        void refreshOffers();
+        void refreshStorefrontCatalog();
         navigate(`/order-confirmation/${encodeURIComponent(order.order_reference)}`);
       } else {
         const order = placeDemoOrder({
