@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { ArrowRight, Check, Clock, Handshake, ShoppingBag, X } from 'lucide-react';
+import { ArrowRight, Check, Clock, Handshake, RefreshCw, ShoppingBag, X } from 'lucide-react';
 import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { formatCedi, formatRelativeDate } from '../lib/format';
+import { getOfferTurnDescriptor } from '../lib/marketplaceRules';
 import { Link, useRouter } from '../lib/router';
 import { ProductMedia } from '../components/ProductMedia';
 
@@ -124,17 +125,34 @@ export function OffersPage() {
           </p>
         </div>
 
-        <Link
-          to="/seller/dashboard"
-          className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-brand-border bg-brand-surface text-xs font-semibold text-brand-ink hover:border-brand-green whitespace-nowrap self-start sm:self-auto"
-        >
-          Switch to Seller Incoming Offers
-          {pendingSellerOffersCount > 0 && (
-            <span className="px-1.5 py-0.5 rounded bg-brand-green text-white tabular-nums">
-              {pendingSellerOffersCount}
-            </span>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          {catalogSource === 'supabase' && (
+            <button
+              type="button"
+              onClick={() => void refreshOffers()}
+              disabled={offersLoading}
+              aria-label="Refresh offers"
+              className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-brand-border bg-brand-surface text-xs font-semibold text-brand-ink hover:border-brand-green cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 text-brand-green ${offersLoading ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              Sync
+            </button>
           )}
-        </Link>
+          <Link
+            to="/seller/dashboard"
+            className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-brand-border bg-brand-surface text-xs font-semibold text-brand-ink hover:border-brand-green whitespace-nowrap"
+          >
+            Switch to Seller Incoming Offers
+            {pendingSellerOffersCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded bg-brand-green text-white tabular-nums">
+                {pendingSellerOffersCount}
+              </span>
+            )}
+          </Link>
+        </div>
       </div>
 
       {catalogSource === 'supabase' && offersError && (
@@ -178,7 +196,8 @@ export function OffersPage() {
             const seller = getSellerById(offer.sellerId);
             const isOutOfStock = !product || product.stock <= 0 || product.active === false;
             const reservedOther = product ? isProductReservedForAnotherBuyer(product.id) : false;
-            const awaitingBuyer = offer.status === 'Countered' && offer.lastActionBy === 'seller';
+            const turn = getOfferTurnDescriptor(offer);
+            const awaitingBuyer = offer.status === 'Countered' && turn.buyerCanAct;
             const isBusy = busyOfferId === offer.id;
             const canReOffer =
               (offer.status === 'Rejected' || offer.status === 'Withdrawn' || offer.status === 'Expired') &&
@@ -212,6 +231,11 @@ export function OffersPage() {
                         <span className={`px-2 py-0.5 rounded text-xs font-bold ${statusTone(offer.status)}`}>
                           {offer.status}
                         </span>
+                        {turn.buyerCanAct && turn.isOpen && (
+                          <span className="px-2 py-0.5 rounded bg-brand-green-soft text-brand-green-dark text-[11px] font-bold">
+                            Your turn to act
+                          </span>
+                        )}
                         <span className="text-xs text-brand-muted">
                           Updated {formatRelativeDate(offer.updatedAt)}
                         </span>
@@ -339,7 +363,7 @@ export function OffersPage() {
                   <div className="flex items-center justify-between gap-3 text-xs">
                     <span className="inline-flex items-center gap-1.5 text-brand-muted">
                       <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-                      Waiting for seller response
+                      {turn.buyerLabel}
                     </span>
                     <button
                       type="button"

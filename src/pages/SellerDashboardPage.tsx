@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Check, Eye, Handshake, Info, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Check, Eye, Handshake, Info, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 import { DEMO_SELLER_ID, useMarketplace } from '../context/MarketplaceContext';
 import { formatCedi, formatRelativeDate } from '../lib/format';
+import { getOfferTurnDescriptor } from '../lib/marketplaceRules';
 import { Link } from '../lib/router';
 import { getSwatchLabel } from '../lib/swatches';
 import { ProductMedia } from '../components/ProductMedia';
@@ -251,9 +252,26 @@ export function SellerDashboardPage() {
               </p>
             </div>
           </div>
-          <span className="text-xs font-semibold text-brand-muted tabular-nums">
-            {sortedOffers.length} {sortedOffers.length === 1 ? 'negotiation' : 'negotiations'}
-          </span>
+          <div className="flex items-center gap-3">
+            {catalogSource === 'supabase' && (
+              <button
+                type="button"
+                onClick={() => void refreshOffers()}
+                disabled={offersLoading}
+                aria-label="Sync incoming offers"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-brand-border bg-brand-cream hover:border-brand-green text-xs font-semibold text-brand-ink cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 text-brand-green ${offersLoading ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                Sync
+              </button>
+            )}
+            <span className="text-xs font-semibold text-brand-muted tabular-nums">
+              {sortedOffers.length} {sortedOffers.length === 1 ? 'negotiation' : 'negotiations'}
+            </span>
+          </div>
         </div>
 
         {catalogSource === 'supabase' && offersError && (
@@ -283,13 +301,13 @@ export function SellerDashboardPage() {
           <div className="divide-y divide-brand-border">
             {sortedOffers.map((offer) => {
               const product = getProductById(offer.productId);
-              const isOpen = offer.status === 'Pending' || offer.status === 'Countered';
+              const turn = getOfferTurnDescriptor(offer);
+              const isOpen = turn.isOpen;
               const listingAvailable = Boolean(
                 product && product.stock > 0 && product.active !== false
               );
               const canRespond = isOpen && listingAvailable;
-              const awaitingSellerTurn =
-                catalogSource === 'local' || offer.lastActionBy === 'buyer';
+              const awaitingSellerTurn = turn.sellerCanAct;
               const isBusy = busyOfferId === offer.id;
 
               return (
@@ -311,13 +329,18 @@ export function SellerDashboardPage() {
                             className={`px-2 py-0.5 rounded text-[11px] font-bold ${
                               offer.status === 'Accepted'
                                 ? 'bg-brand-green-soft text-brand-green-dark'
-                                : offer.status === 'Pending'
+                                : offer.status === 'Pending' || offer.status === 'Countered'
                                   ? 'bg-brand-orange/15 text-brand-ink'
                                   : 'bg-brand-stone text-brand-muted'
                             }`}
                           >
                             {offer.status}
                           </span>
+                          {canRespond && awaitingSellerTurn && (
+                            <span className="px-2 py-0.5 rounded bg-brand-green-soft text-brand-green-dark text-[11px] font-bold">
+                              Your turn to respond
+                            </span>
+                          )}
                           <span className="text-xs text-brand-muted">
                             Buyer: <strong className="text-brand-ink">{offer.buyerName}</strong> ·{' '}
                             {formatRelativeDate(offer.updatedAt)}
@@ -337,7 +360,17 @@ export function SellerDashboardPage() {
                         </p>
                         {canRespond && !awaitingSellerTurn && (
                           <p className="text-xs text-brand-muted">
-                            Counteroffer sent — waiting for buyer response.
+                            {turn.sellerLabel}
+                            {catalogSource === 'local' && (
+                              <>
+                                {' '}
+                                (
+                                <Link to="/offers" className="text-brand-green font-semibold hover:underline">
+                                  Respond as buyer in Offers view
+                                </Link>
+                                )
+                              </>
+                            )}
                           </p>
                         )}
                       </div>

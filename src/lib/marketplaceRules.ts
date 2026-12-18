@@ -78,6 +78,104 @@ export function hasOpenBuyerNegotiation(
   );
 }
 
+export interface OfferTurnDescriptor {
+  isOpen: boolean;
+  buyerCanAct: boolean;
+  sellerCanAct: boolean;
+  activeActorTurn: 'buyer' | 'seller' | null;
+  buyerLabel: string;
+  sellerLabel: string;
+}
+
+export function getOfferTurnDescriptor(
+  offer: Pick<Offer, 'status' | 'lastActionBy' | 'history' | 'consumedByOrderRef'>
+): OfferTurnDescriptor {
+  const hasCounterHistory = offer.history.some((ev) => ev.action === 'countered');
+
+  if (offer.status === 'Pending') {
+    const sellerCanAct = offer.lastActionBy === 'buyer';
+    return {
+      isOpen: true,
+      buyerCanAct: !sellerCanAct,
+      sellerCanAct,
+      activeActorTurn: sellerCanAct ? 'seller' : 'buyer',
+      buyerLabel: hasCounterHistory
+        ? 'Counteroffer sent — waiting for seller response'
+        : 'Waiting for seller response',
+      sellerLabel: hasCounterHistory
+        ? 'Your turn — buyer sent a counteroffer'
+        : 'Your turn — new buyer offer',
+    };
+  }
+
+  if (offer.status === 'Countered') {
+    const buyerCanAct = offer.lastActionBy === 'seller';
+    return {
+      isOpen: true,
+      buyerCanAct,
+      sellerCanAct: !buyerCanAct,
+      activeActorTurn: buyerCanAct ? 'buyer' : 'seller',
+      buyerLabel: buyerCanAct
+        ? 'Your turn — seller sent a counteroffer'
+        : 'Waiting for seller response',
+      sellerLabel: buyerCanAct
+        ? 'Counteroffer sent — waiting for buyer response'
+        : 'Your turn — buyer sent a counteroffer',
+    };
+  }
+
+  if (offer.status === 'Accepted') {
+    return {
+      isOpen: false,
+      buyerCanAct: !offer.consumedByOrderRef,
+      sellerCanAct: false,
+      activeActorTurn: offer.consumedByOrderRef ? null : 'buyer',
+      buyerLabel: offer.consumedByOrderRef
+        ? 'Order placed at agreed price'
+        : 'Accepted — ready for COD checkout',
+      sellerLabel: offer.consumedByOrderRef
+        ? 'Order placed at agreed price'
+        : 'Accepted — awaiting buyer checkout',
+    };
+  }
+
+  if (offer.status === 'Rejected') {
+    const buyerDeclinedCounter = offer.lastActionBy === 'buyer';
+    return {
+      isOpen: false,
+      buyerCanAct: false,
+      sellerCanAct: false,
+      activeActorTurn: null,
+      buyerLabel: buyerDeclinedCounter
+        ? 'You declined the seller counteroffer'
+        : 'Seller declined this offer',
+      sellerLabel: buyerDeclinedCounter
+        ? 'Buyer declined your counteroffer'
+        : 'You declined this offer',
+    };
+  }
+
+  if (offer.status === 'Withdrawn') {
+    return {
+      isOpen: false,
+      buyerCanAct: false,
+      sellerCanAct: false,
+      activeActorTurn: null,
+      buyerLabel: 'Offer withdrawn by you',
+      sellerLabel: 'Offer withdrawn by buyer',
+    };
+  }
+
+  return {
+    isOpen: false,
+    buyerCanAct: false,
+    sellerCanAct: false,
+    activeActorTurn: null,
+    buyerLabel: 'Offer closed — item no longer available',
+    sellerLabel: 'Offer closed — item no longer available',
+  };
+}
+
 export interface RuleResult<T = undefined> {
   ok: boolean;
   reason?: string;

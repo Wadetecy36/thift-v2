@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { DEFAULT_NOTIFICATION_PREFERENCES } from '../src/lib/marketplaceRules';
+import {
+  mergeToastQueue,
+  NotificationToastTracker,
+  shouldDisplayToastOnRoute,
+} from '../src/lib/notificationToasts';
 import {
   applyMarkAllNotificationsRead,
   applyMarkNotificationRead,
@@ -441,3 +447,179 @@ test('createRealtimeNotificationsSubscriber ignores late token resolution after 
 
   assert.equal(channelCreated, false);
 });
+
+test('NotificationToastTracker suppresses historical baseline notifications and deduplicates Realtime + polling deliveries', () => {
+  const tracker = new NotificationToastTracker();
+  const historicalUnread = mapDbNotificationToApp(
+    makeDbNotification({
+      id: NOTIFICATION_ID_1,
+      recipient_uid: 'buyer-uid-1',
+      is_read: false,
+      created_at: '2026-12-17T10:00:00.000Z',
+    })
+  );
+
+  // Before baseline is seeded, polling bulk diffs emit nothing
+  assert.deepEqual(
+    tracker.collectNewToasts('buyer-uid-1', [historicalUnread], {
+      enforceRecipientUid: true,
+      prefs: DEFAULT_NOTIFICATION_PREFERENCES,
+      pathname: '/offers',
+    }),
+    []
+  );
+
+  // Initial baseline seeding records historical unread IDs without popping toasts
+  tracker.seedBaseline('buyer-uid-1', [historicalUnread]);
+  assert.equal(tracker.isBaselineSeeded(), true);
+  assert.equal(tracker.hasSeen(NOTIFICATION_ID_1), true);
+
+  // New live counteroffer notification triggers exactly one toast
+  const liveCounter = mapDbNotificationToApp(
+    makeDbNotification({
+      id: NOTIFICATION_ID_2,
+      recipient_uid: 'buyer-uid-1',
+      type: 'offer_countered',
+      is_read: false,
+      created_at: '2026-12-17T12:05:00.000Z',
+    })
+  );
+
+  const firstRealtime = tracker.collectRealtimeInsertToast('buyer-uid-1', liveCounter, {
+    enforceRecipientUid: true,
+    prefs: DEFAULT_NOTIFICATION_PREFERENCES,
+    pathname: '/shop',
+  });
+  assert.equal(firstRealtime?.id, NOTIFICATION_ID_2);
+  assert.equal(getNotificationTargetRoute(firstRealtime!), '/offers');
+
+  // Re-delivery via duplicate Realtime event or fallback polling does NOT create duplicate toast
+  const duplicateRealtime = tracker.collectRealtimeInsertToast('buyer-uid-1', liveCounter, {
+    enforceRecipientUid: true,
+    prefs: DEFAULT_NOTIFICATION_PREFERENCES,
+    pathname: '/shop',
+  });
+  assert.equal(duplicateRealtime, null);
+
+  const pollingAfterRealtime = tracker.collectNewToasts(
+    'buyer-uid-1',
+    [liveCounter, historicalUnread],
+    {
+      enforceRecipientUid: true,
+      prefs: DEFAULT_NOTIFICATION_PREFERENCES,
+      pathname: '/shop',
+    }
+  );
+  assert.deepEqual(pollingAfterRealtime, []);
+});
+
+test('NotificationToastTracker enforces account-switch isolation, preferences, and checkout-safe suppression', () => {
+  const tracker = new NotificationToastTracker();
+  tracker.seedBaseline('seller-uid-1', []);
+
+  // Cross-account notification is ignored even if delivered while seller is active
+  const wrongUserNotification = mapDbNotificationToApp(
+    makeDbNotification({
+      id: NOTIFICATION_ID_1,
+      recipient_uid: 'buyer-uid-2',
+      recipient_role: 'buyer',
+      type: 'offer_accepted',
+      is_read: false,
+    })
+  );
+  assert.equal(
+    tracker.collectRealtimeInsertToast('seller-uid-1', wrongUserNotification, {
+      enforceRecipientUid: true,
+      prefs: DEFAULT_NOTIFICATION_PREFERENCES,
+      pathname: '/seller/dashboard',
+    }),
+    null
+  );
+
+  // Checkout route suppresses popup but still remembers ID so it does not replay post-checkout
+  assert.equal(shouldDisplayToastOnRoute('/checkout'), false);
+  assert.equal(shouldDisplayToastOnRoute('/offers'), true);
+
+  const sellerNewOffer = mapDbNotificationToApp(
+    makeDbNotification({
+      id: NOTIFICATION_ID_2,
+      recipient_uid: 'seller-uid-1',
+      recipient_role: 'seller',
+      type: 'offer_received',
+      title: 'New offer received',
+      is_read: false,
+    })
+  );
+  assert.equal(
+    tracker.collectRealtimeInsertToast('seller-uid-1', sellerNewOffer, {
+      enforceRecipientUid: true,
+      prefs: DEFAULT_NOTIFICATION_PREFERENCES,
+      pathname: '/checkout',
+    }),
+    null
+  );
+  assert.equal(tracker.hasSeen(NOTIFICATION_ID_2), true);
+
+  // Account switch resets baseline so old user's state never leaks and new user initial load does not toast
+  tracker.reset('buyer-uid-2');
+  assert.equal(tracker.isBaselineSeeded(), false);
+  assert.equal(tracker.hasSeen(NOTIFICATION_ID_2), false);
+  tracker.seedBaseline('buyer-uid-2', [wrongUserNotification]);
+
+  // Fallback polling delivers missed notification once when baseline is seeded and Realtime missed it
+  const missedOrderUpdate = mapDbNotificationToApp(
+    makeDbNotification({
+      id: '91000000-0000-0000-0000-000000000003',
+      recipient_uid: 'buyer-uid-2',
+      recipient_role: 'buyer',
+      type: 'order_dispatched',
+      entity_type: 'order',
+      entity_id: ORDER_ID,
+      entity_ref: 'THR-20261217-ABCD1234EFGH5678',
+      offer_id: null,
+      order_id: ORDER_ID,
+      is_read: false,
+      created_at: '2026-12-17T12:20:00.000Z',
+    })
+  );
+  const polled = tracker.collectNewToasts('buyer-uid-2', [missedOrderUpdate, wrongUserNotification], {
+    enforceRecipientUid: true,
+    prefs: DEFAULT_NOTIFICATION_PREFERENCES,
+    pathname: '/shop',
+  });
+  assert.equal(polled.length, 1);
+  assert.equal(polled[0]?.id, missedOrderUpdate.id);
+  assert.equal(getNotificationTargetRoute(polled[0]!), '/order-confirmation/THR-20261217-ABCD1234EFGH5678');
+
+  // Respects user opt-out for order updates
+  const mutedOrderUpdate = mapDbNotificationToApp(
+    makeDbNotification({
+      id: '91000000-0000-0000-0000-000000000004',
+      recipient_uid: 'buyer-uid-2',
+      recipient_role: 'buyer',
+      type: 'order_delivered',
+      entity_type: 'order',
+      entity_id: ORDER_ID,
+      offer_id: null,
+      order_id: ORDER_ID,
+      is_read: false,
+    })
+  );
+  assert.equal(
+    tracker.collectRealtimeInsertToast('buyer-uid-2', mutedOrderUpdate, {
+      enforceRecipientUid: true,
+      prefs: { ...DEFAULT_NOTIFICATION_PREFERENCES, orderUpdates: false },
+      pathname: '/shop',
+    }),
+    null
+  );
+
+  // Queue cap & deduplication
+  const queue = mergeToastQueue([missedOrderUpdate], [missedOrderUpdate, sellerNewOffer], 2);
+  assert.equal(queue.length, 2);
+  assert.deepEqual(
+    queue.map((q) => q.id),
+    [missedOrderUpdate.id, sellerNewOffer.id]
+  );
+});
+

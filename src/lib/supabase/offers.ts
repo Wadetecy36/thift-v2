@@ -4,6 +4,11 @@ import type { Offer, OfferEvent, OfferStatus } from '../../types/marketplace';
 import { parseGhsToPesewas } from '../inventoryMath';
 import { getFirebaseAuth } from '../firebase/client';
 import { getSupabaseClient } from './client';
+import type {
+  RealtimeChannelLike,
+  RealtimeClientLike,
+  RealtimeSubscriptionStatus,
+} from './notifications';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_OFFER_MESSAGE_LENGTH = 500;
@@ -108,6 +113,17 @@ export function mapDbOfferToOffer(row: DbOfferRow, events: readonly DbOfferEvent
   };
 }
 
+export function upsertOfferItem(list: readonly Offer[], incoming: Offer): Offer[] {
+  const withoutDuplicate = list.filter((item) => item.id !== incoming.id);
+  return [incoming, ...withoutDuplicate].sort(
+    (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+  );
+}
+
+export function removeOfferItem(list: readonly Offer[], offerId: string): Offer[] {
+  return list.filter((item) => item.id !== offerId);
+}
+
 type FirebaseIdentity = Pick<User, 'uid'>;
 
 export interface OffersBackend {
@@ -159,6 +175,21 @@ export function createOffersService(dependencies: OffersServiceDependencies) {
       const user = requireSignedInUser();
       const rows = await dependencies.backend.listUserOffers(user.uid);
       return rows.map((row) => mapDbOfferToOffer(row, row.offer_events ?? []));
+    },
+
+    async fetchOfferById(offerId: string): Promise<Offer | null> {
+      const user = requireSignedInUser();
+      if (!UUID_PATTERN.test(offerId)) {
+        return null;
+      }
+      const hydrated = await dependencies.backend.fetchOfferWithEvents(offerId);
+      if (!hydrated) {
+        return null;
+      }
+      if (hydrated.buyer_uid !== user.uid && hydrated.seller_uid !== user.uid) {
+        return null;
+      }
+      return mapDbOfferToOffer(hydrated, hydrated.offer_events ?? []);
     },
 
     async fetchReservedListingIds(): Promise<string[]> {
@@ -237,6 +268,154 @@ export function createOffersService(dependencies: OffersServiceDependencies) {
   };
 }
 
+export interface RealtimeOffersEventHandlers {
+  uid: string;
+  getIdToken: () => Promise<string | null>;
+  onOfferChange: (offerId: string, eventType: 'INSERT' | 'UPDATE' | 'DELETE') => void;
+  onOfferEventInsert?: (offerId: string, event: OfferEvent) => void;
+  onStatusChange?: (status: RealtimeSubscriptionStatus) => void;
+}
+
+export function createRealtimeOffersSubscriber(client: RealtimeClientLike) {
+  return function subscribeToUserOffers(
+    handlers: RealtimeOffersEventHandlers
+  ): () => Promise<void> {
+    const cleanUid = handlers.uid.trim();
+    if (!cleanUid) {
+      return async () => {};
+    }
+
+    let disposed = false;
+    let activeChannel: RealtimeChannelLike | null = null;
+
+    const handleOfferPayload = (payload: {
+      eventType: string;
+      new?: Record<string, unknown>;
+      old?: Record<string, unknown>;
+    }) => {
+      if (disposed) return;
+
+      if (
+        (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') &&
+        payload.new
+      ) {
+        const row = payload.new as Partial<DbOfferRow>;
+        if (row.buyer_uid !== cleanUid && row.seller_uid !== cleanUid) return;
+        if (typeof row.id === 'string' && UUID_PATTERN.test(row.id)) {
+          handlers.onOfferChange(row.id, payload.eventType);
+        }
+        return;
+      }
+
+      if (payload.eventType === 'DELETE' && payload.old) {
+        const row = payload.old as Partial<DbOfferRow>;
+        if (
+          (typeof row.buyer_uid === 'string' || typeof row.seller_uid === 'string') &&
+          row.buyer_uid !== cleanUid &&
+          row.seller_uid !== cleanUid
+        ) {
+          return;
+        }
+        if (typeof row.id === 'string' && UUID_PATTERN.test(row.id)) {
+          handlers.onOfferChange(row.id, 'DELETE');
+        }
+      }
+    };
+
+    const handleOfferEventPayload = (payload: {
+      eventType: string;
+      new?: Record<string, unknown>;
+    }) => {
+      if (disposed || payload.eventType !== 'INSERT' || !payload.new) return;
+      const row = payload.new as Partial<DbOfferEventRow>;
+      if (
+        typeof row.offer_id === 'string' &&
+        UUID_PATTERN.test(row.offer_id) &&
+        typeof row.id === 'string' &&
+        typeof row.action === 'string' &&
+        typeof row.amount_pesewas === 'number' &&
+        typeof row.created_at === 'string'
+      ) {
+        handlers.onOfferEventInsert?.(
+          row.offer_id,
+          mapDbOfferEvent(row as DbOfferEventRow)
+        );
+      }
+    };
+
+    void (async () => {
+      try {
+        const token = await handlers.getIdToken();
+        if (disposed) return;
+        await client.realtime.setAuth(token);
+        if (disposed) return;
+
+        const channel = client
+          .channel(`offers:${cleanUid}`)
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'offers',
+              filter: `buyer_uid=eq.${cleanUid}`,
+            },
+            handleOfferPayload
+          )
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'offers',
+              filter: `seller_uid=eq.${cleanUid}`,
+            },
+            handleOfferPayload
+          )
+          .on(
+            'postgres_changes',
+            {
+              event: 'INSERT',
+              schema: 'public',
+              table: 'offer_events',
+            },
+            handleOfferEventPayload
+          )
+          .subscribe((status) => {
+            if (disposed) return;
+            if (
+              status === 'SUBSCRIBED' ||
+              status === 'CHANNEL_ERROR' ||
+              status === 'TIMED_OUT' ||
+              status === 'CLOSED'
+            ) {
+              handlers.onStatusChange?.(status);
+            }
+          });
+
+        if (disposed) {
+          await client.removeChannel(channel);
+          return;
+        }
+        activeChannel = channel;
+      } catch {
+        if (!disposed) {
+          handlers.onStatusChange?.('CHANNEL_ERROR');
+        }
+      }
+    })();
+
+    return async () => {
+      disposed = true;
+      const channelToRemove = activeChannel;
+      activeChannel = null;
+      if (channelToRemove) {
+        await client.removeChannel(channelToRemove);
+      }
+    };
+  };
+}
+
 const defaultOffersService = createOffersService({
   getCurrentUser: () => getFirebaseAuth().currentUser,
   backend: {
@@ -310,6 +489,7 @@ const defaultOffersService = createOffersService({
 });
 
 export const fetchUserOffers = () => defaultOffersService.fetchUserOffers();
+export const fetchOfferById = (offerId: string) => defaultOffersService.fetchOfferById(offerId);
 export const fetchReservedListingIds = () => defaultOffersService.fetchReservedListingIds();
 export const createListingOffer = (
   listingId: string,
@@ -328,3 +508,11 @@ export const closeListingOffer = (
   action: 'reject' | 'withdraw',
   message?: string
 ) => defaultOffersService.closeListingOffer(offerId, action, message);
+
+export function subscribeToUserOffers(
+  handlers: RealtimeOffersEventHandlers
+): () => Promise<void> {
+  const client = getSupabaseClient();
+  const subscribe = createRealtimeOffersSubscriber(client as unknown as RealtimeClientLike);
+  return subscribe(handlers);
+}

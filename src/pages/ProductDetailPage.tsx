@@ -20,6 +20,7 @@ import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 import { DEMO_SELLER_ID, useMarketplace } from '../context/MarketplaceContext';
 import { resolveProductConditionGrade } from '../lib/conditionSystem';
 import { formatCedi, formatRelativeDate } from '../lib/format';
+import { getOfferTurnDescriptor } from '../lib/marketplaceRules';
 import { getSimilarProducts } from '../lib/recommendations';
 import { Link, useRouter } from '../lib/router';
 import { getSwatchLabel } from '../lib/swatches';
@@ -385,15 +386,30 @@ export function ProductDetailPage({ productId }: { productId: string }) {
             </div>
           </div>
 
-          {/* Live Negotiation Callout (if buyer has an active offer on this item) */}
+          {/* Live Negotiation Callout (if buyer has an active or recent offer on this item) */}
           {buyerOffer && !buyerOffer.consumedByOrderRef && (
             <div className="rounded-xl bg-brand-cream border border-brand-border p-3.5 space-y-2 text-xs">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-brand-ink">Your negotiation: {buyerOffer.status}</span>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-bold text-brand-ink">Your negotiation: {buyerOffer.status}</span>
+                  {buyerOffer.status === 'Countered' && buyerOffer.lastActionBy === 'seller' && (
+                    <span className="px-1.5 py-0.5 rounded bg-brand-green-soft text-brand-green-dark text-[11px] font-bold">
+                      Your turn
+                    </span>
+                  )}
+                </div>
                 <Link to="/offers" className="font-semibold text-brand-green hover:underline">
                   View history
                 </Link>
               </div>
+              {buyerOffer.status !== 'Countered' && !hasAgreedOffer && (
+                <p className="text-brand-muted">
+                  {getOfferTurnDescriptor(buyerOffer).buyerLabel} ·{' '}
+                  <strong className="text-brand-ink tabular-nums">
+                    {formatCedi(buyerOffer.currentProposedPrice)}
+                  </strong>
+                </p>
+              )}
               {buyerOffer.status === 'Countered' && buyerOffer.lastActionBy === 'seller' && !isOutOfStockCheck(isSoldOut, reservedForOther) && (
                 <div className="flex items-center justify-between gap-2 pt-1">
                   <span className="text-brand-ink">

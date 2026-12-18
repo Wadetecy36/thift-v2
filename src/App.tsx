@@ -9,6 +9,7 @@ import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { LoadingScreen } from './components/LoadingScreen';
 import { MobileBottomNav } from './components/MobileBottomNav';
+import { NotificationToastStack } from './components/NotificationToastStack';
 import { OfferModal } from './components/OfferModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { AccessibilityProvider, useAccessibility } from './context/AccessibilityContext';
@@ -336,6 +337,7 @@ function AppRoutes() {
         <CookiePreferencesModal />
         <CookieConsentBanner />
         <OfflineIndicator />
+        <NotificationToastStack />
         <ToastBanner />
       </div>
     </>
