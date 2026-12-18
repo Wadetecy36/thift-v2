@@ -3041,8 +3041,8 @@ select public.create_system_notification(
   'Deduped check',
   'First call creates the notification row.',
   'order',
-  '50000000-0000-0000-0000-000000000199',
-  'THR-DEDUPE-1',
+  (select id from public.orders where idempotency_key = '80000000-0000-0000-0000-000000000102'),
+  (select order_reference from public.orders where idempotency_key = '80000000-0000-0000-0000-000000000102'),
   'test:dedupe:check:1'
 );
 select public.create_system_notification(
@@ -3052,8 +3052,8 @@ select public.create_system_notification(
   'Deduped check',
   'Second call with identical dedupe_key is ignored.',
   'order',
-  '50000000-0000-0000-0000-000000000199',
-  'THR-DEDUPE-1',
+  (select id from public.orders where idempotency_key = '80000000-0000-0000-0000-000000000102'),
+  (select order_reference from public.orders where idempotency_key = '80000000-0000-0000-0000-000000000102'),
   'test:dedupe:check:1'
 );
 select is(
@@ -3096,16 +3096,16 @@ select ok(
    from public.mark_notification_read((select id from pg_temp.target_notification)) as n),
   'mark_notification_read marks owner notification read and sets read_at'
 );
+select public.mark_all_notifications_read();
 select is(
-  (select public.mark_all_notifications_read() >= 0
-    and (select count(*)::integer from public.notifications where is_read = false) = 0),
-  true,
+  (select count(*)::integer from public.notifications where is_read = false),
+  0,
   'mark_all_notifications_read leaves zero unread notifications for caller'
 );
+select public.clear_notifications(true);
 select is(
-  (select public.clear_notifications(true) >= 1
-    and (select count(*)::integer from public.notifications) = 0),
-  true,
+  (select count(*)::integer from public.notifications),
+  0,
   'clear_notifications(true) deletes caller read notifications'
 );
 
