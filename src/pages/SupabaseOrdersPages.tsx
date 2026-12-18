@@ -1,15 +1,27 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, CheckCircle2, MapPin, Package, Receipt } from 'lucide-react';
 import { useFirebaseAuth } from '../context/FirebaseAuthContext';
+import { useMarketplace } from '../context/MarketplaceContext';
 import { formatCedi, formatRelativeDate } from '../lib/format';
+import { getFirebaseAuth } from '../lib/firebase/client';
+import { createRealtimePollingController } from '../lib/realtime/backoff';
+import { realtimeDiagnostics } from '../lib/realtime/diagnostics';
 import { Link } from '../lib/router';
+import type { RealtimeSubscriptionStatus } from '../lib/supabase/notifications';
 import {
+  applyOptimisticOrderStatus,
+  fetchAdminOrderById,
   fetchAdminOrders,
+  fetchCustomerOrderById,
   fetchCustomerOrderByReference,
   fetchCustomerOrders,
+  fetchSellerOrderById,
   fetchSellerOrders,
+  rollbackOptimisticOrder,
+  subscribeToUserOrders,
   transitionOrderStatus,
   transitionSellerOrderItems,
+  upsertOrderItem,
   type CustomerOrder,
   type OrderStatus,
 } from '../lib/supabase/orders';
@@ -81,29 +93,46 @@ function OrderLineItems({ order }: { order: CustomerOrder }) {
 
 export function SellerOrdersPanel() {
   const { user, loading: authLoading } = useFirebaseAuth();
+  const { lastOrderSignal } = useMarketplace();
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [realtimeStatus, setRealtimeStatus] = useState<RealtimeSubscriptionStatus | 'idle'>('idle');
+  const ordersRef = useRef<CustomerOrder[]>([]);
+  ordersRef.current = orders;
 
-  const refresh = async () => {
+  const refresh = useCallback(async () => {
     setError(null);
     try {
       setOrders(await fetchSellerOrders());
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not load seller orders.');
     }
-  };
+  }, []);
+
+  const refreshOrderById = useCallback(async (orderId: string) => {
+    try {
+      const updated = await fetchSellerOrderById(orderId);
+      if (updated) {
+        setOrders((current) => upsertOrderItem(current, updated));
+      }
+    } catch {
+      // Next reconnect/backoff poll reconciles
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
     if (authLoading) return;
     if (!user) {
       setOrders([]);
+      setRealtimeStatus('idle');
       setLoading(false);
       return;
     }
 
+    const uid = user.uid;
     void fetchSellerOrders()
       .then((data) => {
         if (active) setOrders(data);
@@ -115,10 +144,65 @@ export function SellerOrdersPanel() {
         if (active) setLoading(false);
       });
 
+    const unsubscribe = subscribeToUserOrders({
+      uid,
+      scope: 'seller',
+      getIdToken: async () => {
+        const current = getFirebaseAuth().currentUser;
+        if (!current || current.uid !== uid) return null;
+        return current.getIdToken(false);
+      },
+      onOrderChange: (orderId, eventType) => {
+        if (!active) return;
+        if (eventType === 'DELETE') {
+          setOrders((current) => current.filter((item) => item.id !== orderId));
+          return;
+        }
+        void refreshOrderById(orderId);
+      },
+      onStatusChange: (status) => {
+        if (!active) return;
+        setRealtimeStatus(status);
+        if (status === 'SUBSCRIBED') {
+          void refresh();
+        }
+      },
+    });
+
+    const handleReconnect = () => {
+      if (active && document.visibilityState === 'visible' && navigator.onLine !== false) {
+        void refresh();
+      }
+    };
+    window.addEventListener('online', handleReconnect);
+    document.addEventListener('visibilitychange', handleReconnect);
+
     return () => {
       active = false;
+      window.removeEventListener('online', handleReconnect);
+      document.removeEventListener('visibilitychange', handleReconnect);
+      void unsubscribe();
     };
-  }, [authLoading, user]);
+  }, [authLoading, user, refresh, refreshOrderById]);
+
+  useEffect(() => {
+    if (!lastOrderSignal || !user) return;
+    void refreshOrderById(lastOrderSignal.orderId);
+  }, [lastOrderSignal, user, refreshOrderById]);
+
+  useEffect(() => {
+    if (!user) return;
+    const controller = createRealtimePollingController({
+      baseDelayMs: 5000,
+      maxDelayMs: 60_000,
+      onPoll: async () => {
+        realtimeDiagnostics.recordPollingFallbackTick();
+        await refresh();
+      },
+    });
+    controller.setHealthy(realtimeStatus === 'SUBSCRIBED');
+    return () => controller.stop();
+  }, [user, realtimeStatus, refresh]);
 
   const advanceItems = async (
     orderId: string,
@@ -126,10 +210,19 @@ export function SellerOrdersPanel() {
   ) => {
     setBusyOrderId(orderId);
     setError(null);
+    const { nextOrders, previousOrder } = applyOptimisticOrderStatus(ordersRef.current, orderId, nextStatus, {
+      sellerUidOnly: user?.uid,
+    });
+    if (previousOrder) {
+      setOrders(nextOrders);
+    }
     try {
       await transitionSellerOrderItems(orderId, nextStatus);
-      await refresh();
+      await refreshOrderById(orderId);
     } catch (cause) {
+      if (previousOrder) {
+        setOrders((current) => rollbackOptimisticOrder(current, orderId, previousOrder));
+      }
       setError(cause instanceof Error ? cause.message : 'Could not update your order items.');
     } finally {
       setBusyOrderId(null);
@@ -140,10 +233,22 @@ export function SellerOrdersPanel() {
     if (!window.confirm('Confirm that the customer paid the full cash-on-delivery amount?')) return;
     setBusyOrderId(order.id);
     setError(null);
+    const { nextOrders, previousOrder } = applyOptimisticOrderStatus(
+      ordersRef.current,
+      order.id,
+      'delivered',
+      { markCodPaid: true }
+    );
+    if (previousOrder) {
+      setOrders(nextOrders);
+    }
     try {
       await transitionOrderStatus(order.id, 'delivered', true);
-      await refresh();
+      await refreshOrderById(order.id);
     } catch (cause) {
+      if (previousOrder) {
+        setOrders((current) => rollbackOptimisticOrder(current, order.id, previousOrder));
+      }
       setError(cause instanceof Error ? cause.message : 'Could not complete the order.');
     } finally {
       setBusyOrderId(null);
@@ -245,19 +350,35 @@ export function SellerOrdersPanel() {
 }
 
 export function AdminOrdersPanel() {
+  const { user } = useFirebaseAuth();
+  const { lastOrderSignal } = useMarketplace();
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [realtimeStatus, setRealtimeStatus] = useState<RealtimeSubscriptionStatus | 'idle'>('idle');
+  const ordersRef = useRef<CustomerOrder[]>([]);
+  ordersRef.current = orders;
 
-  const refresh = async () => {
+  const refresh = useCallback(async () => {
     setError(null);
     try {
       setOrders(await fetchAdminOrders());
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not load orders.');
     }
-  };
+  }, []);
+
+  const refreshOrderById = useCallback(async (orderId: string) => {
+    try {
+      const updated = await fetchAdminOrderById(orderId);
+      if (updated) {
+        setOrders((current) => upsertOrderItem(current, updated));
+      }
+    } catch {
+      // Fallback reconciliation handles transient errors
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -271,10 +392,73 @@ export function AdminOrdersPanel() {
       .finally(() => {
         if (active) setLoading(false);
       });
+
+    if (!user) {
+      return () => {
+        active = false;
+      };
+    }
+
+    const uid = user.uid;
+    const unsubscribe = subscribeToUserOrders({
+      uid,
+      scope: 'admin',
+      getIdToken: async () => {
+        const current = getFirebaseAuth().currentUser;
+        if (!current || current.uid !== uid) return null;
+        return current.getIdToken(false);
+      },
+      onOrderChange: (orderId, eventType) => {
+        if (!active) return;
+        if (eventType === 'DELETE') {
+          setOrders((current) => current.filter((item) => item.id !== orderId));
+          return;
+        }
+        void refreshOrderById(orderId);
+      },
+      onStatusChange: (status) => {
+        if (!active) return;
+        setRealtimeStatus(status);
+        if (status === 'SUBSCRIBED') {
+          void refresh();
+        }
+      },
+    });
+
+    const handleReconnect = () => {
+      if (active && document.visibilityState === 'visible' && navigator.onLine !== false) {
+        void refresh();
+      }
+    };
+    window.addEventListener('online', handleReconnect);
+    document.addEventListener('visibilitychange', handleReconnect);
+
     return () => {
       active = false;
+      window.removeEventListener('online', handleReconnect);
+      document.removeEventListener('visibilitychange', handleReconnect);
+      void unsubscribe();
     };
-  }, []);
+  }, [user, refresh, refreshOrderById]);
+
+  useEffect(() => {
+    if (!lastOrderSignal || !user) return;
+    void refreshOrderById(lastOrderSignal.orderId);
+  }, [lastOrderSignal, user, refreshOrderById]);
+
+  useEffect(() => {
+    if (!user) return;
+    const controller = createRealtimePollingController({
+      baseDelayMs: 5000,
+      maxDelayMs: 60_000,
+      onPoll: async () => {
+        realtimeDiagnostics.recordPollingFallbackTick();
+        await refresh();
+      },
+    });
+    controller.setHealthy(realtimeStatus === 'SUBSCRIBED');
+    return () => controller.stop();
+  }, [user, realtimeStatus, refresh]);
 
   const updateStatus = async (order: CustomerOrder, nextStatus: OrderStatus) => {
     const codCollected = nextStatus === 'delivered';
@@ -287,10 +471,22 @@ export function AdminOrdersPanel() {
 
     setBusyOrderId(order.id);
     setError(null);
+    const { nextOrders, previousOrder } = applyOptimisticOrderStatus(
+      ordersRef.current,
+      order.id,
+      nextStatus,
+      { markCodPaid: codCollected }
+    );
+    if (previousOrder) {
+      setOrders(nextOrders);
+    }
     try {
       await transitionOrderStatus(order.id, nextStatus, codCollected);
-      await refresh();
+      await refreshOrderById(order.id);
     } catch (cause) {
+      if (previousOrder) {
+        setOrders((current) => rollbackOptimisticOrder(current, order.id, previousOrder));
+      }
       setError(cause instanceof Error ? cause.message : 'Could not update order status.');
     } finally {
       setBusyOrderId(null);
@@ -391,10 +587,33 @@ export function AdminOrdersPanel() {
 
 export function SupabaseOrdersPage() {
   const { user, loading: authLoading } = useFirebaseAuth();
+  const { lastOrderSignal } = useMarketplace();
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
+  const [realtimeStatus, setRealtimeStatus] = useState<RealtimeSubscriptionStatus | 'idle'>('idle');
+  const ordersRef = useRef<CustomerOrder[]>([]);
+  ordersRef.current = orders;
+
+  const refreshAll = useCallback(async () => {
+    try {
+      setOrders(await fetchCustomerOrders());
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not load your orders.');
+    }
+  }, []);
+
+  const refreshOrderById = useCallback(async (orderId: string) => {
+    try {
+      const updated = await fetchCustomerOrderById(orderId);
+      if (updated) {
+        setOrders((current) => upsertOrderItem(current, updated));
+      }
+    } catch {
+      // Fallback reconciliation handles transient errors
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -402,9 +621,11 @@ export function SupabaseOrdersPage() {
     if (!user) {
       setLoading(false);
       setOrders([]);
+      setRealtimeStatus('idle');
       return;
     }
 
+    const uid = user.uid;
     setLoading(true);
     setError(null);
     void fetchCustomerOrders()
@@ -418,10 +639,65 @@ export function SupabaseOrdersPage() {
         if (active) setLoading(false);
       });
 
+    const unsubscribe = subscribeToUserOrders({
+      uid,
+      scope: 'customer',
+      getIdToken: async () => {
+        const current = getFirebaseAuth().currentUser;
+        if (!current || current.uid !== uid) return null;
+        return current.getIdToken(false);
+      },
+      onOrderChange: (orderId, eventType) => {
+        if (!active) return;
+        if (eventType === 'DELETE') {
+          setOrders((current) => current.filter((item) => item.id !== orderId));
+          return;
+        }
+        void refreshOrderById(orderId);
+      },
+      onStatusChange: (status) => {
+        if (!active) return;
+        setRealtimeStatus(status);
+        if (status === 'SUBSCRIBED') {
+          void refreshAll();
+        }
+      },
+    });
+
+    const handleReconnect = () => {
+      if (active && document.visibilityState === 'visible' && navigator.onLine !== false) {
+        void refreshAll();
+      }
+    };
+    window.addEventListener('online', handleReconnect);
+    document.addEventListener('visibilitychange', handleReconnect);
+
     return () => {
       active = false;
+      window.removeEventListener('online', handleReconnect);
+      document.removeEventListener('visibilitychange', handleReconnect);
+      void unsubscribe();
     };
-  }, [authLoading, user]);
+  }, [authLoading, user, refreshAll, refreshOrderById]);
+
+  useEffect(() => {
+    if (!lastOrderSignal || !user) return;
+    void refreshOrderById(lastOrderSignal.orderId);
+  }, [lastOrderSignal, user, refreshOrderById]);
+
+  useEffect(() => {
+    if (!user) return;
+    const controller = createRealtimePollingController({
+      baseDelayMs: 6000,
+      maxDelayMs: 60_000,
+      onPoll: async () => {
+        realtimeDiagnostics.recordPollingFallbackTick();
+        await refreshAll();
+      },
+    });
+    controller.setHealthy(realtimeStatus === 'SUBSCRIBED');
+    return () => controller.stop();
+  }, [user, realtimeStatus, refreshAll]);
 
   const cancelOrder = async (order: CustomerOrder) => {
     if (!window.confirm(`Cancel order ${order.order_reference}? Stock will be returned to the listings.`)) {
@@ -430,14 +706,21 @@ export function SupabaseOrdersPage() {
 
     setBusyOrderId(order.id);
     setError(null);
+    const { nextOrders, previousOrder } = applyOptimisticOrderStatus(
+      ordersRef.current,
+      order.id,
+      'cancelled'
+    );
+    if (previousOrder) {
+      setOrders(nextOrders);
+    }
     try {
       await transitionOrderStatus(order.id, 'cancelled');
-      setOrders((current) =>
-        current.map((item) =>
-          item.id === order.id ? { ...item, status: 'cancelled' } : item
-        )
-      );
+      await refreshOrderById(order.id);
     } catch (cause) {
+      if (previousOrder) {
+        setOrders((current) => rollbackOptimisticOrder(current, order.id, previousOrder));
+      }
       setError(cause instanceof Error ? cause.message : 'The order could not be cancelled.');
     } finally {
       setBusyOrderId(null);
@@ -565,9 +848,23 @@ export function SupabaseOrdersPage() {
 
 export function SupabaseOrderConfirmationPage({ reference }: { reference: string }) {
   const { user, loading: authLoading } = useFirebaseAuth();
+  const { lastOrderSignal } = useMarketplace();
   const [order, setOrder] = useState<CustomerOrder | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const orderIdRef = useRef<string | null>(null);
+  orderIdRef.current = order?.id ?? null;
+
+  const refreshOrder = useCallback(async () => {
+    try {
+      const fresh = await fetchCustomerOrderByReference(reference);
+      if (fresh) {
+        setOrder(fresh);
+      }
+    } catch {
+      // Preserve last known order on transient errors
+    }
+  }, [reference]);
 
   useEffect(() => {
     let active = true;
@@ -577,6 +874,7 @@ export function SupabaseOrderConfirmationPage({ reference }: { reference: string
       return;
     }
 
+    const uid = user.uid;
     setLoading(true);
     void fetchCustomerOrderByReference(reference)
       .then((data) => {
@@ -589,10 +887,42 @@ export function SupabaseOrderConfirmationPage({ reference }: { reference: string
         if (active) setLoading(false);
       });
 
+    const unsubscribe = subscribeToUserOrders({
+      uid,
+      scope: 'customer',
+      getIdToken: async () => {
+        const current = getFirebaseAuth().currentUser;
+        if (!current || current.uid !== uid) return null;
+        return current.getIdToken(false);
+      },
+      onOrderChange: (changedOrderId, eventType) => {
+        if (!active || eventType === 'DELETE') return;
+        if (orderIdRef.current && changedOrderId !== orderIdRef.current) return;
+        void refreshOrder();
+      },
+    });
+
+    const handleReconnect = () => {
+      if (active && document.visibilityState === 'visible' && navigator.onLine !== false) {
+        void refreshOrder();
+      }
+    };
+    window.addEventListener('online', handleReconnect);
+    document.addEventListener('visibilitychange', handleReconnect);
+
     return () => {
       active = false;
+      window.removeEventListener('online', handleReconnect);
+      document.removeEventListener('visibilitychange', handleReconnect);
+      void unsubscribe();
     };
-  }, [authLoading, reference, user]);
+  }, [authLoading, reference, user, refreshOrder]);
+
+  useEffect(() => {
+    if (!lastOrderSignal || !user) return;
+    if (orderIdRef.current && lastOrderSignal.orderId !== orderIdRef.current) return;
+    void refreshOrder();
+  }, [lastOrderSignal, user, refreshOrder]);
 
   if (authLoading || loading) {
     return <p className="max-w-3xl mx-auto px-4 sm:px-6 py-16 text-sm text-brand-muted">Loading order…</p>;

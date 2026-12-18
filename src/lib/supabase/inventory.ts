@@ -11,7 +11,13 @@ import type {
 } from '../../types/marketplace';
 import type { Json, Tables, TablesInsert, TablesUpdate } from '../../types/database.types';
 import { getFirebaseAuth } from '../firebase/client';
+import { realtimeDiagnostics } from '../realtime/diagnostics';
 import { getSupabaseClient } from './client';
+import type {
+  RealtimeChannelLike,
+  RealtimeClientLike,
+  RealtimeSubscriptionStatus,
+} from './notifications';
 import { synchronizeCurrentProfile } from './profile';
 import {
   buildProductImagePath,
@@ -956,6 +962,184 @@ export async function fetchPublicStorefrontCatalog(): Promise<PublicStorefrontCa
     products,
     sellers: Array.from(sellersMap.values()),
   };
+}
+
+const PUBLIC_LISTING_SELECT = `
+  *,
+  categories ( name ),
+  seller_profiles ( user_id, shop_name, location, bio, created_at ),
+  listing_images ( storage_path, position )
+`;
+
+function mapSellerProfileFromJoined(
+  sp: NonNullable<JoinedPublicListingRow['seller_profiles']>
+): Seller {
+  const colorIdx = Math.abs(sp.user_id.charCodeAt(0) + sp.shop_name.length) % SELLER_AVATAR_COLORS.length;
+  return {
+    id: sp.user_id,
+    name: sp.shop_name,
+    shopName: sp.shop_name,
+    location: sp.location as GhanaLocation,
+    joinedYear: new Date(sp.created_at).getFullYear(),
+    bio: sp.bio ?? 'Verified seller on THRIFTED Ghana.',
+    avatarColor: SELLER_AVATAR_COLORS[colorIdx],
+  };
+}
+
+/**
+ * Targeted single-listing fetch used by Realtime availability/stock updates
+ * so changing one item's stock never reloads the full storefront catalog.
+ */
+export async function fetchPublicListingById(
+  listingId: string
+): Promise<{ product: Product; seller: Seller | null } | null> {
+  realtimeDiagnostics.recordTargetedFetch('listing.byId');
+  const { data, error } = await getSupabaseClient()
+    .from('listings')
+    .select(PUBLIC_LISTING_SELECT)
+    .eq('id', listingId)
+    .maybeSingle();
+
+  if (error) throw error;
+  if (!data) return null;
+
+  const row = data as unknown as JoinedPublicListingRow;
+  if (!isListingPubliclyVisible(row)) return null;
+
+  const paths = (row.listing_images ?? []).map((img) => img.storage_path);
+  const signedMap = await signProductImageUrls(paths);
+  const sortedUrls = [...(row.listing_images ?? [])]
+    .sort((a, b) => a.position - b.position)
+    .map((img) => signedMap.get(img.storage_path))
+    .filter((u): u is string => Boolean(u));
+
+  return {
+    product: mapPublicListingToProduct({
+      listing: row,
+      categoryName: row.categories?.name ?? 'Vintage',
+      imageUrls: sortedUrls,
+    }),
+    seller: row.seller_profiles ? mapSellerProfileFromJoined(row.seller_profiles) : null,
+  };
+}
+
+export function upsertPublicProduct(list: readonly Product[], incoming: Product): Product[] {
+  const withoutDuplicate = list.filter((item) => item.id !== incoming.id);
+  return [incoming, ...withoutDuplicate].sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+}
+
+export function removePublicProduct(list: readonly Product[], productId: string): Product[] {
+  return list.filter((item) => item.id !== productId);
+}
+
+export function upsertPublicSeller(list: readonly Seller[], incoming: Seller): Seller[] {
+  const exists = list.some((s) => s.id === incoming.id);
+  if (exists) {
+    return list.map((s) => (s.id === incoming.id ? incoming : s));
+  }
+  return [...list, incoming];
+}
+
+export interface RealtimeListingsEventHandlers {
+  onListingChange: (
+    listingId: string,
+    eventType: 'INSERT' | 'UPDATE' | 'DELETE',
+    meta?: { status?: string; stock?: number }
+  ) => void;
+  onStatusChange?: (status: RealtimeSubscriptionStatus) => void;
+}
+
+const LISTING_UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function createRealtimeListingsSubscriber(client: RealtimeClientLike) {
+  return function subscribeToPublicListings(
+    handlers: RealtimeListingsEventHandlers
+  ): () => Promise<void> {
+    let disposed = false;
+    let activeChannel: RealtimeChannelLike | null = null;
+
+    const handlePayload = (payload: {
+      eventType: string;
+      new?: Record<string, unknown>;
+      old?: Record<string, unknown>;
+    }) => {
+      if (disposed) return;
+      const record = payload.eventType === 'DELETE' ? payload.old : payload.new;
+      if (!record) return;
+      const listingId = record.id;
+      if (typeof listingId !== 'string' || !LISTING_UUID_PATTERN.test(listingId)) return;
+
+      const updatedAt =
+        typeof record.updated_at === 'string'
+          ? record.updated_at
+          : typeof record.created_at === 'string'
+            ? record.created_at
+            : null;
+      realtimeDiagnostics.recordEventReceived('listings', updatedAt);
+
+      if (
+        payload.eventType === 'INSERT' ||
+        payload.eventType === 'UPDATE' ||
+        payload.eventType === 'DELETE'
+      ) {
+        handlers.onListingChange(listingId, payload.eventType, {
+          status: typeof record.status === 'string' ? record.status : undefined,
+          stock: typeof record.stock === 'number' ? record.stock : undefined,
+        });
+      }
+    };
+
+    try {
+      const channel = client
+        .channel('public:listings:availability')
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'listings',
+          },
+          handlePayload
+        )
+        .subscribe((status) => {
+          if (disposed) return;
+          if (
+            status === 'SUBSCRIBED' ||
+            status === 'CHANNEL_ERROR' ||
+            status === 'TIMED_OUT' ||
+            status === 'CLOSED'
+          ) {
+            realtimeDiagnostics.recordSubscriptionStatus('listings', status);
+            handlers.onStatusChange?.(status);
+          }
+        });
+      activeChannel = channel;
+    } catch {
+      if (!disposed) {
+        realtimeDiagnostics.recordSubscriptionStatus('listings', 'CHANNEL_ERROR');
+        handlers.onStatusChange?.('CHANNEL_ERROR');
+      }
+    }
+
+    return async () => {
+      disposed = true;
+      const channelToRemove = activeChannel;
+      activeChannel = null;
+      if (channelToRemove) {
+        await client.removeChannel(channelToRemove);
+      }
+    };
+  };
+}
+
+export function subscribeToPublicListings(
+  handlers: RealtimeListingsEventHandlers
+): () => Promise<void> {
+  const client = getSupabaseClient();
+  const subscribe = createRealtimeListingsSubscriber(client as unknown as RealtimeClientLike);
+  return subscribe(handlers);
 }
 
 export { buildProductImagePath };

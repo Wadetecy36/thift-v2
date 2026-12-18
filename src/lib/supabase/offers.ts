@@ -3,6 +3,7 @@ import type { Tables } from '../../types/database.types';
 import type { Offer, OfferEvent, OfferStatus } from '../../types/marketplace';
 import { parseGhsToPesewas } from '../inventoryMath';
 import { getFirebaseAuth } from '../firebase/client';
+import { measureRealtimeMutation, realtimeDiagnostics } from '../realtime/diagnostics';
 import { getSupabaseClient } from './client';
 import type {
   RealtimeChannelLike,
@@ -122,6 +123,133 @@ export function upsertOfferItem(list: readonly Offer[], incoming: Offer): Offer[
 
 export function removeOfferItem(list: readonly Offer[], offerId: string): Offer[] {
   return list.filter((item) => item.id !== offerId);
+}
+
+export function buildOptimisticOffer(input: {
+  tempId: string;
+  productId: string;
+  productTitle?: string;
+  buyerId: string;
+  buyerName: string;
+  sellerId: string;
+  askingPrice: number;
+  amount: number;
+  message?: string;
+  now?: string;
+}): Offer {
+  const timestamp = input.now ?? new Date().toISOString();
+  const cleanMessage = input.message?.trim() || undefined;
+  return {
+    id: input.tempId,
+    productId: input.productId,
+    productTitle: input.productTitle,
+    buyerId: input.buyerId,
+    buyerName: input.buyerName,
+    sellerId: input.sellerId,
+    askingPrice: input.askingPrice,
+    currentProposedPrice: input.amount,
+    status: 'Pending',
+    lastActionBy: 'buyer',
+    history: [
+      {
+        id: `${input.tempId}-event-0`,
+        actor: 'buyer',
+        action: 'offered',
+        amount: input.amount,
+        message: cleanMessage,
+        timestamp,
+      },
+    ],
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    optimistic: true,
+  };
+}
+
+export function replaceOptimisticOffer(
+  list: readonly Offer[],
+  tempId: string,
+  committed: Offer
+): Offer[] {
+  const withoutTempAndDup = list.filter((item) => item.id !== tempId && item.id !== committed.id);
+  return [{ ...committed, optimistic: false }, ...withoutTempAndDup].sort(
+    (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+  );
+}
+
+export function applyOptimisticOfferTransition(
+  list: readonly Offer[],
+  offerId: string,
+  transition:
+    | { kind: 'accept'; actor: 'buyer' | 'seller'; message?: string }
+    | { kind: 'counter'; actor: 'buyer' | 'seller'; amount: number; message?: string }
+    | { kind: 'reject'; actor: 'buyer' | 'seller'; message?: string }
+    | { kind: 'withdraw'; actor: 'buyer'; message?: string },
+  now: string = new Date().toISOString()
+): { nextOffers: Offer[]; previousOffer: Offer | null } {
+  const previousOffer = list.find((item) => item.id === offerId) ?? null;
+  if (!previousOffer) {
+    return { nextOffers: [...list], previousOffer: null };
+  }
+
+  const nextStatus: OfferStatus =
+    transition.kind === 'accept'
+      ? 'Accepted'
+      : transition.kind === 'reject'
+        ? 'Rejected'
+        : transition.kind === 'withdraw'
+          ? 'Withdrawn'
+          : transition.actor === 'seller'
+            ? 'Countered'
+            : 'Pending';
+
+  const eventAction: OfferEvent['action'] =
+    transition.kind === 'accept'
+      ? 'accepted'
+      : transition.kind === 'reject'
+        ? 'rejected'
+        : transition.kind === 'withdraw'
+          ? 'withdrawn'
+          : 'countered';
+
+  const nextAmount =
+    transition.kind === 'counter' ? transition.amount : previousOffer.currentProposedPrice;
+
+  const optimisticEvent: OfferEvent = {
+    id: `optimistic-ev-${offerId}-${Date.now()}`,
+    actor: transition.actor,
+    action: eventAction,
+    amount: nextAmount,
+    message: transition.message?.trim() || undefined,
+    timestamp: now,
+  };
+
+  const nextOffer: Offer = {
+    ...previousOffer,
+    status: nextStatus,
+    currentProposedPrice: nextAmount,
+    agreedPrice: transition.kind === 'accept' ? previousOffer.currentProposedPrice : previousOffer.agreedPrice,
+    lastActionBy: transition.actor,
+    updatedAt: now,
+    history: [...previousOffer.history, optimisticEvent],
+    optimistic: true,
+  };
+
+  return {
+    nextOffers: upsertOfferItem(list, nextOffer),
+    previousOffer,
+  };
+}
+
+export function rollbackOptimisticOffer(
+  list: readonly Offer[],
+  offerId: string,
+  previousOffer: Offer | null
+): Offer[] {
+  if (!previousOffer) {
+    return list.filter((item) => item.id !== offerId);
+  }
+  return upsertOfferItem(list, { ...previousOffer, optimistic: false });
 }
 
 type FirebaseIdentity = Pick<User, 'uid'>;
@@ -302,6 +430,7 @@ export function createRealtimeOffersSubscriber(client: RealtimeClientLike) {
         const row = payload.new as Partial<DbOfferRow>;
         if (row.buyer_uid !== cleanUid && row.seller_uid !== cleanUid) return;
         if (typeof row.id === 'string' && UUID_PATTERN.test(row.id)) {
+          realtimeDiagnostics.recordEventReceived('offers', row.updated_at ?? row.created_at);
           handlers.onOfferChange(row.id, payload.eventType);
         }
         return;
@@ -317,6 +446,7 @@ export function createRealtimeOffersSubscriber(client: RealtimeClientLike) {
           return;
         }
         if (typeof row.id === 'string' && UUID_PATTERN.test(row.id)) {
+          realtimeDiagnostics.recordEventReceived('offers');
           handlers.onOfferChange(row.id, 'DELETE');
         }
       }
@@ -336,6 +466,7 @@ export function createRealtimeOffersSubscriber(client: RealtimeClientLike) {
         typeof row.amount_pesewas === 'number' &&
         typeof row.created_at === 'string'
       ) {
+        realtimeDiagnostics.recordEventReceived('offers', row.created_at);
         handlers.onOfferEventInsert?.(
           row.offer_id,
           mapDbOfferEvent(row as DbOfferEventRow)
@@ -389,6 +520,7 @@ export function createRealtimeOffersSubscriber(client: RealtimeClientLike) {
               status === 'TIMED_OUT' ||
               status === 'CLOSED'
             ) {
+              realtimeDiagnostics.recordSubscriptionStatus('offers', status);
               handlers.onStatusChange?.(status);
             }
           });
@@ -400,6 +532,7 @@ export function createRealtimeOffersSubscriber(client: RealtimeClientLike) {
         activeChannel = channel;
       } catch {
         if (!disposed) {
+          realtimeDiagnostics.recordSubscriptionStatus('offers', 'CHANNEL_ERROR');
           handlers.onStatusChange?.('CHANNEL_ERROR');
         }
       }
@@ -431,6 +564,7 @@ const defaultOffersService = createOffersService({
     },
 
     async fetchOfferWithEvents(offerId) {
+      realtimeDiagnostics.recordTargetedFetch('offer.byId');
       const { data, error } = await getSupabaseClient()
         .from('offers')
         .select('*, offer_events(*)')
@@ -448,42 +582,50 @@ const defaultOffersService = createOffersService({
     },
 
     async createOffer({ listingId, amountPesewas, message }) {
-      const { data, error } = await getSupabaseClient().rpc('create_listing_offer', {
-        p_listing_id: listingId,
-        p_amount_pesewas: amountPesewas,
-        p_message: message ?? null,
+      return measureRealtimeMutation('offer.create', async () => {
+        const { data, error } = await getSupabaseClient().rpc('create_listing_offer', {
+          p_listing_id: listingId,
+          p_amount_pesewas: amountPesewas,
+          p_message: message ?? null,
+        });
+        if (error) throw new Error(error.message);
+        return data;
       });
-      if (error) throw new Error(error.message);
-      return data;
     },
 
     async counterOffer({ offerId, amountPesewas, message }) {
-      const { data, error } = await getSupabaseClient().rpc('counter_listing_offer', {
-        p_offer_id: offerId,
-        p_amount_pesewas: amountPesewas,
-        p_message: message ?? null,
+      return measureRealtimeMutation('offer.counter', async () => {
+        const { data, error } = await getSupabaseClient().rpc('counter_listing_offer', {
+          p_offer_id: offerId,
+          p_amount_pesewas: amountPesewas,
+          p_message: message ?? null,
+        });
+        if (error) throw new Error(error.message);
+        return data;
       });
-      if (error) throw new Error(error.message);
-      return data;
     },
 
     async acceptOffer({ offerId, message }) {
-      const { data, error } = await getSupabaseClient().rpc('accept_listing_offer', {
-        p_offer_id: offerId,
-        p_message: message ?? null,
+      return measureRealtimeMutation('offer.accept', async () => {
+        const { data, error } = await getSupabaseClient().rpc('accept_listing_offer', {
+          p_offer_id: offerId,
+          p_message: message ?? null,
+        });
+        if (error) throw new Error(error.message);
+        return data;
       });
-      if (error) throw new Error(error.message);
-      return data;
     },
 
     async closeOffer({ offerId, action, message }) {
-      const { data, error } = await getSupabaseClient().rpc('close_listing_offer', {
-        p_offer_id: offerId,
-        p_action: action,
-        p_message: message ?? null,
+      return measureRealtimeMutation(`offer.${action}`, async () => {
+        const { data, error } = await getSupabaseClient().rpc('close_listing_offer', {
+          p_offer_id: offerId,
+          p_action: action,
+          p_message: message ?? null,
+        });
+        if (error) throw new Error(error.message);
+        return data;
       });
-      if (error) throw new Error(error.message);
-      return data;
     },
   },
 });

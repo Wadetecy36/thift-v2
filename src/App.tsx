@@ -12,6 +12,7 @@ import { MobileBottomNav } from './components/MobileBottomNav';
 import { NotificationToastStack } from './components/NotificationToastStack';
 import { OfferModal } from './components/OfferModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { RealtimeDiagnosticsBadge } from './components/RealtimeDiagnosticsBadge';
 import { AccessibilityProvider, useAccessibility } from './context/AccessibilityContext';
 import { ConsentProvider } from './context/ConsentContext';
 import { FirebaseAuthProvider } from './context/FirebaseAuthContext';
@@ -339,6 +340,7 @@ function AppRoutes() {
         <OfflineIndicator />
         <NotificationToastStack />
         <ToastBanner />
+        <RealtimeDiagnosticsBadge />
       </div>
     </>
   );

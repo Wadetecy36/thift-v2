@@ -7,6 +7,7 @@ import type {
   NotificationType,
 } from '../../types/marketplace';
 import { getFirebaseAuth } from '../firebase/client';
+import { measureRealtimeMutation, realtimeDiagnostics } from '../realtime/diagnostics';
 import { getSupabaseClient } from './client';
 
 export type DbNotificationRow = Tables<'notifications'>;
@@ -285,6 +286,7 @@ export function createRealtimeNotificationsSubscriber(client: RealtimeClientLike
       if (payload.eventType === 'INSERT' && payload.new) {
         const row = payload.new as unknown as DbNotificationRow;
         if (row.recipient_uid !== cleanUid) return;
+        realtimeDiagnostics.recordEventReceived('notifications', row.created_at);
         handlers.onInsert(mapDbNotificationToApp(row));
         return;
       }
@@ -292,6 +294,7 @@ export function createRealtimeNotificationsSubscriber(client: RealtimeClientLike
       if (payload.eventType === 'UPDATE' && payload.new) {
         const row = payload.new as unknown as DbNotificationRow;
         if (row.recipient_uid !== cleanUid) return;
+        realtimeDiagnostics.recordEventReceived('notifications', row.read_at ?? row.created_at);
         handlers.onUpdate(mapDbNotificationToApp(row));
         return;
       }
@@ -301,6 +304,7 @@ export function createRealtimeNotificationsSubscriber(client: RealtimeClientLike
         const recipientUid = payload.old.recipient_uid;
         if (typeof recipientUid === 'string' && recipientUid !== cleanUid) return;
         if (typeof deletedId === 'string') {
+          realtimeDiagnostics.recordEventReceived('notifications');
           handlers.onDelete(deletedId);
         }
       }
@@ -333,6 +337,7 @@ export function createRealtimeNotificationsSubscriber(client: RealtimeClientLike
               status === 'TIMED_OUT' ||
               status === 'CLOSED'
             ) {
+              realtimeDiagnostics.recordSubscriptionStatus('notifications', status);
               handlers.onStatusChange?.(status);
             }
           });
@@ -344,6 +349,7 @@ export function createRealtimeNotificationsSubscriber(client: RealtimeClientLike
         activeChannel = channel;
       } catch {
         if (!disposed) {
+          realtimeDiagnostics.recordSubscriptionStatus('notifications', 'CHANNEL_ERROR');
           handlers.onStatusChange?.('CHANNEL_ERROR');
         }
       }
@@ -387,36 +393,44 @@ const defaultNotificationsService = createNotificationsService({
     },
 
     async markRead(notificationId) {
-      const { data, error } = await getSupabaseClient().rpc('mark_notification_read', {
-        p_notification_id: notificationId,
-      });
+      return measureRealtimeMutation('notification.markRead', async () => {
+        const { data, error } = await getSupabaseClient().rpc('mark_notification_read', {
+          p_notification_id: notificationId,
+        });
 
-      if (error) throw new Error(error.message);
-      return data as DbNotificationRow;
+        if (error) throw new Error(error.message);
+        return data as DbNotificationRow;
+      });
     },
 
     async markAllRead() {
-      const { data, error } = await getSupabaseClient().rpc('mark_all_notifications_read');
-      if (error) throw new Error(error.message);
-      return typeof data === 'number' ? data : 0;
+      return measureRealtimeMutation('notification.markAllRead', async () => {
+        const { data, error } = await getSupabaseClient().rpc('mark_all_notifications_read');
+        if (error) throw new Error(error.message);
+        return typeof data === 'number' ? data : 0;
+      });
     },
 
     async clearNotifications(readOnly) {
-      const { data, error } = await getSupabaseClient().rpc('clear_notifications', {
-        p_read_only: readOnly,
+      return measureRealtimeMutation('notification.clear', async () => {
+        const { data, error } = await getSupabaseClient().rpc('clear_notifications', {
+          p_read_only: readOnly,
+        });
+        if (error) throw new Error(error.message);
+        return typeof data === 'number' ? data : 0;
       });
-      if (error) throw new Error(error.message);
-      return typeof data === 'number' ? data : 0;
     },
 
     async deleteNotification(uid, notificationId) {
-      const { error } = await getSupabaseClient()
-        .from('notifications')
-        .delete()
-        .eq('id', notificationId)
-        .eq('recipient_uid', uid);
+      return measureRealtimeMutation('notification.delete', async () => {
+        const { error } = await getSupabaseClient()
+          .from('notifications')
+          .delete()
+          .eq('id', notificationId)
+          .eq('recipient_uid', uid);
 
-      if (error) throw new Error(error.message);
+        if (error) throw new Error(error.message);
+      });
     },
   },
 });

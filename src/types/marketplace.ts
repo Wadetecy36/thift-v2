@@ -128,7 +128,11 @@ export interface Offer {
   createdAt: string;
   updatedAt: string;
   consumedByOrderRef?: string;
+  /** True while an optimistic mutation awaits Supabase commit confirmation. */
+  optimistic?: boolean;
 }
+
+export type MessageDeliveryState = 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
 
 export interface SellerChatMessage {
   id: string;
@@ -139,6 +143,8 @@ export interface SellerChatMessage {
   text: string;
   timestamp: string;
   read?: boolean;
+  /** Delivery status for outgoing messages. Local-demo mode only reports local states honestly. */
+  deliveryState?: MessageDeliveryState;
 }
 
 export interface CartItem {

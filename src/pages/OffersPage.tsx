@@ -236,6 +236,11 @@ export function OffersPage() {
                             Your turn to act
                           </span>
                         )}
+                        {offer.optimistic && (
+                          <span className="text-[11px] font-semibold text-brand-muted">
+                            Saving…
+                          </span>
+                        )}
                         <span className="text-xs text-brand-muted">
                           Updated {formatRelativeDate(offer.updatedAt)}
                         </span>
@@ -391,16 +396,25 @@ export function OffersPage() {
                     ) : (
                       <>
                         <p className="text-xs font-semibold text-brand-green-dark">
-                          Price locked in at {formatCedi(offer.agreedPrice ?? offer.currentProposedPrice)} (Original asking price:{' '}
-                          <span className="line-through">{formatCedi(offer.askingPrice)}</span>).
+                          {offer.optimistic
+                            ? `Confirming agreed price (${formatCedi(offer.agreedPrice ?? offer.currentProposedPrice)})…`
+                            : `Price locked in at ${formatCedi(offer.agreedPrice ?? offer.currentProposedPrice)} (Original asking price: `}
+                          {!offer.optimistic && (
+                            <>
+                              <span className="line-through">{formatCedi(offer.askingPrice)}</span>).
+                            </>
+                          )}
                         </p>
                         <button
                           type="button"
+                          disabled={Boolean(offer.optimistic)}
                           onClick={() => handleCheckoutAgreed(offer.id)}
-                          className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+                          className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-brand-green hover:bg-brand-green-dark disabled:opacity-60 text-white text-xs font-semibold whitespace-nowrap cursor-pointer disabled:cursor-wait"
                         >
                           <ShoppingBag className="w-3.5 h-3.5" aria-hidden="true" />
-                          Checkout at {formatCedi(offer.agreedPrice ?? offer.currentProposedPrice)}
+                          {offer.optimistic
+                            ? 'Confirming…'
+                            : `Checkout at ${formatCedi(offer.agreedPrice ?? offer.currentProposedPrice)}`}
                         </button>
                       </>
                     )}

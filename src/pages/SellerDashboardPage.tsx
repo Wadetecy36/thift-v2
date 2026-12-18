@@ -341,6 +341,11 @@ export function SellerDashboardPage() {
                               Your turn to respond
                             </span>
                           )}
+                          {offer.optimistic && (
+                            <span className="text-[11px] font-semibold text-brand-muted">
+                              Saving…
+                            </span>
+                          )}
                           <span className="text-xs text-brand-muted">
                             Buyer: <strong className="text-brand-ink">{offer.buyerName}</strong> ·{' '}
                             {formatRelativeDate(offer.updatedAt)}

@@ -1,7 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
+  Check,
   CheckCheck,
+  Clock,
   Flag,
   Handshake,
   MapPin,
@@ -620,8 +623,25 @@ export function MessagesPage() {
                           )}
                           <p className="whitespace-pre-wrap">{msg.text}</p>
                         </div>
-                        <span className="text-[10px] text-brand-muted mt-1 px-1">
+                        <span className="text-[10px] text-brand-muted mt-1 px-1 inline-flex items-center gap-1">
                           {isBuyer ? 'You' : msg.senderName} · {formatRelativeDate(msg.timestamp)}
+                          {isBuyer && msg.deliveryState === 'sending' && (
+                            <Clock className="w-3 h-3 text-brand-muted" aria-label="Sending" />
+                          )}
+                          {isBuyer && msg.deliveryState === 'sent' && (
+                            <Check className="w-3 h-3 text-brand-muted" aria-label="Sent locally" />
+                          )}
+                          {isBuyer && (msg.deliveryState === 'delivered' || msg.deliveryState === 'read') && (
+                            <CheckCheck
+                              className={`w-3 h-3 ${
+                                msg.deliveryState === 'read' ? 'text-brand-green' : 'text-brand-muted'
+                              }`}
+                              aria-label={msg.deliveryState === 'read' ? 'Read' : 'Delivered'}
+                            />
+                          )}
+                          {isBuyer && msg.deliveryState === 'failed' && (
+                            <AlertCircle className="w-3 h-3 text-brand-danger" aria-label="Failed to send" />
+                          )}
                         </span>
                       </div>
                     );
