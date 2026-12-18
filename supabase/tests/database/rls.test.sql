@@ -3068,6 +3068,7 @@ select is(
 create temp table pg_temp.target_notification (id uuid not null);
 insert into pg_temp.target_notification
 select id from public.notifications where dedupe_key = 'test:dedupe:check:1' limit 1;
+grant select on table pg_temp.target_notification to anon;
 
 set local role anon;
 select set_config(
