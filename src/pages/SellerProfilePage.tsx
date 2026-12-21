@@ -3,9 +3,10 @@ import { Flag, MapPin, MessageSquare, Send, ShieldCheck, Star } from 'lucide-rea
 import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { useMessaging } from '../context/MessagingContext';
-import { formatRelativeDate } from '../lib/format';
+import { formatCedi, formatRelativeDate } from '../lib/format';
 import { Link } from '../lib/router';
 import { ProductCard } from '../components/ProductCard';
+import { ProductMedia } from '../components/ProductMedia';
 import { ReportModal, ReportTarget } from '../components/ReportModal';
 
 export function SellerProfilePage({ sellerId }: { sellerId: string }) {
@@ -34,6 +35,7 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
   } = useMessaging();
 
   const seller = getSellerById(sellerId);
+  const [selectedListingId, setSelectedListingId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
@@ -47,6 +49,15 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
     [seller, products]
   );
 
+  useEffect(() => {
+    setSelectedListingId(sellerListings[0]?.id ?? null);
+  }, [sellerId, sellerListings]);
+
+  const activeSelectedListing = useMemo(
+    () => sellerListings.find((p) => p.id === selectedListingId) ?? sellerListings[0] ?? null,
+    [sellerListings, selectedListingId]
+  );
+
   const isOwnShop = Boolean(firebaseUser && seller && firebaseUser.uid === seller.id);
 
   const appwriteConversation = useMemo(() => {
@@ -55,11 +66,15 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
       (c) => c.buyerAppwriteId === identity.appwriteUserId && c.sellerUid === seller.id
     );
     if (matches.length === 0) return null;
-    const primaryListingId = sellerListings[0]?.id;
-    return matches.find((c) => c.listingId === primaryListingId) ?? matches[0];
-  }, [appwriteEnabled, seller, identity, conversations, sellerListings]);
+    if (activeSelectedListing) {
+      return matches.find((c) => c.listingId === activeSelectedListing.id) ?? null;
+    }
+    return matches[0];
+  }, [appwriteEnabled, seller, identity, conversations, activeSelectedListing]);
 
-  const targetListingId = appwriteConversation?.listingId ?? sellerListings[0]?.id ?? null;
+  const targetListingId = activeSelectedListing?.id ?? appwriteConversation?.listingId ?? null;
+  const targetListingTitle =
+    activeSelectedListing?.title ?? appwriteConversation?.listingTitleSnapshot ?? null;
 
   // Demo mode active read tracking
   useEffect(() => {
@@ -113,9 +128,11 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
     .slice(0, 2)
     .toUpperCase();
 
-  const inboxUrl = `/messages?seller=${encodeURIComponent(seller.id)}${
-    targetListingId ? `&product=${encodeURIComponent(targetListingId)}` : ''
-  }`;
+  const inboxUrl = appwriteConversation
+    ? `/messages?conversation=${encodeURIComponent(appwriteConversation.$id)}`
+    : `/messages?seller=${encodeURIComponent(seller.id)}${
+        targetListingId ? `&product=${encodeURIComponent(targetListingId)}` : ''
+      }${targetListingTitle ? `&title=${encodeURIComponent(targetListingTitle)}` : ''}`;
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -123,7 +140,7 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
     if (!trimmed) return;
 
     if (!appwriteEnabled) {
-      sendMessageToSeller(seller.id, trimmed);
+      sendMessageToSeller(seller.id, trimmed, targetListingId ?? undefined);
       setDraft('');
       return;
     }
@@ -137,6 +154,7 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
         (await openConversationForListing({
           sellerUid: seller.id,
           listingId: targetListingId,
+          listingTitle: targetListingTitle ?? undefined,
         }));
       const ok = await sendConversationMessage(conv.$id, trimmed);
       if (ok) {
@@ -296,6 +314,57 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
             </div>
           ) : appwriteEnabled ? (
             <>
+              {activeSelectedListing && (
+                <div className="px-3.5 py-2.5 border-b border-brand-border bg-brand-surface space-y-2">
+                  <div className="flex items-center justify-between gap-2.5">
+                    <Link
+                      to={`/product/${activeSelectedListing.id}`}
+                      className="flex items-center gap-2.5 min-w-0 flex-1 group"
+                    >
+                      <div className="w-10 aspect-[4/3] rounded-md overflow-hidden bg-brand-stone border border-brand-border shrink-0">
+                        <ProductMedia
+                          imageUrl={
+                            activeSelectedListing.images?.[0] || activeSelectedListing.imageUrl
+                          }
+                          garmentArt={activeSelectedListing.garmentArt}
+                          title={activeSelectedListing.title}
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-brand-ink group-hover:text-brand-green truncate">
+                          {activeSelectedListing.title}
+                        </p>
+                        <p className="text-[11px] text-brand-muted tabular-nums">
+                          {formatCedi(activeSelectedListing.price)} · Size {activeSelectedListing.size}
+                        </p>
+                      </div>
+                    </Link>
+                    <Link
+                      to={`/product/${activeSelectedListing.id}`}
+                      className="text-[11px] font-semibold text-brand-green hover:underline shrink-0"
+                    >
+                      View listing
+                    </Link>
+                  </div>
+                  {sellerListings.length > 1 && (
+                    <label className="block">
+                      <span className="sr-only">Select listing to inquire about</span>
+                      <select
+                        value={activeSelectedListing.id}
+                        onChange={(e) => setSelectedListingId(e.target.value)}
+                        aria-label="Select listing to ask seller about"
+                        className="w-full rounded-lg border border-brand-border bg-brand-cream px-2.5 py-1.5 text-xs text-brand-ink focus:outline-none focus:border-brand-green"
+                      >
+                        {sellerListings.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            Asking about: {item.title} ({formatCedi(item.price)})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </div>
+              )}
               <div className="p-4 space-y-3 max-h-64 overflow-y-auto overscroll-contain bg-brand-cream/30">
                 {loadingThread && appwriteThread.length === 0 ? (
                   <p className="text-xs text-brand-muted text-center py-6">
@@ -505,6 +574,7 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
           </div>
         )}
       </section>
+
       <ReportModal target={reportTarget} onClose={() => setReportTarget(null)} />
     </div>
   );

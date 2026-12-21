@@ -7,7 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import type { Seller } from '../types/marketplace';
+import type { Product, Seller } from '../types/marketplace';
 import {
   clearAppwriteSession,
   ensureAppwriteSession,
@@ -15,19 +15,23 @@ import {
 } from '../lib/appwrite/auth';
 import { isAppwriteConfigured } from '../lib/appwrite/client';
 import {
+  fetchPublicListingsByIds,
   fetchPublicSellerProfilesByUids,
   generateClientTempId,
   getAppwriteMessagingService,
   getLatestReadWatermark,
   getUnreadCountForViewer,
+  hydrateConversationListingSnapshot,
   mergeAppwriteMessages,
   MessagingClientError,
+  resolveConversationListingContext,
   sortConversationsDesc,
   subscribeToAppwriteMessaging,
   upsertAppwriteMessage,
   upsertConversationRecord,
   type ClientMessageItem,
   type ConversationRecord,
+  type ResolvedConversationListing,
 } from '../lib/appwrite/messaging';
 import { useFirebaseAuth } from './FirebaseAuthContext';
 import { useMarketplace } from './MarketplaceContext';
@@ -53,6 +57,7 @@ interface MessagingContextValue {
   openConversationForListing: (params: {
     sellerUid: string;
     listingId: string;
+    listingTitle?: string;
   }) => Promise<ConversationRecord>;
   sendConversationMessage: (
     conversationId: string,
@@ -63,6 +68,7 @@ interface MessagingContextValue {
   markAllConversationsRead: () => Promise<void>;
   unreadMessagesCount: number;
   getSellerMetadata: (sellerUid: string) => Seller | undefined;
+  resolveConversationListing: (conversation: ConversationRecord) => ResolvedConversationListing;
 }
 
 const MessagingContext = createContext<MessagingContextValue | null>(null);
@@ -80,6 +86,8 @@ function formatMessagingError(err: unknown, fallback: string): string {
 export function MessagingProvider({ children }: { children: React.ReactNode }) {
   const { user: firebaseUser, loading: authLoading } = useFirebaseAuth();
   const {
+    sellerOwnListings,
+    getProductById,
     getSellerById,
     showToast,
     unreadMessagesCount: demoUnreadMessagesCount,
@@ -108,6 +116,7 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
 
   const [visibleConversationId, setVisibleConversationIdState] = useState<string | null>(null);
   const [extraSellersByUid, setExtraSellersByUid] = useState<Record<string, Seller>>({});
+  const [extraListingsById, setExtraListingsById] = useState<Record<string, Product>>({});
 
   const identityRef = useRef<AppwriteMessagingIdentity | null>(null);
   identityRef.current = identity;
@@ -124,6 +133,12 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
   const extraSellersRef = useRef<Record<string, Seller>>({});
   extraSellersRef.current = extraSellersByUid;
 
+  const extraListingsRef = useRef<Record<string, Product>>({});
+  extraListingsRef.current = extraListingsById;
+
+  const attemptedListingIdsRef = useRef<Set<string>>(new Set());
+  const hintTitlesByListingIdRef = useRef<Record<string, string>>({});
+
   const markingReadRef = useRef<Set<string>>(new Set());
   const ackingIdsRef = useRef<Set<string>>(new Set());
 
@@ -136,6 +151,19 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
       return getSellerById(sellerUid) ?? extraSellersByUid[sellerUid];
     },
     [getSellerById, extraSellersByUid]
+  );
+
+  const resolveConversationListing = useCallback(
+    (conversation: ConversationRecord): ResolvedConversationListing =>
+      resolveConversationListingContext({
+        conversation,
+        catalogProduct: getProductById(conversation.listingId) ?? null,
+        sellerOwnProduct:
+          sellerOwnListings.find((p) => p.id === conversation.listingId) ?? null,
+        fetchedProduct: extraListingsById[conversation.listingId] ?? null,
+        hintTitle: hintTitlesByListingIdRef.current[conversation.listingId] ?? null,
+      }),
+    [getProductById, sellerOwnListings, extraListingsById]
   );
 
   // Hydrate missing public seller profiles from Supabase whenever Appwrite conversations load.
@@ -168,6 +196,45 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
       active = false;
     };
   }, [appwriteEnabled, conversations, getSellerById]);
+
+  // Hydrate missing listing details & thumbnails from Supabase whenever Appwrite conversations load.
+  useEffect(() => {
+    if (!appwriteEnabled || conversations.length === 0) return;
+
+    const missingListingIds = Array.from(
+      new Set(
+        conversations
+          .map((c) => c.listingId)
+          .filter(
+            (id) =>
+              Boolean(id) &&
+              !getProductById(id) &&
+              !sellerOwnListings.some((p) => p.id === id) &&
+              !extraListingsRef.current[id] &&
+              !attemptedListingIdsRef.current.has(id)
+          )
+      )
+    );
+
+    if (missingListingIds.length === 0) return;
+    missingListingIds.forEach((id) => attemptedListingIdsRef.current.add(id));
+
+    let active = true;
+    void fetchPublicListingsByIds(missingListingIds).then((resolved) => {
+      if (!active || resolved.size === 0) return;
+      setExtraListingsById((prev) => {
+        const next = { ...prev };
+        resolved.forEach((product, id) => {
+          next[id] = product;
+        });
+        return next;
+      });
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [appwriteEnabled, conversations, getProductById, sellerOwnListings]);
 
   const ackIncomingSentMessages = useCallback(
     async (conversationId: string, messages: readonly ClientMessageItem[], currentAppwriteId: string) => {
@@ -310,7 +377,11 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
     try {
       const service = getAppwriteMessagingService();
       const rows = await service.fetchConversations(activeIdentity.appwriteUserId);
-      setConversations(rows);
+      setConversations(
+        rows.map((row) =>
+          hydrateConversationListingSnapshot(row, hintTitlesByListingIdRef.current[row.listingId])
+        )
+      );
     } catch (err) {
       setConversationsError(
         formatMessagingError(err, 'Unable to load your conversations right now.')
@@ -373,6 +444,9 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
       setMessagesLoadingByConversationId({});
       setMessagesErrorByConversationId({});
       setVisibleConversationIdState(null);
+      setExtraListingsById({});
+      attemptedListingIdsRef.current.clear();
+      hintTitlesByListingIdRef.current = {};
       void clearAppwriteSession();
       return;
     }
@@ -419,7 +493,11 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
           setConversations((prev) => prev.filter((item) => item.$id !== row.$id));
           return;
         }
-        setConversations((prev) => upsertConversationRecord(prev, row));
+        const normalized = hydrateConversationListingSnapshot(
+          row,
+          hintTitlesByListingIdRef.current[row.listingId]
+        );
+        setConversations((prev) => upsertConversationRecord(prev, normalized));
       },
       onMessageChange: (eventType, row) => {
         if (eventType === 'delete') return;
@@ -498,13 +576,20 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
     async ({
       sellerUid,
       listingId,
+      listingTitle,
     }: {
       sellerUid: string;
       listingId: string;
+      listingTitle?: string;
     }): Promise<ConversationRecord> => {
       if (!firebaseUser) {
         throw new MessagingClientError(401, 'unauthenticated', 'Please sign in to message sellers.');
       }
+      const cleanHintTitle = listingTitle?.trim();
+      if (cleanHintTitle && listingId) {
+        hintTitlesByListingIdRef.current[listingId] = cleanHintTitle;
+      }
+
       const verifiedIdentity = identityRef.current ?? (await ensureAppwriteSession(firebaseUser));
       if (!identityRef.current) {
         setIdentity(verifiedIdentity);
@@ -513,8 +598,13 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
 
       const service = getAppwriteMessagingService();
       const result = await service.openOrGetConversation({ sellerUid, listingId });
-      setConversations((prev) => upsertConversationRecord(prev, result.conversation));
-      return result.conversation;
+      const normalized = hydrateConversationListingSnapshot(
+        result.conversation,
+        cleanHintTitle ?? hintTitlesByListingIdRef.current[result.conversation.listingId]
+      );
+      attemptedListingIdsRef.current.delete(normalized.listingId);
+      setConversations((prev) => upsertConversationRecord(prev, normalized));
+      return normalized;
     },
     [firebaseUser]
   );
@@ -574,7 +664,11 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
           ...prev,
           [conversationId]: upsertAppwriteMessage(prev[conversationId] ?? [], result.message),
         }));
-        setConversations((prev) => upsertConversationRecord(prev, result.conversation));
+        const normalizedConv = hydrateConversationListingSnapshot(
+          result.conversation,
+          hintTitlesByListingIdRef.current[result.conversation.listingId]
+        );
+        setConversations((prev) => upsertConversationRecord(prev, normalizedConv));
         return true;
       } catch (err) {
         setMessagesByConversationId((prev) => ({
@@ -639,6 +733,7 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
       markAllConversationsRead,
       unreadMessagesCount,
       getSellerMetadata,
+      resolveConversationListing,
     }),
     [
       appwriteEnabled,
@@ -662,6 +757,7 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
       markAllConversationsRead,
       unreadMessagesCount,
       getSellerMetadata,
+      resolveConversationListing,
     ]
   );
 

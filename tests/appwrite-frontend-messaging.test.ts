@@ -12,18 +12,23 @@ import {
 } from '../src/lib/appwrite/client';
 import {
   createAppwriteMessagingService,
+  fetchPublicListingsByIds,
   getLatestReadWatermark,
   getUnreadCountForViewer,
+  hydrateConversationListingSnapshot,
   mergeAppwriteMessages,
   MessagingClientError,
   pickMonotonicAppwriteDeliveryState,
+  resolveConversationListingContext,
   upsertAppwriteMessage,
   type ClientMessageItem,
   type ConversationRecord,
   type FunctionsExecutionLike,
   type MessageRecord,
+  type SupabaseJoinedListingContextRow,
   type TablesDBReadLike,
 } from '../src/lib/appwrite/messaging';
+import type { Product } from '../src/types/marketplace';
 
 function makeConversation(overrides: Partial<ConversationRecord> = {}): ConversationRecord {
   return {
@@ -65,6 +70,34 @@ function makeMessage(overrides: Partial<MessageRecord> = {}): MessageRecord {
     deliveryState: 'sent',
     deliveredAt: null,
     readAt: null,
+    ...overrides,
+  };
+}
+
+function makeProduct(overrides: Partial<Product> = {}): Product {
+  return {
+    id: '11111111-1111-4111-8111-111111111111',
+    title: 'Vintage Denim Jacket',
+    description: 'Washed blue heavyweight denim.',
+    category: 'Vintage',
+    gender: 'Unisex',
+    brand: "Levi's",
+    price: 220,
+    condition: 'Slightly used',
+    size: 'M',
+    location: 'Accra',
+    sellerId: 'fb-seller-1',
+    stock: 1,
+    negotiable: true,
+    popularity: 80,
+    createdAt: '2026-12-19T12:00:00.000Z',
+    deliveryOption: 'Pickup & Rider Delivery',
+    images: ['https://cdn.example.com/jacket-1.webp'],
+    garmentArt: {
+      silhouette: 'jacket',
+      primaryColor: '#244A7A',
+    },
+    active: true,
     ...overrides,
   };
 }
@@ -543,4 +576,191 @@ test('optimistic reconcile, failed retry idempotency, monotonic receipts, and wa
     'u_seller_appwrite_1'
   );
   assert.equal(watermark, '2026-12-20T10:07:30.000Z');
+});
+
+test('resolveConversationListingContext resolves live product details, preserves distinct listings on reopen, and never infers from message text', () => {
+  const listingA = makeProduct({
+    id: '11111111-1111-4111-8111-111111111111',
+    title: 'Vintage Denim Jacket — Updated',
+    price: 240,
+    size: 'L',
+    condition: 'New',
+    images: ['https://cdn.example.com/jacket-live.webp'],
+  });
+  const listingB = makeProduct({
+    id: '22222222-2222-4222-8222-222222222222',
+    title: 'Cream Linen Overshirt',
+    price: 165,
+    size: 'M',
+    images: ['https://cdn.example.com/overshirt-live.webp'],
+  });
+
+  // Reopening two separate conversations with the same seller keeps each listing context isolated
+  const convA = makeConversation({
+    $id: 'c_conv_a',
+    listingId: listingA.id,
+    listingTitleSnapshot: 'Vintage Denim Jacket',
+    lastMessageText: 'Do you also still have that Cream Linen Overshirt?',
+  });
+  const convB = makeConversation({
+    $id: 'c_conv_b',
+    listingId: listingB.id,
+    listingTitleSnapshot: 'Cream Linen Overshirt',
+    lastMessageText: 'What about the Vintage Denim Jacket?',
+  });
+
+  const resolvedA = resolveConversationListingContext({
+    conversation: convA,
+    catalogProduct: listingA,
+  });
+  assert.equal(resolvedA.listingId, listingA.id);
+  assert.equal(resolvedA.title, 'Vintage Denim Jacket — Updated');
+  assert.equal(resolvedA.price, 240);
+  assert.equal(resolvedA.size, 'L');
+  assert.equal(resolvedA.condition, 'New');
+  assert.equal(resolvedA.imageUrl, 'https://cdn.example.com/jacket-live.webp');
+  assert.equal(resolvedA.isAvailable, true);
+  assert.equal(resolvedA.isUnavailableInCatalog, false);
+
+  const resolvedB = resolveConversationListingContext({
+    conversation: convB,
+    fetchedProduct: listingB,
+  });
+  assert.equal(resolvedB.listingId, listingB.id);
+  assert.equal(resolvedB.title, 'Cream Linen Overshirt');
+  assert.equal(resolvedB.price, 165);
+  assert.equal(resolvedB.imageUrl, 'https://cdn.example.com/overshirt-live.webp');
+  assert.equal(resolvedB.isAvailable, true);
+
+  // Even if no product is resolved and message text mentions another garment, never infer from lastMessageText
+  const unlinkedConv = makeConversation({
+    listingId: '33333333-3333-4333-8333-333333333333',
+    listingTitleSnapshot: null,
+    lastMessageText: 'Interested in the Red Suede Loafers please!',
+  });
+  const resolvedUnlinked = resolveConversationListingContext({
+    conversation: unlinkedConv,
+  });
+  assert.equal(resolvedUnlinked.title, 'Marketplace listing');
+  assert.equal(resolvedUnlinked.price, null);
+  assert.equal(resolvedUnlinked.imageUrl, undefined);
+  assert.equal(resolvedUnlinked.isAvailable, false);
+  assert.equal(resolvedUnlinked.isUnavailableInCatalog, true);
+});
+
+test('resolveConversationListingContext falls back cleanly for deleted or paused listings and respects hydrateConversationListingSnapshot', () => {
+  const deletedListingConv = makeConversation({
+    listingId: '44444444-4444-4444-8444-444444444444',
+    listingTitleSnapshot: 'Retro Varsity Bomber',
+    lastMessageText: 'Is this bomber available?',
+  });
+
+  const fallbackResolved = resolveConversationListingContext({
+    conversation: deletedListingConv,
+  });
+  assert.equal(fallbackResolved.listingId, deletedListingConv.listingId);
+  assert.equal(fallbackResolved.title, 'Retro Varsity Bomber');
+  assert.equal(fallbackResolved.price, null);
+  assert.equal(fallbackResolved.imageUrl, undefined);
+  assert.equal(fallbackResolved.product, null);
+  assert.equal(fallbackResolved.isAvailable, false);
+  assert.equal(fallbackResolved.isUnavailableInCatalog, true);
+
+  // Sold-out or paused seller listing still displays saved price/photo but marks unavailable
+  const pausedProduct = makeProduct({
+    id: '55555555-5555-4555-8555-555555555555',
+    title: 'Pleated Midi Skirt',
+    price: 110,
+    stock: 0,
+    active: false,
+  });
+  const pausedConv = makeConversation({
+    listingId: pausedProduct.id,
+    listingTitleSnapshot: 'Pleated Midi Skirt',
+  });
+  const pausedResolved = resolveConversationListingContext({
+    conversation: pausedConv,
+    sellerOwnProduct: pausedProduct,
+  });
+  assert.equal(pausedResolved.title, 'Pleated Midi Skirt');
+  assert.equal(pausedResolved.price, 110);
+  assert.equal(pausedResolved.isAvailable, false);
+  assert.equal(pausedResolved.isUnavailableInCatalog, true);
+
+  // Snapshot hydration preserves existing non-empty snapshot and fills missing snapshot from explicit hint only
+  const preserved = hydrateConversationListingSnapshot(deletedListingConv, 'Different Hint Title');
+  assert.equal(preserved.listingTitleSnapshot, 'Retro Varsity Bomber');
+
+  const emptySnapConv = makeConversation({ listingTitleSnapshot: null });
+  const filled = hydrateConversationListingSnapshot(emptySnapConv, 'Explicit Hint Listing');
+  assert.equal(filled.listingTitleSnapshot, 'Explicit Hint Listing');
+});
+
+test('fetchPublicListingsByIds resolves Supabase rows + signed thumbnails, ignores non-UUID IDs, and handles deleted listings safely', async () => {
+  const validUuid = '11111111-1111-4111-8111-111111111111';
+  const missingUuid = '22222222-2222-4222-8222-222222222222';
+  let requestedIds: readonly string[] = [];
+
+  const rows: SupabaseJoinedListingContextRow[] = [
+    {
+      id: validUuid,
+      seller_id: 'fb-seller-1',
+      category_id: 'cat-1',
+      title: 'Kente Accent Tote',
+      description: 'Handwoven tote bag.',
+      brand: 'Local Artisan',
+      currency: 'GHS',
+      price_pesewas: 18500,
+      previous_price_pesewas: 22000,
+      condition: 'New',
+      size: 'One Size',
+      gender: 'Unisex',
+      location: 'Accra',
+      delivery_option: 'Pickup & Rider Delivery',
+      negotiable: true,
+      stock: 2,
+      status: 'published',
+      defects: null,
+      garment_art: {
+        silhouette: 'tote',
+        primaryColor: '#1F6E43',
+        fabricNote: 'Woven cotton',
+        conditionGrade: 'Minted',
+      },
+      created_at: '2026-12-19T12:00:00.000Z',
+      updated_at: '2026-12-19T12:00:00.000Z',
+      categories: { name: 'Bags' },
+      listing_images: [
+        { storage_path: 'fb-seller-1/listing/2.webp', position: 1 },
+        { storage_path: 'fb-seller-1/listing/1.webp', position: 0 },
+      ],
+    },
+  ];
+
+  const resolvedMap = await fetchPublicListingsByIds(
+    ['demo-non-uuid', validUuid, validUuid, missingUuid],
+    {
+      fetchRows: async (ids) => {
+        requestedIds = ids;
+        return rows;
+      },
+      signUrls: async (paths) =>
+        new Map(paths.map((p) => [p, `https://storage.example.com/${p}`])),
+    }
+  );
+
+  assert.deepEqual(requestedIds, [validUuid, missingUuid]);
+  assert.equal(resolvedMap.size, 1);
+  assert.equal(resolvedMap.has(missingUuid), false);
+
+  const resolved = resolvedMap.get(validUuid);
+  assert.ok(resolved);
+  assert.equal(resolved.title, 'Kente Accent Tote');
+  assert.equal(resolved.price, 185);
+  assert.equal(resolved.category, 'Bags');
+  assert.deepEqual(resolved.images, [
+    'https://storage.example.com/fb-seller-1/listing/1.webp',
+    'https://storage.example.com/fb-seller-1/listing/2.webp',
+  ]);
+  assert.equal(resolved.imageUrl, 'https://storage.example.com/fb-seller-1/listing/1.webp');
 });
