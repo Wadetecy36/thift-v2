@@ -653,13 +653,15 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                       Edit
                     </Link>
                   )}
-                  <Link
-                    to={`/messages?seller=${encodeURIComponent(seller.id)}&product=${encodeURIComponent(product.id)}`}
-                    className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-brand-green-soft text-brand-green-dark hover:bg-brand-green hover:text-white text-xs font-semibold transition-colors whitespace-nowrap"
-                  >
-                    <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
-                    Message
-                  </Link>
+                  {!isOwnListing && (
+                    <Link
+                      to={`/messages?seller=${encodeURIComponent(seller.id)}&product=${encodeURIComponent(product.id)}&title=${encodeURIComponent(product.title)}`}
+                      className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-brand-green-soft text-brand-green-dark hover:bg-brand-green hover:text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
+                      Message
+                    </Link>
+                  )}
                   <Link
                     to={`/seller-profile/${seller.id}`}
                     className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-brand-border text-xs font-semibold text-brand-ink hover:border-brand-green whitespace-nowrap"

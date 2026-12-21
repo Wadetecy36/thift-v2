@@ -25,6 +25,7 @@ import {
 } from '../data/mockData';
 import { useConsent } from '../context/ConsentContext';
 import { useMarketplace } from '../context/MarketplaceContext';
+import { useMessaging } from '../context/MessagingContext';
 import {
   CLOTH_CONDITION_GRADES,
   CONDITION_GRADE_META,
@@ -94,7 +95,6 @@ export function MarketplaceBrowser() {
     orders,
     actionableBuyerOffersCount,
     pendingSellerOffersCount,
-    unreadMessagesCount,
     catalogLoading,
     catalogError,
     catalogSource,
@@ -105,6 +105,7 @@ export function MarketplaceBrowser() {
     selectedLocation,
     setSelectedLocation,
   } = useMarketplace();
+  const { unreadMessagesCount } = useMessaging();
   const totalOfferAlerts = actionableBuyerOffersCount + pendingSellerOffersCount;
   const { query, navigate, pathname } = useRouter();
 
