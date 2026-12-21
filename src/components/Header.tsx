@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Heart, MessageSquare, Moon, Plus, Search, ShoppingBag, Sun, User } from 'lucide-react';
 import { useMarketplace } from '../context/MarketplaceContext';
+import { useMessaging } from '../context/MessagingContext';
 import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { Link, useRouter } from '../lib/router';
@@ -16,8 +17,8 @@ export function Header() {
     orders,
     actionableBuyerOffersCount,
     pendingSellerOffersCount,
-    unreadMessagesCount,
   } = useMarketplace();
+  const { unreadMessagesCount } = useMessaging();
   const { pathname, query, navigate } = useRouter();
   const [headerQuery, setHeaderQuery] = useState(() => query.get('q') || '');
   const [logoExpanded, setLogoExpanded] = useState(false);

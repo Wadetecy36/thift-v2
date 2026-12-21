@@ -1,6 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Flag, MapPin, MessageSquare, Send, ShieldCheck, Star } from 'lucide-react';
+import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 import { useMarketplace } from '../context/MarketplaceContext';
+import { useMessaging } from '../context/MessagingContext';
 import { formatRelativeDate } from '../lib/format';
 import { Link } from '../lib/router';
 import { ProductCard } from '../components/ProductCard';
@@ -18,16 +20,62 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
     getSellerRatingSummary,
     catalogLoading,
   } = useMarketplace();
+  const { user: firebaseUser } = useFirebaseAuth();
+  const {
+    appwriteEnabled,
+    identity,
+    conversations,
+    messagesByConversationId,
+    messagesLoadingByConversationId,
+    loadConversationMessages,
+    openConversationForListing,
+    sendConversationMessage,
+    markConversationAsRead,
+  } = useMessaging();
+
   const seller = getSellerById(sellerId);
   const [draft, setDraft] = useState('');
+  const [sending, setSending] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
 
+  const sellerListings = useMemo(
+    () =>
+      seller
+        ? products.filter((p) => p.sellerId === seller.id && p.active !== false && p.stock > 0)
+        : [],
+    [seller, products]
+  );
+
+  const isOwnShop = Boolean(firebaseUser && seller && firebaseUser.uid === seller.id);
+
+  const appwriteConversation = useMemo(() => {
+    if (!appwriteEnabled || !seller || !identity) return null;
+    const matches = conversations.filter(
+      (c) => c.buyerAppwriteId === identity.appwriteUserId && c.sellerUid === seller.id
+    );
+    if (matches.length === 0) return null;
+    const primaryListingId = sellerListings[0]?.id;
+    return matches.find((c) => c.listingId === primaryListingId) ?? matches[0];
+  }, [appwriteEnabled, seller, identity, conversations, sellerListings]);
+
+  const targetListingId = appwriteConversation?.listingId ?? sellerListings[0]?.id ?? null;
+
+  // Demo mode active read tracking
   useEffect(() => {
-    if (!seller) return;
+    if (appwriteEnabled || !seller) return;
     markThreadRead(seller.id);
     setActiveChatSeller(seller.id);
     return () => setActiveChatSeller(null);
-  }, [seller, markThreadRead, setActiveChatSeller]);
+  }, [appwriteEnabled, seller, markThreadRead, setActiveChatSeller]);
+
+  // Appwrite mode: load messages & mark read when conversation exists
+  useEffect(() => {
+    if (!appwriteEnabled || !appwriteConversation || !identity) return;
+    void loadConversationMessages(appwriteConversation.$id).then(() => {
+      void markConversationAsRead(appwriteConversation.$id);
+    });
+  }, [appwriteEnabled, appwriteConversation?.$id, identity, loadConversationMessages, markConversationAsRead]);
 
   if (!seller && catalogLoading) {
     return (
@@ -48,13 +96,16 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
     );
   }
 
-  const sellerListings = products.filter(
-    (p) => p.sellerId === seller.id && p.active !== false && p.stock > 0
-  );
-
   const sellerReviews = getReviewsForSeller(seller.id);
   const ratingSummary = getSellerRatingSummary(seller.id);
-  const thread = messages.filter((m) => m.sellerId === seller.id);
+  const demoThread = messages.filter((m) => m.sellerId === seller.id);
+  const appwriteThread = appwriteConversation
+    ? messagesByConversationId[appwriteConversation.$id] ?? []
+    : [];
+  const loadingThread = appwriteConversation
+    ? Boolean(messagesLoadingByConversationId[appwriteConversation.$id])
+    : false;
+
   const initials = seller.name
     .split(' ')
     .map((n) => n[0])
@@ -62,11 +113,44 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
     .slice(0, 2)
     .toUpperCase();
 
-  const handleSend = (e: React.FormEvent) => {
+  const inboxUrl = `/messages?seller=${encodeURIComponent(seller.id)}${
+    targetListingId ? `&product=${encodeURIComponent(targetListingId)}` : ''
+  }`;
+
+  const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!draft.trim()) return;
-    sendMessageToSeller(seller.id, draft);
-    setDraft('');
+    const trimmed = draft.trim();
+    if (!trimmed) return;
+
+    if (!appwriteEnabled) {
+      sendMessageToSeller(seller.id, trimmed);
+      setDraft('');
+      return;
+    }
+
+    if (!firebaseUser || isOwnShop || !targetListingId || sending) return;
+    setChatError(null);
+    setSending(true);
+    try {
+      const conv =
+        appwriteConversation ??
+        (await openConversationForListing({
+          sellerUid: seller.id,
+          listingId: targetListingId,
+        }));
+      const ok = await sendConversationMessage(conv.$id, trimmed);
+      if (ok) {
+        setDraft('');
+      }
+    } catch (err) {
+      setChatError(
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : 'Unable to send message right now. Please try again.'
+      );
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -102,20 +186,22 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() =>
-                setReportTarget({
-                  type: 'seller',
-                  id: seller.id,
-                  label: `${seller.shopName} (${seller.name})`,
-                })
-              }
-              className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-brand-border text-xs font-semibold text-brand-danger hover:bg-brand-cream cursor-pointer shrink-0"
-            >
-              <Flag className="w-3.5 h-3.5" aria-hidden="true" />
-              Report seller
-            </button>
+            {!isOwnShop && (
+              <button
+                type="button"
+                onClick={() =>
+                  setReportTarget({
+                    type: 'seller',
+                    id: seller.id,
+                    label: `${seller.shopName} (${seller.name})`,
+                  })
+                }
+                className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-brand-border text-xs font-semibold text-brand-danger hover:bg-brand-cream cursor-pointer shrink-0"
+              >
+                <Flag className="w-3.5 h-3.5" aria-hidden="true" />
+                Report seller
+              </button>
+            )}
           </div>
 
           <p className="text-sm text-brand-ink leading-relaxed">{seller.bio}</p>
@@ -159,71 +245,174 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
           </div>
         </div>
 
-        {/* Simulated Contact Seller Chat */}
+        {/* Contact Seller Chat */}
         <div className="lg:col-span-5 bg-brand-surface border border-brand-border rounded-xl overflow-hidden flex flex-col">
           <div className="px-4 py-3 border-b border-brand-border flex items-center justify-between gap-2 bg-brand-cream/60">
             <div className="flex items-center gap-2">
               <MessageSquare className="w-4 h-4 text-brand-green" />
               <h2 className="font-display font-bold text-sm text-brand-ink">
-                Message {seller.name}
+                {isOwnShop ? 'Your Seller Inbox' : `Message ${seller.name}`}
               </h2>
             </div>
             <Link
-              to={`/messages?seller=${encodeURIComponent(seller.id)}`}
+              to={isOwnShop ? '/messages' : inboxUrl}
               className="min-h-[44px] sm:min-h-0 inline-flex items-center px-1 text-xs sm:text-[11px] font-semibold text-brand-green hover:underline shrink-0"
             >
               Open in inbox →
             </Link>
           </div>
 
-          <div className="p-4 space-y-3 max-h-64 overflow-y-auto overscroll-contain bg-brand-cream/30">
-            {thread.length === 0 ? (
-              <p className="text-xs text-brand-muted text-center py-6">
-                Ask about sizing, condition, or pickup in {seller.location}.
+          {appwriteEnabled && isOwnShop ? (
+            <div className="p-5 text-center space-y-3 bg-brand-cream/30">
+              <p className="text-xs text-brand-muted">
+                This is your public shop profile. View and reply to buyer inquiries from your inbox.
               </p>
-            ) : (
-              thread.map((msg) => (
-                <div
-                  key={msg.id}
-                  className={`flex flex-col ${msg.sender === 'buyer' ? 'items-end' : 'items-start'}`}
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <Link
+                  to="/messages"
+                  className="inline-flex items-center px-3.5 py-2 rounded-lg bg-brand-green text-white text-xs font-semibold hover:bg-brand-green-dark"
                 >
-                  <div
-                    className={`max-w-[85%] rounded-xl px-3 py-2 text-sm sm:text-xs leading-relaxed break-words ${
-                      msg.sender === 'buyer'
-                        ? 'bg-brand-green text-white'
-                        : 'bg-brand-surface border border-brand-border text-brand-ink'
-                    }`}
-                  >
-                    {msg.text}
-                  </div>
-                  <span className="text-[10px] text-brand-muted mt-0.5">
-                    {msg.senderName} · {formatRelativeDate(msg.timestamp)}
-                  </span>
-                </div>
-              ))
-            )}
-          </div>
+                  Open Messages
+                </Link>
+                <Link
+                  to="/seller/dashboard"
+                  className="inline-flex items-center px-3.5 py-2 rounded-lg border border-brand-border bg-brand-surface text-xs font-semibold text-brand-ink hover:border-brand-green"
+                >
+                  Seller Dashboard
+                </Link>
+              </div>
+            </div>
+          ) : appwriteEnabled && !firebaseUser ? (
+            <div className="p-6 text-center space-y-3 bg-brand-cream/30">
+              <p className="text-xs text-brand-muted">
+                Sign in to message {seller.shopName} about sizing, condition, or pickup in {seller.location}.
+              </p>
+              <Link
+                to={`/login?next=${encodeURIComponent(`/seller-profile/${seller.id}`)}`}
+                className="inline-flex items-center px-4 py-2 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-xs font-semibold transition-colors"
+              >
+                Sign in to message seller
+              </Link>
+            </div>
+          ) : appwriteEnabled ? (
+            <>
+              <div className="p-4 space-y-3 max-h-64 overflow-y-auto overscroll-contain bg-brand-cream/30">
+                {loadingThread && appwriteThread.length === 0 ? (
+                  <p className="text-xs text-brand-muted text-center py-6">
+                    Loading conversation...
+                  </p>
+                ) : appwriteThread.length === 0 ? (
+                  <p className="text-xs text-brand-muted text-center py-6">
+                    {targetListingId
+                      ? `Ask about sizing, condition, or pickup in ${seller.location}.`
+                      : 'This seller has no active listings to inquire about right now.'}
+                  </p>
+                ) : (
+                  appwriteThread.map((msg) => {
+                    const isOwn = msg.senderAppwriteId === identity?.appwriteUserId;
+                    return (
+                      <div
+                        key={msg.$id}
+                        className={`flex flex-col ${isOwn ? 'items-end' : 'items-start'}`}
+                      >
+                        <div
+                          className={`max-w-[85%] rounded-xl px-3 py-2 text-sm sm:text-xs leading-relaxed break-words ${
+                            isOwn
+                              ? 'bg-brand-green text-white'
+                              : 'bg-brand-surface border border-brand-border text-brand-ink'
+                          }`}
+                        >
+                          {msg.body}
+                        </div>
+                        <span className="text-[10px] text-brand-muted mt-0.5">
+                          {isOwn ? 'You' : seller.name} ·{' '}
+                          {formatRelativeDate(msg.$createdAt ?? new Date().toISOString())}
+                        </span>
+                      </div>
+                    );
+                  })
+                )}
+                {chatError && (
+                  <p className="text-xs text-brand-danger text-center">{chatError}</p>
+                )}
+              </div>
 
-          <form onSubmit={handleSend} className="p-3 border-t border-brand-border flex items-center gap-2 bg-brand-surface">
-            <input
-              type="text"
-              enterKeyHint="send"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder={`Message ${seller.name}...`}
-              aria-label={`Message ${seller.name}`}
-              className="flex-1 min-w-0 min-h-[44px] sm:min-h-0 rounded-lg border border-brand-border bg-brand-cream px-3 py-2 text-base sm:text-xs text-brand-ink"
-            />
-            <button
-              type="submit"
-              disabled={!draft.trim()}
-              aria-label="Send message"
-              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 px-3.5 py-2 rounded-lg bg-brand-green hover:bg-brand-green-dark disabled:opacity-45 text-white text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer disabled:cursor-not-allowed shrink-0"
-            >
-              <Send className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Send</span>
-            </button>
-          </form>
+              <form onSubmit={handleSend} className="p-3 border-t border-brand-border flex items-center gap-2 bg-brand-surface">
+                <input
+                  type="text"
+                  enterKeyHint="send"
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  disabled={!targetListingId || sending}
+                  placeholder={
+                    targetListingId ? `Message ${seller.name}...` : 'No active listings to message'
+                  }
+                  aria-label={`Message ${seller.name}`}
+                  className="flex-1 min-w-0 min-h-[44px] sm:min-h-0 rounded-lg border border-brand-border bg-brand-cream px-3 py-2 text-base sm:text-xs text-brand-ink disabled:opacity-50"
+                />
+                <button
+                  type="submit"
+                  disabled={!draft.trim() || !targetListingId || sending}
+                  aria-label="Send message"
+                  className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 px-3.5 py-2 rounded-lg bg-brand-green hover:bg-brand-green-dark disabled:opacity-45 text-white text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer disabled:cursor-not-allowed shrink-0"
+                >
+                  <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Send</span>
+                </button>
+              </form>
+            </>
+          ) : (
+            <>
+              <div className="p-4 space-y-3 max-h-64 overflow-y-auto overscroll-contain bg-brand-cream/30">
+                {demoThread.length === 0 ? (
+                  <p className="text-xs text-brand-muted text-center py-6">
+                    Ask about sizing, condition, or pickup in {seller.location}.
+                  </p>
+                ) : (
+                  demoThread.map((msg) => (
+                    <div
+                      key={msg.id}
+                      className={`flex flex-col ${msg.sender === 'buyer' ? 'items-end' : 'items-start'}`}
+                    >
+                      <div
+                        className={`max-w-[85%] rounded-xl px-3 py-2 text-sm sm:text-xs leading-relaxed break-words ${
+                          msg.sender === 'buyer'
+                            ? 'bg-brand-green text-white'
+                            : 'bg-brand-surface border border-brand-border text-brand-ink'
+                        }`}
+                      >
+                        {msg.text}
+                      </div>
+                      <span className="text-[10px] text-brand-muted mt-0.5">
+                        {msg.senderName} · {formatRelativeDate(msg.timestamp)}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <form onSubmit={handleSend} className="p-3 border-t border-brand-border flex items-center gap-2 bg-brand-surface">
+                <input
+                  type="text"
+                  enterKeyHint="send"
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  placeholder={`Message ${seller.name}...`}
+                  aria-label={`Message ${seller.name}`}
+                  className="flex-1 min-w-0 min-h-[44px] sm:min-h-0 rounded-lg border border-brand-border bg-brand-cream px-3 py-2 text-base sm:text-xs text-brand-ink"
+                />
+                <button
+                  type="submit"
+                  disabled={!draft.trim()}
+                  aria-label="Send message"
+                  className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 px-3.5 py-2 rounded-lg bg-brand-green hover:bg-brand-green-dark disabled:opacity-45 text-white text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer disabled:cursor-not-allowed shrink-0"
+                >
+                  <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Send</span>
+                </button>
+              </form>
+            </>
+          )}
         </div>
       </div>
 
