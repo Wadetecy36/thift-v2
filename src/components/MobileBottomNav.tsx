@@ -3,13 +3,15 @@ import { Accessibility, Bell, Heart, Home, LayoutGrid, MessageSquare, Moon, Plus
 import { CATEGORIES } from '../data/mockData';
 import { useAccessibility } from '../context/AccessibilityContext';
 import { useMarketplace } from '../context/MarketplaceContext';
+import { useMessaging } from '../context/MessagingContext';
 import { useTheme } from '../context/ThemeContext';
 import { Link, useRouter } from '../lib/router';
 import { AndroidApkDownloadLink, PWAInstallButton } from './PWAInstallButton';
 import { CATEGORY_THEMES, CategoryIllustration } from './ThriftedIllustrations';
 
 export function MobileBottomNav() {
-  const { cartCount, wishlist, unreadMessagesCount, unreadNotificationsCount } = useMarketplace();
+  const { cartCount, wishlist, unreadNotificationsCount } = useMarketplace();
+  const { unreadMessagesCount } = useMessaging();
   const { openAccessibilityModal } = useAccessibility();
   const { isDark, toggleTheme } = useTheme();
   const { pathname, navigate } = useRouter();

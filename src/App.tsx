@@ -17,6 +17,7 @@ import { AccessibilityProvider, useAccessibility } from './context/Accessibility
 import { ConsentProvider } from './context/ConsentContext';
 import { FirebaseAuthProvider } from './context/FirebaseAuthContext';
 import { MarketplaceProvider, useMarketplace } from './context/MarketplaceContext';
+import { MessagingProvider } from './context/MessagingContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { preloadMarketplaceImages } from './data/mockData';
 import { POLICY_DOCUMENTS, PolicySlug } from './data/policiesContent';
@@ -355,7 +356,9 @@ function AppShell() {
         <RouterProvider>
           <ConsentProvider>
             <MarketplaceProvider>
-              <AppRoutes />
+              <MessagingProvider>
+                <AppRoutes />
+              </MessagingProvider>
             </MarketplaceProvider>
           </ConsentProvider>
         </RouterProvider>
