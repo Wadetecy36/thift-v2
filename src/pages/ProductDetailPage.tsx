@@ -655,7 +655,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                   )}
                   {!isOwnListing && (
                     <Link
-                      to={`/messages?seller=${encodeURIComponent(seller.id)}&product=${encodeURIComponent(product.id)}`}
+                      to={`/messages?seller=${encodeURIComponent(seller.id)}&product=${encodeURIComponent(product.id)}&title=${encodeURIComponent(product.title)}`}
                       className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-brand-green-soft text-brand-green-dark hover:bg-brand-green hover:text-white text-xs font-semibold transition-colors whitespace-nowrap"
                     >
                       <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />

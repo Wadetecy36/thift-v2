@@ -14,6 +14,7 @@ import {
   Search,
   Send,
   ShieldCheck,
+  ShoppingBag,
   Store,
   X,
 } from 'lucide-react';
@@ -24,6 +25,7 @@ import {
   getUnreadCountForViewer,
   type ClientMessageItem,
   type ConversationRecord,
+  type ResolvedConversationListing,
 } from '../lib/appwrite/messaging';
 import { formatCedi, formatRelativeDate } from '../lib/format';
 import { Link, useRouter } from '../lib/router';
@@ -357,12 +359,7 @@ function LocalDemoMessagesView() {
             ) : (
               filteredThreads.map(({ seller, lastMessage, unread, contextProduct }) => {
                 const isSelected = selectedSellerId === seller.id;
-                const initials = seller.name
-                  .split(' ')
-                  .map((n) => n[0])
-                  .join('')
-                  .slice(0, 2)
-                  .toUpperCase();
+                const initials = getInitials(seller.name);
 
                 return (
                   <button
@@ -470,12 +467,7 @@ function LocalDemoMessagesView() {
                     style={{ backgroundColor: activeThread.seller.avatarColor }}
                     aria-hidden="true"
                   >
-                    {activeThread.seller.name
-                      .split(' ')
-                      .map((n) => n[0])
-                      .join('')
-                      .slice(0, 2)
-                      .toUpperCase()}
+                    {getInitials(activeThread.seller.name)}
                   </div>
                   <div className="min-w-0 flex-1">
                     <Link
@@ -731,8 +723,7 @@ interface HydratedAppwriteThread {
   counterpartLocation: string | null;
   counterpartJoinedYear: number | null;
   unread: number;
-  listingTitle: string;
-  contextProduct: ReturnType<ReturnType<typeof useMarketplace>['getProductById']>;
+  listingContext: ResolvedConversationListing;
   messages: ClientMessageItem[];
 }
 
@@ -740,8 +731,6 @@ function AppwriteMessagesView() {
   const { user: firebaseUser, loading: authLoading } = useFirebaseAuth();
   const {
     products,
-    sellerOwnListings,
-    getProductById,
     openOfferModal,
   } = useMarketplace();
   const {
@@ -764,12 +753,14 @@ function AppwriteMessagesView() {
     markAllConversationsRead,
     unreadMessagesCount,
     getSellerMetadata,
+    resolveConversationListing,
   } = useMessaging();
   const { search, query, navigate } = useRouter();
 
   const queryConversationId = query.get('conversation');
   const querySellerId = query.get('seller');
   const queryProductId = query.get('product');
+  const queryListingTitle = query.get('title');
 
   const [filterMode, setFilterMode] = useState<'all' | 'unread'>('all');
   const [threadSearch, setThreadSearch] = useState('');
@@ -839,6 +830,7 @@ function AppwriteMessagesView() {
       void openConversationForListing({
         sellerUid: querySellerId,
         listingId: queryProductId,
+        listingTitle: queryListingTitle ?? undefined,
       })
         .then((conv) => {
           if (!active) return;
@@ -874,6 +866,7 @@ function AppwriteMessagesView() {
     queryConversationId,
     querySellerId,
     queryProductId,
+    queryListingTitle,
     conversations,
     openAttempt,
     openConversationForListing,
@@ -886,11 +879,7 @@ function AppwriteMessagesView() {
       const viewerRole =
         conversation.buyerAppwriteId === identity.appwriteUserId ? 'buyer' : 'seller';
       const sellerMeta = getSellerMetadata(conversation.sellerUid);
-      const contextProduct =
-        getProductById(conversation.listingId) ??
-        sellerOwnListings.find((p) => p.id === conversation.listingId);
-      const listingTitle =
-        contextProduct?.title ?? conversation.listingTitleSnapshot ?? 'Marketplace item';
+      const listingContext = resolveConversationListing(conversation);
       const unread = getUnreadCountForViewer(conversation, identity.appwriteUserId);
       const threadMsgs = messagesByConversationId[conversation.$id] ?? [];
 
@@ -908,8 +897,7 @@ function AppwriteMessagesView() {
           counterpartLocation: sellerMeta?.location ?? null,
           counterpartJoinedYear: sellerMeta?.joinedYear ?? null,
           unread,
-          listingTitle,
-          contextProduct,
+          listingContext,
           messages: threadMsgs,
         };
       }
@@ -924,8 +912,7 @@ function AppwriteMessagesView() {
         counterpartLocation: null,
         counterpartJoinedYear: null,
         unread,
-        listingTitle,
-        contextProduct,
+        listingContext,
         messages: threadMsgs,
       };
     });
@@ -933,8 +920,7 @@ function AppwriteMessagesView() {
     identity,
     conversations,
     getSellerMetadata,
-    getProductById,
-    sellerOwnListings,
+    resolveConversationListing,
     messagesByConversationId,
   ]);
 
@@ -989,7 +975,7 @@ function AppwriteMessagesView() {
     return threads.filter((t) => {
       if (filterMode === 'unread' && t.unread === 0) return false;
       if (!q) return true;
-      const hay = `${t.counterpartTitle} ${t.counterpartSubtitle} ${t.listingTitle} ${
+      const hay = `${t.counterpartTitle} ${t.counterpartSubtitle} ${t.listingContext.title} ${
         t.conversation.lastMessageText || ''
       }`.toLowerCase();
       return hay.includes(q);
@@ -1280,7 +1266,7 @@ function AppwriteMessagesView() {
               </div>
             ) : (
               filteredThreads.map((thread) => {
-                const { conversation, viewerRole, counterpartTitle, unread, listingTitle } = thread;
+                const { conversation, viewerRole, counterpartTitle, unread, listingContext } = thread;
                 const isSelected = selectedConversationId === conversation.$id;
                 const isOwnLastMessage =
                   conversation.lastMessageSenderUid === identity.firebaseUid;
@@ -1324,7 +1310,8 @@ function AppwriteMessagesView() {
                       </div>
 
                       <p className="text-[11px] font-medium text-brand-green truncate">
-                        {viewerRole === 'seller' ? 'Selling · ' : ''}Re: {listingTitle}
+                        {viewerRole === 'seller' ? 'Selling' : 'Buying'} · {listingContext.title}
+                        {listingContext.price !== null ? ` · ${formatCedi(listingContext.price)}` : ''}
                       </p>
 
                       <div className="flex items-center justify-between gap-2">
@@ -1415,7 +1402,7 @@ function AppwriteMessagesView() {
                 {sellerPickListings.slice(0, 4).map((item) => (
                   <Link
                     key={item.id}
-                    to={`/messages?seller=${encodeURIComponent(item.sellerId)}&product=${encodeURIComponent(item.id)}`}
+                    to={`/messages?seller=${encodeURIComponent(item.sellerId)}&product=${encodeURIComponent(item.id)}&title=${encodeURIComponent(item.title)}`}
                     className="p-3 rounded-xl border border-brand-border bg-brand-cream/40 hover:border-brand-green flex items-center gap-3 transition-colors"
                   >
                     <div className="w-12 aspect-[4/3] rounded-md overflow-hidden bg-brand-stone border border-brand-border shrink-0">
@@ -1510,7 +1497,7 @@ function AppwriteMessagesView() {
                       setReportTarget({
                         type: 'message',
                         id: activeThread.conversation.$id,
-                        label: `Chat about ${activeThread.listingTitle}`,
+                        label: `Chat about ${activeThread.listingContext.title}`,
                       })
                     }
                     aria-label={`Report conversation with ${activeThread.counterpartTitle}`}
@@ -1532,73 +1519,73 @@ function AppwriteMessagesView() {
                 </div>
               </div>
 
-              {/* Linked Item Context Strip */}
-              {activeThread.contextProduct ? (
-                <div className="px-3 sm:px-4 py-2 border-b border-brand-border bg-brand-cream/70 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
-                  <Link
-                    to={`/product/${activeThread.contextProduct.id}`}
-                    className="flex items-center gap-2.5 min-w-0 flex-1 group"
-                  >
-                    <div className="w-11 aspect-[4/3] rounded-md overflow-hidden bg-brand-stone border border-brand-border shrink-0">
+              {/* Compact Listing Context Card */}
+              <div className="px-3 sm:px-4 py-2.5 border-b border-brand-border bg-brand-cream/70 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
+                <Link
+                  to={`/product/${activeThread.conversation.listingId}`}
+                  className="flex items-center gap-2.5 min-w-0 flex-1 group"
+                >
+                  <div className="w-11 aspect-[4/3] rounded-md overflow-hidden bg-brand-stone border border-brand-border shrink-0 flex items-center justify-center">
+                    {activeThread.listingContext.garmentArt ? (
                       <ProductMedia
-                        imageUrl={
-                          activeThread.contextProduct.images?.[0] ||
-                          activeThread.contextProduct.imageUrl
-                        }
-                        garmentArt={activeThread.contextProduct.garmentArt}
-                        title={activeThread.contextProduct.title}
+                        imageUrl={activeThread.listingContext.imageUrl}
+                        garmentArt={activeThread.listingContext.garmentArt}
+                        title={activeThread.listingContext.title}
                       />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-brand-ink group-hover:text-brand-green truncate">
-                        {activeThread.contextProduct.title}
-                      </p>
-                      <p className="text-[11px] text-brand-muted tabular-nums truncate">
-                        {formatCedi(activeThread.contextProduct.price)} · Size{' '}
-                        {activeThread.contextProduct.size}
-                        <span className="hidden sm:inline">
-                          {' '}· {activeThread.contextProduct.condition}
-                        </span>
-                      </p>
-                    </div>
-                  </Link>
-
-                  <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                    {activeThread.viewerRole === 'buyer' &&
-                      activeThread.contextProduct.negotiable &&
-                      activeThread.contextProduct.stock > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => openOfferModal(activeThread.contextProduct!.id)}
-                          aria-label="Make offer on this item"
-                          className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-brand-green text-white text-xs font-semibold hover:bg-brand-green-dark transition-colors cursor-pointer"
-                        >
-                          <Handshake className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>
-                            <span className="sm:hidden">Offer</span>
-                            <span className="hidden sm:inline">Make offer</span>
-                          </span>
-                        </button>
-                      )}
-                    <Link
-                      to={`/product/${activeThread.contextProduct.id}`}
-                      className="min-h-[44px] sm:min-h-0 inline-flex items-center px-2.5 py-1.5 rounded-lg border border-brand-border bg-brand-surface text-xs font-semibold text-brand-ink hover:border-brand-green"
-                    >
-                      <span className="sm:hidden">Item</span>
-                      <span className="hidden sm:inline">View item</span>
-                    </Link>
+                    ) : (
+                      <ShoppingBag className="w-4 h-4 text-brand-muted" aria-hidden="true" />
+                    )}
                   </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-brand-ink group-hover:text-brand-green truncate">
+                      {activeThread.listingContext.title}
+                    </p>
+                    <p className="text-[11px] text-brand-muted tabular-nums truncate">
+                      {activeThread.listingContext.price !== null ? (
+                        <>
+                          {formatCedi(activeThread.listingContext.price)}
+                          {activeThread.listingContext.size
+                            ? ` · Size ${activeThread.listingContext.size}`
+                            : ''}
+                          {activeThread.listingContext.condition && (
+                            <span className="hidden sm:inline">
+                              {' '}· {activeThread.listingContext.condition}
+                            </span>
+                          )}
+                          {activeThread.listingContext.isUnavailableInCatalog && ' · Unavailable'}
+                        </>
+                      ) : (
+                        'Listing unavailable · Saved title'
+                      )}
+                    </p>
+                  </div>
+                </Link>
+
+                <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                  {activeThread.viewerRole === 'buyer' &&
+                    activeThread.listingContext.product?.negotiable &&
+                    activeThread.listingContext.isAvailable && (
+                      <button
+                        type="button"
+                        onClick={() => openOfferModal(activeThread.listingContext.product!.id)}
+                        aria-label="Make offer on this item"
+                        className="min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-brand-green text-white text-xs font-semibold hover:bg-brand-green-dark transition-colors cursor-pointer"
+                      >
+                        <Handshake className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          <span className="sm:hidden">Offer</span>
+                          <span className="hidden sm:inline">Make offer</span>
+                        </span>
+                      </button>
+                    )}
+                  <Link
+                    to={`/product/${activeThread.conversation.listingId}`}
+                    className="min-h-[44px] sm:min-h-0 inline-flex items-center px-2.5 py-1.5 rounded-lg border border-brand-border bg-brand-surface text-xs font-semibold text-brand-ink hover:border-brand-green whitespace-nowrap"
+                  >
+                    View listing
+                  </Link>
                 </div>
-              ) : (
-                <div className="px-3 sm:px-4 py-2 border-b border-brand-border bg-brand-cream/70 flex items-center justify-between gap-2 shrink-0">
-                  <p className="text-xs font-medium text-brand-ink truncate">
-                    Item: {activeThread.listingTitle}
-                  </p>
-                  <span className="text-[11px] text-brand-muted shrink-0">
-                    {activeThread.viewerRole === 'seller' ? 'Your listing' : 'Listing'}
-                  </span>
-                </div>
-              )}
+              </div>
 
               {/* Safety Notice Bar */}
               <div className="px-3 sm:px-4 py-1.5 sm:py-2 border-b border-brand-border bg-brand-green-soft/45 flex items-center justify-between gap-2 text-[11px] text-brand-ink shrink-0">

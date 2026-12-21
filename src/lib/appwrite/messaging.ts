@@ -1,6 +1,9 @@
 import { Channel, ExecutionMethod, Query } from 'appwrite';
-import type { GhanaLocation, Seller } from '../../types/marketplace';
+import type { Tables } from '../../types/database.types';
+import type { GarmentArtSpec, GhanaLocation, Product, Seller } from '../../types/marketplace';
 import { getSupabaseClient } from '../supabase/client';
+import { mapPublicListingToProduct } from '../supabase/inventory';
+import { signProductImageUrls } from '../supabase/storage';
 import { getAppwriteServices, type AppwriteConfig } from './client';
 
 export type AppwriteDeliveryState = 'sent' | 'delivered' | 'read';
@@ -138,6 +141,79 @@ const DELIVERY_RANK: Record<ClientDeliveryState, number> = {
 const MAX_READ_PAGES = 20;
 const MAX_DELIVERY_ACK_BATCH = 50;
 const SELLER_AVATAR_COLORS = ['#6D28D9', '#2E1065', '#9F1239', '#0F766E', '#B45309'];
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface ResolvedConversationListing {
+  listingId: string;
+  title: string;
+  price: number | null;
+  size: string | null;
+  condition: string | null;
+  imageUrl: string | undefined;
+  garmentArt: GarmentArtSpec | undefined;
+  isAvailable: boolean;
+  isUnavailableInCatalog: boolean;
+  product: Product | null;
+}
+
+/**
+ * Resolves listing display metadata strictly from `conversation.listingId` and
+ * `conversation.listingTitleSnapshot` (never inferring a listing from message text).
+ */
+export function resolveConversationListingContext(params: {
+  conversation: Pick<ConversationRecord, 'listingId' | 'listingTitleSnapshot'>;
+  catalogProduct?: Product | null;
+  sellerOwnProduct?: Product | null;
+  fetchedProduct?: Product | null;
+  hintTitle?: string | null;
+}): ResolvedConversationListing {
+  const { conversation, catalogProduct, sellerOwnProduct, fetchedProduct, hintTitle } = params;
+  const product = catalogProduct ?? sellerOwnProduct ?? fetchedProduct ?? null;
+
+  const title =
+    product?.title?.trim() ||
+    conversation.listingTitleSnapshot?.trim() ||
+    hintTitle?.trim() ||
+    'Marketplace listing';
+
+  const price =
+    typeof product?.price === 'number' && Number.isFinite(product.price) ? product.price : null;
+  const imageUrl = product?.images?.[0] || product?.imageUrl || undefined;
+  const isAvailable = Boolean(product && product.active !== false && product.stock > 0);
+  const isUnavailableInCatalog = !isAvailable;
+
+  return {
+    listingId: conversation.listingId,
+    title,
+    price,
+    size: product?.size ?? null,
+    condition: product?.condition ?? null,
+    imageUrl,
+    garmentArt: product?.garmentArt,
+    isAvailable,
+    isUnavailableInCatalog,
+    product,
+  };
+}
+
+/**
+ * Preserves the persisted `listingTitleSnapshot` when present; uses an explicit
+ * UI hint only as an in-memory fallback when the snapshot is empty/null.
+ */
+export function hydrateConversationListingSnapshot(
+  conversation: ConversationRecord,
+  hintTitle?: string | null
+): ConversationRecord {
+  if (conversation.listingTitleSnapshot && conversation.listingTitleSnapshot.trim()) {
+    return conversation;
+  }
+  const cleanHint = hintTitle?.trim();
+  if (!cleanHint) return conversation;
+  return {
+    ...conversation,
+    listingTitleSnapshot: cleanHint.slice(0, 255),
+  };
+}
 
 export function pickMonotonicAppwriteDeliveryState(
   current: ClientDeliveryState | undefined,
@@ -591,6 +667,83 @@ export async function fetchPublicSellerProfilesByUids(
         bio: row.bio ?? 'Verified seller on THRIFTED Ghana.',
         avatarColor: SELLER_AVATAR_COLORS[colorIdx],
       });
+    }
+  } catch {
+    // Fail safely when Supabase is unavailable or unconfigured in local/demo environments
+  }
+
+  return result;
+}
+
+export interface SupabaseJoinedListingContextRow extends Tables<'listings'> {
+  categories?: { name: string } | null;
+  listing_images?: { storage_path: string; position: number }[] | null;
+}
+
+export interface FetchPublicListingsDeps {
+  fetchRows?: (listingIds: readonly string[]) => Promise<SupabaseJoinedListingContextRow[]>;
+  signUrls?: (storagePaths: readonly string[]) => Promise<Map<string, string>>;
+}
+
+/**
+ * Resolves current listing details and primary image URLs from Supabase for
+ * Appwrite conversation `listingId`s not already present in the loaded catalog.
+ * Missing, paused, or deleted listings simply remain absent so UI falls back
+ * cleanly to `conversation.listingTitleSnapshot`.
+ */
+export async function fetchPublicListingsByIds(
+  listingIds: readonly string[],
+  deps?: FetchPublicListingsDeps
+): Promise<Map<string, Product>> {
+  const validIds = Array.from(
+    new Set(
+      listingIds
+        .map((id) => id.trim())
+        .filter((id) => UUID_REGEX.test(id))
+    )
+  );
+  const result = new Map<string, Product>();
+  if (validIds.length === 0) return result;
+
+  try {
+    const rows = deps?.fetchRows
+      ? await deps.fetchRows(validIds)
+      : await (async () => {
+          const { data, error } = await getSupabaseClient()
+            .from('listings')
+            .select(
+              `
+              *,
+              categories ( name ),
+              listing_images ( storage_path, position )
+            `
+            )
+            .in('id', validIds);
+          if (error || !data) return [];
+          return data as unknown as SupabaseJoinedListingContextRow[];
+        })();
+
+    if (!rows || rows.length === 0) return result;
+
+    const allPaths = rows.flatMap((r) => (r.listing_images ?? []).map((img) => img.storage_path));
+    const signedMap = deps?.signUrls
+      ? await deps.signUrls(allPaths)
+      : await signProductImageUrls(allPaths);
+
+    for (const row of rows) {
+      const sortedUrls = [...(row.listing_images ?? [])]
+        .sort((a, b) => a.position - b.position)
+        .map((img) => signedMap.get(img.storage_path))
+        .filter((u): u is string => Boolean(u));
+
+      result.set(
+        row.id,
+        mapPublicListingToProduct({
+          listing: row,
+          categoryName: row.categories?.name ?? 'Vintage',
+          imageUrls: sortedUrls,
+        })
+      );
     }
   } catch {
     // Fail safely when Supabase is unavailable or unconfigured in local/demo environments
