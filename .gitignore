@@ -9,7 +9,3 @@ coverage/
 !.env.example
 supabase/.temp/
 .vercel
-env.txt
-
-# Local environment exports
-env.txt
