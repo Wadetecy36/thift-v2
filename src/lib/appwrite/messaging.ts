@@ -488,6 +488,84 @@ export function computeGlobalUnreadCount(
   return total;
 }
 
+/**
+ * Reconciles an authoritative `fetchConversations` response against current client state
+ * so a stale in-flight fetch never overwrites newer Realtime events that arrived while
+ * the request was running.
+ */
+export function reconcileConversationsSnapshot(
+  existing: readonly ConversationRecord[],
+  fetched: readonly ConversationRecord[],
+  options?: {
+    touchedAtById?: ReadonlyMap<string, number>;
+    fetchStartedAtMs?: number;
+  }
+): ConversationRecord[] {
+  const existingById = new Map<string, ConversationRecord>();
+  for (const row of existing) {
+    existingById.set(row.$id, row);
+  }
+
+  const mergedById = new Map<string, ConversationRecord>();
+  for (const fetchedRow of fetched) {
+    const current = existingById.get(fetchedRow.$id);
+    mergedById.set(fetchedRow.$id, mergeConversationEventRecord(current, fetchedRow));
+  }
+
+  // Keep conversations created/updated via Realtime after this fetch began.
+  const fetchStartedAtMs = options?.fetchStartedAtMs;
+  const touchedAtById = options?.touchedAtById;
+  if (fetchStartedAtMs !== undefined && touchedAtById) {
+    for (const current of existing) {
+      if (mergedById.has(current.$id)) continue;
+      const touchedAt = touchedAtById.get(current.$id) ?? 0;
+      if (touchedAt >= fetchStartedAtMs) {
+        mergedById.set(current.$id, current);
+      }
+    }
+  }
+
+  return sortConversationsDesc(Array.from(mergedById.values()));
+}
+
+export function buildDeliveryAckSignature(
+  conversation: Pick<ConversationRecord, '$id' | 'lastMessageAt' | 'buyerAppwriteId' | 'sellerAppwriteId' | 'buyerUnreadCount' | 'sellerUnreadCount'>,
+  viewerAppwriteId: string
+): string {
+  const unread = getUnreadCountForViewer(conversation, viewerAppwriteId);
+  return `${conversation.$id}|${conversation.lastMessageAt ?? ''}|${unread}`;
+}
+
+/**
+ * Selects unread conversations whose latest message came from the counterpart
+ * and whose current `(id, lastMessageAt, unreadCount)` state has not yet been
+ * checked for background `ackDelivered` acknowledgement.
+ */
+export function selectConversationsNeedingDeliveryAck(
+  conversations: readonly ConversationRecord[],
+  viewerAppwriteId: string,
+  viewerFirebaseUid: string,
+  checkedSignatures: ReadonlySet<string>,
+  options?: { maxConversations?: number; visibleConversationId?: string | null }
+): ConversationRecord[] {
+  const max = options?.maxConversations ?? 10;
+  const visibleId = options?.visibleConversationId ?? null;
+  const selected: ConversationRecord[] = [];
+
+  for (const conv of conversations) {
+    if (selected.length >= max) break;
+    if (conv.$id === visibleId) continue;
+    const unread = getUnreadCountForViewer(conv, viewerAppwriteId);
+    if (unread <= 0) continue;
+    if (conv.lastMessageSenderUid && conv.lastMessageSenderUid === viewerFirebaseUid) continue;
+    const signature = buildDeliveryAckSignature(conv, viewerAppwriteId);
+    if (checkedSignatures.has(signature)) continue;
+    selected.push(conv);
+  }
+
+  return selected;
+}
+
 export function getLatestReadWatermark(
   conversation: Pick<ConversationRecord, 'lastMessageAt'> | null | undefined,
   messages: readonly Pick<ClientMessageItem, '$createdAt' | 'recipientAppwriteId' | 'optimistic'>[],
@@ -809,6 +887,7 @@ export interface AppwriteRealtimeClientLike {
 export interface AppwriteRealtimeHandlers {
   onConversationChange: (eventType: AppwriteRealtimeEventType, row: ConversationRecord) => void;
   onMessageChange: (eventType: AppwriteRealtimeEventType, row: MessageRecord) => void;
+  onSubscribed?: () => void;
   onReconnect?: () => void;
   onClose?: () => void;
   onError?: (error?: Error, statusCode?: number) => void;
@@ -993,11 +1072,17 @@ export function createAppwriteRealtimeSubscription(
       }
     );
 
-    void subscriptionPromise.catch((err: unknown) => {
-      if (!disposed) {
-        handlers.onError?.(err instanceof Error ? err : new Error('Realtime subscription failed'));
-      }
-    });
+    void subscriptionPromise
+      .then(() => {
+        if (!disposed) {
+          handlers.onSubscribed?.();
+        }
+      })
+      .catch((err: unknown) => {
+        if (!disposed) {
+          handlers.onError?.(err instanceof Error ? err : new Error('Realtime subscription failed'));
+        }
+      });
   } catch (err) {
     handlers.onError?.(err instanceof Error ? err : new Error('Realtime subscription failed'));
   }
