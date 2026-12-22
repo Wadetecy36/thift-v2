@@ -81,6 +81,7 @@ export function createAppwriteAuthSessionManager(deps: AppwriteAuthManagerDepend
   let cachedIdentity: AppwriteMessagingIdentity | null = null;
   let inFlightPromise: Promise<AppwriteMessagingIdentity> | null = null;
   let inFlightFirebaseUid: string | null = null;
+  let sessionEpoch = 0;
 
   async function exchangeTokenWithBridge(firebaseToken: string): Promise<AuthBridgeExchangeResponse> {
     const response = await fetchFn(deps.authBridgeUrl, {
@@ -158,7 +159,10 @@ export function createAppwriteAuthSessionManager(deps: AppwriteAuthManagerDepend
     }
   }
 
-  async function establishSession(firebaseUser: FirebaseTokenUserLike): Promise<AppwriteMessagingIdentity> {
+  async function establishSession(
+    firebaseUser: FirebaseTokenUserLike,
+    epoch: number
+  ): Promise<AppwriteMessagingIdentity> {
     const firebaseUid = firebaseUser.uid.trim();
     if (!firebaseUid) {
       throw new AppwriteAuthBridgeError('Sign in to access messages.', { code: 'unauthenticated' });
@@ -172,12 +176,18 @@ export function createAppwriteAuthSessionManager(deps: AppwriteAuthManagerDepend
       cachedIdentity.appwriteUserId === expectedAppwriteId
     ) {
       const stillValid = await checkExistingMatchingSession(firebaseUid, expectedAppwriteId);
+      if (epoch !== sessionEpoch) {
+        throw new AppwriteAuthBridgeError('Messaging sign-in was cancelled.', { code: 'session_cancelled' });
+      }
       if (stillValid) {
         return cachedIdentity;
       }
       cachedIdentity = null;
     } else {
       const existingMatches = await checkExistingMatchingSession(firebaseUid, expectedAppwriteId);
+      if (epoch !== sessionEpoch) {
+        throw new AppwriteAuthBridgeError('Messaging sign-in was cancelled.', { code: 'session_cancelled' });
+      }
       if (existingMatches) {
         cachedIdentity = {
           appwriteUserId: expectedAppwriteId,
@@ -196,6 +206,9 @@ export function createAppwriteAuthSessionManager(deps: AppwriteAuthManagerDepend
         code: 'missing_firebase_token',
       });
     }
+    if (epoch !== sessionEpoch) {
+      throw new AppwriteAuthBridgeError('Messaging sign-in was cancelled.', { code: 'session_cancelled' });
+    }
 
     let bridgeToken: AuthBridgeExchangeResponse;
     try {
@@ -203,10 +216,17 @@ export function createAppwriteAuthSessionManager(deps: AppwriteAuthManagerDepend
     } catch (err) {
       if (err instanceof AppwriteAuthBridgeError && err.status === 401) {
         const refreshedToken = await firebaseUser.getIdToken(true);
+        if (epoch !== sessionEpoch) {
+          throw new AppwriteAuthBridgeError('Messaging sign-in was cancelled.', { code: 'session_cancelled' });
+        }
         bridgeToken = await exchangeTokenWithBridge(refreshedToken);
       } else {
         throw err;
       }
+    }
+
+    if (epoch !== sessionEpoch) {
+      throw new AppwriteAuthBridgeError('Messaging sign-in was cancelled.', { code: 'session_cancelled' });
     }
 
     await deps.account.createSession({
@@ -214,11 +234,29 @@ export function createAppwriteAuthSessionManager(deps: AppwriteAuthManagerDepend
       secret: bridgeToken.secret,
     });
 
+    if (epoch !== sessionEpoch) {
+      try {
+        await deps.account.deleteSession({ sessionId: 'current' });
+      } catch {
+        // Best-effort cleanup of a session created after sign-out/switch
+      }
+      throw new AppwriteAuthBridgeError('Messaging sign-in was cancelled.', { code: 'session_cancelled' });
+    }
+
     const verifiedAccount = await deps.account.get();
     const linkedUid =
       typeof verifiedAccount.prefs?.firebaseUid === 'string'
         ? verifiedAccount.prefs.firebaseUid.trim()
         : '';
+
+    if (epoch !== sessionEpoch) {
+      try {
+        await deps.account.deleteSession({ sessionId: 'current' });
+      } catch {
+        // Best-effort cleanup of a session created after sign-out/switch
+      }
+      throw new AppwriteAuthBridgeError('Messaging sign-in was cancelled.', { code: 'session_cancelled' });
+    }
 
     if (verifiedAccount.$id !== expectedAppwriteId || linkedUid !== firebaseUid) {
       try {
@@ -245,7 +283,13 @@ export function createAppwriteAuthSessionManager(deps: AppwriteAuthManagerDepend
         return inFlightPromise;
       }
 
-      const promise = establishSession(firebaseUser).finally(() => {
+      if (inFlightFirebaseUid && inFlightFirebaseUid !== cleanUid) {
+        sessionEpoch += 1;
+        cachedIdentity = null;
+      }
+
+      const epoch = sessionEpoch;
+      const promise = establishSession(firebaseUser, epoch).finally(() => {
         if (inFlightPromise === promise) {
           inFlightPromise = null;
           inFlightFirebaseUid = null;
@@ -258,6 +302,7 @@ export function createAppwriteAuthSessionManager(deps: AppwriteAuthManagerDepend
     },
 
     async clearSession(): Promise<void> {
+      sessionEpoch += 1;
       cachedIdentity = null;
       inFlightPromise = null;
       inFlightFirebaseUid = null;
