@@ -272,6 +272,222 @@ export function getUnreadCountForViewer(
   return 0;
 }
 
+export function getLastReadAtForViewer(
+  conversation: Pick<
+    ConversationRecord,
+    'buyerAppwriteId' | 'sellerAppwriteId' | 'buyerLastReadAt' | 'sellerLastReadAt'
+  >,
+  viewerAppwriteId: string
+): string | null {
+  if (conversation.buyerAppwriteId === viewerAppwriteId) {
+    return conversation.buyerLastReadAt ?? null;
+  }
+  if (conversation.sellerAppwriteId === viewerAppwriteId) {
+    return conversation.sellerLastReadAt ?? null;
+  }
+  return null;
+}
+
+export interface PendingUnreadMessage {
+  messageId: string;
+  conversationId: string;
+  createdAtMs: number;
+  baselineUnread: number;
+  baselineLastMessageAtMs: number;
+}
+
+/**
+ * Merges an incoming real-time conversation row into the existing snapshot
+ * without regressing newer `lastMessageAt` state from out-of-order deliveries
+ * or losing an existing `listingTitleSnapshot`.
+ */
+export function mergeConversationEventRecord(
+  existing: ConversationRecord | undefined,
+  incoming: ConversationRecord
+): ConversationRecord {
+  if (!existing) return incoming;
+
+  const existingMs = parseTimestampMs(existing.lastMessageAt);
+  const incomingMs = parseTimestampMs(incoming.lastMessageAt);
+
+  // Guard against delayed/stale `create` or older `update` payloads overwriting a newer message summary.
+  if (existingMs > 0 && incomingMs < existingMs) {
+    return {
+      ...existing,
+      status: incoming.status ?? existing.status,
+      listingTitleSnapshot:
+        existing.listingTitleSnapshot?.trim() || incoming.listingTitleSnapshot || null,
+    };
+  }
+
+  return {
+    ...existing,
+    ...incoming,
+    listingTitleSnapshot:
+      incoming.listingTitleSnapshot?.trim() || existing.listingTitleSnapshot || null,
+    buyerUnreadCount:
+      incoming.buyerUnreadCount !== undefined && incoming.buyerUnreadCount !== null
+        ? Math.max(0, Number(incoming.buyerUnreadCount) || 0)
+        : existing.buyerUnreadCount,
+    sellerUnreadCount:
+      incoming.sellerUnreadCount !== undefined && incoming.sellerUnreadCount !== null
+        ? Math.max(0, Number(incoming.sellerUnreadCount) || 0)
+        : existing.sellerUnreadCount,
+  };
+}
+
+/**
+ * Records an incoming unread `messages.create` event so the global unread badge
+ * updates on frame 0 even before the matching `conversations` update lands
+ * (or if that event arrives out of order / is dropped).
+ */
+export function recordPendingUnreadMessage(
+  pending: readonly PendingUnreadMessage[],
+  params: {
+    message: Pick<
+      MessageRecord,
+      '$id' | '$createdAt' | 'conversationId' | 'recipientAppwriteId' | 'deliveryState'
+    >;
+    viewerAppwriteId: string;
+    conversations: readonly ConversationRecord[];
+    visibleConversationId: string | null;
+    nowMs?: number;
+  }
+): PendingUnreadMessage[] {
+  const { message, viewerAppwriteId, conversations, visibleConversationId } = params;
+  if (!message.$id || !message.conversationId) return [...pending];
+  if (message.recipientAppwriteId !== viewerAppwriteId) return [...pending];
+  if (message.deliveryState === 'read') return [...pending];
+  if (visibleConversationId === message.conversationId) return [...pending];
+  if (pending.some((item) => item.messageId === message.$id)) return [...pending];
+
+  const createdAtMs = parseTimestampMs(message.$createdAt) || params.nowMs || Date.now();
+  const conv = conversations.find((c) => c.$id === message.conversationId);
+  if (conv) {
+    const convLastMessageAtMs = parseTimestampMs(conv.lastMessageAt);
+    const viewerLastReadAtMs = parseTimestampMs(getLastReadAtForViewer(conv, viewerAppwriteId));
+    // Server conversation row already reflects this message or a read past it.
+    if (convLastMessageAtMs >= createdAtMs || viewerLastReadAtMs >= createdAtMs) {
+      return [...pending];
+    }
+    return [
+      ...pending,
+      {
+        messageId: message.$id,
+        conversationId: message.conversationId,
+        createdAtMs,
+        baselineUnread: getUnreadCountForViewer(conv, viewerAppwriteId),
+        baselineLastMessageAtMs: convLastMessageAtMs,
+      },
+    ];
+  }
+
+  return [
+    ...pending,
+    {
+      messageId: message.$id,
+      conversationId: message.conversationId,
+      createdAtMs,
+      baselineUnread: 0,
+      baselineLastMessageAtMs: 0,
+    },
+  ];
+}
+
+/**
+ * Drops pending unread entries once the authoritative server `ConversationRecord`
+ * catches up (by timestamp, read watermark, or unread increment past baseline).
+ */
+export function reconcilePendingUnreadMessages(
+  pending: readonly PendingUnreadMessage[],
+  conversations: readonly ConversationRecord[],
+  viewerAppwriteId: string
+): PendingUnreadMessage[] {
+  if (pending.length === 0) return [];
+  const byId = new Map<string, ConversationRecord>();
+  for (const conv of conversations) {
+    byId.set(conv.$id, conv);
+  }
+
+  return pending.filter((entry) => {
+    const conv = byId.get(entry.conversationId);
+    if (!conv) return true;
+
+    const lastMessageAtMs = parseTimestampMs(conv.lastMessageAt);
+    const viewerLastReadAtMs = parseTimestampMs(getLastReadAtForViewer(conv, viewerAppwriteId));
+    const serverUnread = getUnreadCountForViewer(conv, viewerAppwriteId);
+
+    if (lastMessageAtMs >= entry.createdAtMs) return false;
+    if (viewerLastReadAtMs >= entry.createdAtMs) return false;
+    if (
+      lastMessageAtMs > entry.baselineLastMessageAtMs &&
+      serverUnread > entry.baselineUnread
+    ) {
+      return false;
+    }
+    return true;
+  });
+}
+
+export function prunePendingUnreadForConversation(
+  pending: readonly PendingUnreadMessage[],
+  conversationId: string,
+  upToCreatedAtMs?: number
+): PendingUnreadMessage[] {
+  if (pending.length === 0) return [];
+  return pending.filter((entry) => {
+    if (entry.conversationId !== conversationId) return true;
+    if (upToCreatedAtMs === undefined) return false;
+    return entry.createdAtMs > upToCreatedAtMs;
+  });
+}
+
+/**
+ * Computes the global unread badge count from authoritative server conversations
+ * plus any in-flight pending incoming `messages.create` events that haven't yet
+ * been reflected in their `ConversationRecord`.
+ */
+export function computeGlobalUnreadCount(
+  conversations: readonly ConversationRecord[],
+  viewerAppwriteId: string,
+  pending: readonly PendingUnreadMessage[] = []
+): number {
+  const reconciled = reconcilePendingUnreadMessages(pending, conversations, viewerAppwriteId);
+  const pendingByConv = new Map<string, PendingUnreadMessage[]>();
+  for (const entry of reconciled) {
+    const list = pendingByConv.get(entry.conversationId);
+    if (list) {
+      list.push(entry);
+    } else {
+      pendingByConv.set(entry.conversationId, [entry]);
+    }
+  }
+
+  let total = 0;
+  const seenConvIds = new Set<string>();
+
+  for (const conv of conversations) {
+    seenConvIds.add(conv.$id);
+    const serverUnread = getUnreadCountForViewer(conv, viewerAppwriteId);
+    const convPending = pendingByConv.get(conv.$id);
+    if (convPending && convPending.length > 0) {
+      const minBaseline = Math.min(...convPending.map((item) => item.baselineUnread));
+      total += Math.max(serverUnread, minBaseline + convPending.length);
+    } else {
+      total += serverUnread;
+    }
+  }
+
+  // Brand-new conversations where `messages.create` arrived before `conversations`.
+  for (const [convId, entries] of pendingByConv.entries()) {
+    if (!seenConvIds.has(convId)) {
+      total += entries.length;
+    }
+  }
+
+  return total;
+}
+
 export function getLatestReadWatermark(
   conversation: Pick<ConversationRecord, 'lastMessageAt'> | null | undefined,
   messages: readonly Pick<ClientMessageItem, '$createdAt' | 'recipientAppwriteId' | 'optimistic'>[],
@@ -567,64 +783,228 @@ export function getAppwriteMessagingService() {
   return defaultService;
 }
 
-export function subscribeToAppwriteMessaging(handlers: {
-  onConversationChange: (eventType: 'create' | 'update' | 'delete', row: ConversationRecord) => void;
-  onMessageChange: (eventType: 'create' | 'update' | 'delete', row: MessageRecord) => void;
-  onError?: () => void;
-}): () => Promise<void> {
+export type AppwriteRealtimeEventType = 'create' | 'update' | 'delete';
+
+export interface AppwriteRealtimeEventLike {
+  events?: string[];
+  channels?: string[];
+  payload?: Record<string, unknown>;
+}
+
+export interface AppwriteRealtimeSubscriptionHandle {
+  unsubscribe: () => Promise<void>;
+}
+
+export interface AppwriteRealtimeClientLike {
+  subscribe<T = Record<string, unknown>>(
+    channels: Array<string | { toString(): string }>,
+    callback: (event: AppwriteRealtimeEventLike & { payload: T }) => void
+  ): Promise<AppwriteRealtimeSubscriptionHandle>;
+  disconnect(): Promise<void>;
+  onOpen?(callback: () => void): void;
+  onClose?(callback: () => void): void;
+  onError?(callback: (error?: Error, statusCode?: number) => void): void;
+}
+
+export interface AppwriteRealtimeHandlers {
+  onConversationChange: (eventType: AppwriteRealtimeEventType, row: ConversationRecord) => void;
+  onMessageChange: (eventType: AppwriteRealtimeEventType, row: MessageRecord) => void;
+  onReconnect?: () => void;
+  onClose?: () => void;
+  onError?: (error?: Error, statusCode?: number) => void;
+}
+
+export function extractAppwriteRealtimeEventType(events: readonly string[] = []): AppwriteRealtimeEventType {
+  if (events.some((e) => e.endsWith('.delete'))) return 'delete';
+  if (events.some((e) => e.endsWith('.create'))) return 'create';
+  if (events.some((e) => e.endsWith('.upsert'))) return 'update';
+  return 'update';
+}
+
+export type ClassifiedAppwriteRealtimeEvent =
+  | { kind: 'conversation'; eventType: AppwriteRealtimeEventType; row: ConversationRecord }
+  | { kind: 'message'; eventType: AppwriteRealtimeEventType; row: MessageRecord }
+  | { kind: 'ignored' };
+
+export function classifyAppwriteRealtimeEvent(
+  event: AppwriteRealtimeEventLike,
+  config: Pick<AppwriteConfig, 'conversationsTableId' | 'messagesTableId'>
+): ClassifiedAppwriteRealtimeEvent {
+  const payload = event.payload;
+  if (!payload || typeof payload.$id !== 'string' || !payload.$id.trim()) {
+    return { kind: 'ignored' };
+  }
+
+  const events = event.events ?? [];
+  const channels = event.channels ?? [];
+  const eventType = extractAppwriteRealtimeEventType(events);
+
+  const looksLikeConversationPayload =
+    typeof payload.conversationKey === 'string' &&
+    (typeof payload.buyerAppwriteId === 'string' || typeof payload.sellerAppwriteId === 'string');
+  const looksLikeMessagePayload =
+    typeof payload.conversationId === 'string' &&
+    (typeof payload.senderAppwriteId === 'string' || typeof payload.recipientAppwriteId === 'string');
+
+  if (looksLikeConversationPayload) {
+    return {
+      kind: 'conversation',
+      eventType,
+      row: payload as unknown as ConversationRecord,
+    };
+  }
+  if (looksLikeMessagePayload) {
+    return {
+      kind: 'message',
+      eventType,
+      row: payload as unknown as MessageRecord,
+    };
+  }
+
+  // Fallback discriminator from event/channel names for sparse delete or partial update frames.
+  const tags = [...channels, ...events];
+  const convMarkerA = `.tables.${config.conversationsTableId}.`;
+  const convMarkerB = `.collections.${config.conversationsTableId}.`;
+  const msgMarkerA = `.tables.${config.messagesTableId}.`;
+  const msgMarkerB = `.collections.${config.messagesTableId}.`;
+
+  if (tags.some((t) => t.includes(convMarkerA) || t.includes(convMarkerB))) {
+    return {
+      kind: 'conversation',
+      eventType,
+      row: payload as unknown as ConversationRecord,
+    };
+  }
+  if (tags.some((t) => t.includes(msgMarkerA) || t.includes(msgMarkerB))) {
+    return {
+      kind: 'message',
+      eventType,
+      row: payload as unknown as MessageRecord,
+    };
+  }
+
+  return { kind: 'ignored' };
+}
+
+interface RealtimeListenerEntry {
+  hasOpenedOnce: boolean;
+  wasClosedSinceOpen: boolean;
+  onReconnect?: () => void;
+  onClose?: () => void;
+  onError?: (error?: Error, statusCode?: number) => void;
+}
+
+interface RealtimeListenerHub {
+  entries: Set<RealtimeListenerEntry>;
+  resetConnectionFlags: () => void;
+}
+
+const realtimeHubs = new WeakMap<AppwriteRealtimeClientLike, RealtimeListenerHub>();
+
+function getRealtimeListenerHub(realtime: AppwriteRealtimeClientLike): RealtimeListenerHub {
+  const existing = realtimeHubs.get(realtime);
+  if (existing) return existing;
+
+  const entries = new Set<RealtimeListenerEntry>();
+  const hub: RealtimeListenerHub = {
+    entries,
+    resetConnectionFlags() {
+      entries.forEach((entry) => {
+        entry.hasOpenedOnce = false;
+        entry.wasClosedSinceOpen = false;
+      });
+    },
+  };
+
+  realtime.onOpen?.(() => {
+    entries.forEach((entry) => {
+      const isReconnect = entry.hasOpenedOnce || entry.wasClosedSinceOpen;
+      entry.hasOpenedOnce = true;
+      entry.wasClosedSinceOpen = false;
+      if (isReconnect) {
+        entry.onReconnect?.();
+      }
+    });
+  });
+
+  realtime.onClose?.(() => {
+    entries.forEach((entry) => {
+      if (entry.hasOpenedOnce) {
+        entry.wasClosedSinceOpen = true;
+      }
+      entry.onClose?.();
+    });
+  });
+
+  realtime.onError?.((error?: Error, statusCode?: number) => {
+    entries.forEach((entry) => {
+      entry.onError?.(error, statusCode);
+    });
+  });
+
+  realtimeHubs.set(realtime, hub);
+  return hub;
+}
+
+export function createAppwriteRealtimeSubscription(
+  deps: {
+    config: Pick<AppwriteConfig, 'databaseId' | 'conversationsTableId' | 'messagesTableId'>;
+    realtime: AppwriteRealtimeClientLike;
+  },
+  handlers: AppwriteRealtimeHandlers
+): () => Promise<void> {
   let disposed = false;
-  let subscriptionPromise: Promise<{ unsubscribe: () => Promise<void> }> | null = null;
+  let subscriptionPromise: Promise<AppwriteRealtimeSubscriptionHandle> | null = null;
+  const hub = getRealtimeListenerHub(deps.realtime);
+
+  const listenerEntry: RealtimeListenerEntry = {
+    hasOpenedOnce: false,
+    wasClosedSinceOpen: false,
+    onReconnect: () => {
+      if (!disposed) handlers.onReconnect?.();
+    },
+    onClose: () => {
+      if (!disposed) handlers.onClose?.();
+    },
+    onError: (error, statusCode) => {
+      if (!disposed) handlers.onError?.(error, statusCode);
+    },
+  };
+  hub.entries.add(listenerEntry);
 
   try {
-    const services = getAppwriteServices();
-    const convChannel = Channel.tablesdb(services.config.databaseId)
-      .table(services.config.conversationsTableId)
+    const convChannel = Channel.tablesdb(deps.config.databaseId)
+      .table(deps.config.conversationsTableId)
       .row();
-    const msgChannel = Channel.tablesdb(services.config.databaseId)
-      .table(services.config.messagesTableId)
+    const msgChannel = Channel.tablesdb(deps.config.databaseId)
+      .table(deps.config.messagesTableId)
       .row();
 
-    subscriptionPromise = services.realtime.subscribe<Record<string, unknown>>(
+    subscriptionPromise = deps.realtime.subscribe<Record<string, unknown>>(
       [convChannel, msgChannel],
       (event) => {
         if (disposed || !event.payload) return;
-        const events = event.events ?? [];
-        const isDelete = events.some((e) => e.endsWith('.delete'));
-        const isCreate = events.some((e) => e.endsWith('.create'));
-        const eventType: 'create' | 'update' | 'delete' = isDelete
-          ? 'delete'
-          : isCreate
-            ? 'create'
-            : 'update';
-
-        const payload = event.payload;
-        if (
-          typeof payload.$id === 'string' &&
-          typeof payload.conversationKey === 'string' &&
-          typeof payload.buyerAppwriteId === 'string'
-        ) {
-          handlers.onConversationChange(eventType, payload as unknown as ConversationRecord);
-          return;
-        }
-        if (
-          typeof payload.$id === 'string' &&
-          typeof payload.conversationId === 'string' &&
-          typeof payload.senderAppwriteId === 'string'
-        ) {
-          handlers.onMessageChange(eventType, payload as unknown as MessageRecord);
+        const classified = classifyAppwriteRealtimeEvent(event, deps.config);
+        if (classified.kind === 'conversation') {
+          handlers.onConversationChange(classified.eventType, classified.row);
+        } else if (classified.kind === 'message') {
+          handlers.onMessageChange(classified.eventType, classified.row);
         }
       }
     );
 
-    void subscriptionPromise.catch(() => {
-      if (!disposed) handlers.onError?.();
+    void subscriptionPromise.catch((err: unknown) => {
+      if (!disposed) {
+        handlers.onError?.(err instanceof Error ? err : new Error('Realtime subscription failed'));
+      }
     });
-  } catch {
-    handlers.onError?.();
+  } catch (err) {
+    handlers.onError?.(err instanceof Error ? err : new Error('Realtime subscription failed'));
   }
 
   return async () => {
     disposed = true;
+    hub.entries.delete(listenerEntry);
     if (!subscriptionPromise) return;
     try {
       const sub = await subscriptionPromise;
@@ -633,6 +1013,38 @@ export function subscribeToAppwriteMessaging(handlers: {
       // Ignore WebSocket teardown errors
     }
   };
+}
+
+export function subscribeToAppwriteMessaging(handlers: AppwriteRealtimeHandlers): () => Promise<void> {
+  try {
+    const services = getAppwriteServices();
+    return createAppwriteRealtimeSubscription(
+      {
+        config: services.config,
+        realtime: services.realtime,
+      },
+      handlers
+    );
+  } catch (err) {
+    handlers.onError?.(err instanceof Error ? err : new Error('Appwrite Realtime unavailable'));
+    return async () => {};
+  }
+}
+
+/**
+ * Closes the shared Appwrite Realtime WebSocket and clears client-side
+ * subscriptions so logout or account switching never leaves a socket open
+ * under the previous user's session.
+ */
+export async function disconnectAppwriteRealtime(): Promise<void> {
+  try {
+    const services = getAppwriteServices();
+    const hub = realtimeHubs.get(services.realtime);
+    hub?.resetConnectionFlags();
+    await services.realtime.disconnect();
+  } catch {
+    // Ignore when Appwrite is unconfigured or socket is already closed
+  }
 }
 
 /**

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import { ExecutionMethod } from 'appwrite';
 import {
@@ -11,16 +13,26 @@ import {
   readAppwriteConfig,
 } from '../src/lib/appwrite/client';
 import {
+  classifyAppwriteRealtimeEvent,
+  computeGlobalUnreadCount,
   createAppwriteMessagingService,
+  createAppwriteRealtimeSubscription,
+  extractAppwriteRealtimeEventType,
   fetchPublicListingsByIds,
   getLatestReadWatermark,
   getUnreadCountForViewer,
   hydrateConversationListingSnapshot,
   mergeAppwriteMessages,
+  mergeConversationEventRecord,
   MessagingClientError,
   pickMonotonicAppwriteDeliveryState,
+  prunePendingUnreadForConversation,
+  reconcilePendingUnreadMessages,
+  recordPendingUnreadMessage,
   resolveConversationListingContext,
   upsertAppwriteMessage,
+  type AppwriteRealtimeClientLike,
+  type AppwriteRealtimeEventLike,
   type ClientMessageItem,
   type ConversationRecord,
   type FunctionsExecutionLike,
@@ -763,4 +775,411 @@ test('fetchPublicListingsByIds resolves Supabase rows + signed thumbnails, ignor
     'https://storage.example.com/fb-seller-1/listing/2.webp',
   ]);
   assert.equal(resolved.imageUrl, 'https://storage.example.com/fb-seller-1/listing/1.webp');
+});
+
+test('first message on homepage updates global unread badge immediately without refresh or double-counting', () => {
+  const sellerAppwriteId = 'u_seller_appwrite_1';
+  const buyerAppwriteId = 'u_buyer_appwrite_1';
+  const convId = 'c_first_msg_1';
+
+  // Case 1: Seller is on homepage (visibleConversationId = null) and messages.create arrives BEFORE conversation row.
+  const firstMessage = makeMessage({
+    $id: 'm_first_1',
+    $createdAt: '2026-12-22T10:00:01.000Z',
+    conversationId: convId,
+    senderAppwriteId: buyerAppwriteId,
+    recipientAppwriteId: sellerAppwriteId,
+    deliveryState: 'sent',
+  });
+
+  let pending = recordPendingUnreadMessage([], {
+    message: firstMessage,
+    viewerAppwriteId: sellerAppwriteId,
+    conversations: [],
+    visibleConversationId: null,
+  });
+  assert.equal(pending.length, 1);
+  assert.equal(computeGlobalUnreadCount([], sellerAppwriteId, pending), 1);
+
+  // Duplicate messages.create delivery is idempotent.
+  pending = recordPendingUnreadMessage(pending, {
+    message: firstMessage,
+    viewerAppwriteId: sellerAppwriteId,
+    conversations: [],
+    visibleConversationId: null,
+  });
+  assert.equal(pending.length, 1);
+  assert.equal(computeGlobalUnreadCount([], sellerAppwriteId, pending), 1);
+
+  // An initial conversation.create snapshot with sellerUnreadCount: 0 and lastMessageAt: null must NOT clear the badge.
+  const emptyConvCreate = makeConversation({
+    $id: convId,
+    sellerAppwriteId,
+    buyerAppwriteId,
+    lastMessageAt: null,
+    lastMessageText: null,
+    sellerUnreadCount: 0,
+  });
+  assert.equal(computeGlobalUnreadCount([emptyConvCreate], sellerAppwriteId, pending), 1);
+
+  // Second rapid message arrives before conversation update catches up -> badge shows 2.
+  const secondMessage = makeMessage({
+    $id: 'm_first_2',
+    $createdAt: '2026-12-22T10:00:02.000Z',
+    conversationId: convId,
+    senderAppwriteId: buyerAppwriteId,
+    recipientAppwriteId: sellerAppwriteId,
+    deliveryState: 'sent',
+  });
+  pending = recordPendingUnreadMessage(pending, {
+    message: secondMessage,
+    viewerAppwriteId: sellerAppwriteId,
+    conversations: [emptyConvCreate],
+    visibleConversationId: null,
+  });
+  assert.equal(pending.length, 2);
+  assert.equal(computeGlobalUnreadCount([emptyConvCreate], sellerAppwriteId, pending), 2);
+
+  // Authoritative conversation.update arrives (lastMessageAt catches up, sellerUnreadCount = 2) -> reconciles to 2 with zero double-counting.
+  const syncedConv = makeConversation({
+    $id: convId,
+    sellerAppwriteId,
+    buyerAppwriteId,
+    lastMessageAt: '2026-12-22T10:00:02.000Z',
+    sellerUnreadCount: 2,
+  });
+  pending = reconcilePendingUnreadMessages(pending, [syncedConv], sellerAppwriteId);
+  assert.equal(pending.length, 0);
+  assert.equal(computeGlobalUnreadCount([syncedConv], sellerAppwriteId, pending), 2);
+
+  // Case 2: Reversed order — conversation.update arrives first, then messages.create 50ms later -> stays 2 (never flashes 3).
+  pending = recordPendingUnreadMessage(pending, {
+    message: secondMessage,
+    viewerAppwriteId: sellerAppwriteId,
+    conversations: [syncedConv],
+    visibleConversationId: null,
+  });
+  assert.equal(pending.length, 0);
+  assert.equal(computeGlobalUnreadCount([syncedConv], sellerAppwriteId, pending), 2);
+
+  // Case 3: Seller opens the thread (visibleConversationId = convId) -> incoming message does not create pending badge.
+  pending = recordPendingUnreadMessage(pending, {
+    message: makeMessage({
+      $id: 'm_while_open',
+      $createdAt: '2026-12-22T10:00:05.000Z',
+      conversationId: convId,
+      senderAppwriteId: buyerAppwriteId,
+      recipientAppwriteId: sellerAppwriteId,
+      deliveryState: 'sent',
+    }),
+    viewerAppwriteId: sellerAppwriteId,
+    conversations: [syncedConv],
+    visibleConversationId: convId,
+  });
+  assert.equal(pending.length, 0);
+
+  // Case 4: Mark read prunes pending unread for that conversation cleanly.
+  const pendingToClear = recordPendingUnreadMessage([], {
+    message: makeMessage({
+      $id: 'm_to_clear',
+      $createdAt: '2026-12-22T10:00:10.000Z',
+      conversationId: convId,
+      senderAppwriteId: buyerAppwriteId,
+      recipientAppwriteId: sellerAppwriteId,
+      deliveryState: 'sent',
+    }),
+    viewerAppwriteId: sellerAppwriteId,
+    conversations: [syncedConv],
+    visibleConversationId: null,
+  });
+  assert.equal(pendingToClear.length, 1);
+  assert.equal(
+    prunePendingUnreadForConversation(
+      pendingToClear,
+      convId,
+      Date.parse('2026-12-22T10:00:10.000Z')
+    ).length,
+    0
+  );
+});
+
+test('mergeConversationEventRecord prevents out-of-order stale payloads from regressing unread state', () => {
+  const newer = makeConversation({
+    $id: 'c_order_guard',
+    lastMessageText: 'Sending payment on delivery',
+    lastMessageAt: '2026-12-22T10:05:00.000Z',
+    sellerUnreadCount: 2,
+    listingTitleSnapshot: 'Vintage Denim Jacket',
+  });
+  const staleCreate = makeConversation({
+    $id: 'c_order_guard',
+    lastMessageText: null,
+    lastMessageAt: null,
+    sellerUnreadCount: 0,
+    listingTitleSnapshot: null,
+  });
+
+  const merged = mergeConversationEventRecord(newer, staleCreate);
+  assert.equal(merged.lastMessageAt, '2026-12-22T10:05:00.000Z');
+  assert.equal(merged.lastMessageText, 'Sending payment on delivery');
+  assert.equal(merged.sellerUnreadCount, 2);
+  assert.equal(merged.listingTitleSnapshot, 'Vintage Denim Jacket');
+
+  // Same lastMessageAt with updated unreadCount = 0 (markConversationRead) MUST be accepted.
+  const readReset = makeConversation({
+    $id: 'c_order_guard',
+    lastMessageText: 'Sending payment on delivery',
+    lastMessageAt: '2026-12-22T10:05:00.000Z',
+    sellerUnreadCount: 0,
+    sellerLastReadAt: '2026-12-22T10:06:00.000Z',
+    listingTitleSnapshot: null,
+  });
+  const afterRead = mergeConversationEventRecord(newer, readReset);
+  assert.equal(afterRead.sellerUnreadCount, 0);
+  assert.equal(afterRead.sellerLastReadAt, '2026-12-22T10:06:00.000Z');
+  assert.equal(afterRead.listingTitleSnapshot, 'Vintage Denim Jacket');
+});
+
+test('classifyAppwriteRealtimeEvent handles payload shapes, upsert/delete events, and channel fallbacks', () => {
+  const config = { conversationsTableId: 'conversations', messagesTableId: 'messages' };
+
+  assert.equal(extractAppwriteRealtimeEventType(['tablesdb.db.tables.messages.rows.m1.create']), 'create');
+  assert.equal(extractAppwriteRealtimeEventType(['tablesdb.db.tables.conversations.rows.c1.upsert']), 'update');
+  assert.equal(extractAppwriteRealtimeEventType(['tablesdb.db.tables.conversations.rows.c1.delete']), 'delete');
+
+  const convEvent = classifyAppwriteRealtimeEvent(
+    {
+      events: ['tablesdb.thrifted_messaging.tables.conversations.rows.c_1.update'],
+      payload: makeConversation({ $id: 'c_1' }) as unknown as Record<string, unknown>,
+    },
+    config
+  );
+  assert.equal(convEvent.kind, 'conversation');
+  assert.equal(convEvent.eventType, 'update');
+
+  const msgEvent = classifyAppwriteRealtimeEvent(
+    {
+      events: ['tablesdb.thrifted_messaging.tables.messages.rows.m_1.create'],
+      payload: makeMessage({ $id: 'm_1' }) as unknown as Record<string, unknown>,
+    },
+    config
+  );
+  assert.equal(msgEvent.kind, 'message');
+  assert.equal(msgEvent.eventType, 'create');
+
+  // Sparse delete event with only $id falls back to channel name.
+  const sparseDelete = classifyAppwriteRealtimeEvent(
+    {
+      channels: ['tablesdb.thrifted_messaging.tables.conversations.rows'],
+      events: ['tablesdb.thrifted_messaging.tables.conversations.rows.c_deleted.delete'],
+      payload: { $id: 'c_deleted' },
+    },
+    config
+  );
+  assert.equal(sparseDelete.kind, 'conversation');
+  assert.equal(sparseDelete.eventType, 'delete');
+
+  const legacyDbMessage = classifyAppwriteRealtimeEvent(
+    {
+      channels: ['databases.thrifted_messaging.collections.messages.documents'],
+      events: ['databases.thrifted_messaging.collections.messages.documents.m_leg.create'],
+      payload: { $id: 'm_leg' },
+    },
+    config
+  );
+  assert.equal(legacyDbMessage.kind, 'message');
+  assert.equal(legacyDbMessage.eventType, 'create');
+});
+
+test('Appwrite Realtime subscription hub handles reconnects, auth error codes, disconnect, and zero listener leaks', async () => {
+  const openCallbacks: Array<() => void> = [];
+  const closeCallbacks: Array<() => void> = [];
+  const errorCallbacks: Array<(error: Error, statusCode?: number) => void> = [];
+  const subscribedCallbacks = new Set<
+    (event: AppwriteRealtimeEventLike & { payload: Record<string, unknown> }) => void
+  >();
+  let unsubCount = 0;
+  let disconnectCount = 0;
+  const subscribedChannels: string[][] = [];
+
+  const mockRealtime: AppwriteRealtimeClientLike = {
+    async subscribe(channels, callback) {
+      subscribedChannels.push(channels.map((ch) => String(ch)));
+      const cb = callback as unknown as (
+        event: AppwriteRealtimeEventLike & { payload: Record<string, unknown> }
+      ) => void;
+      subscribedCallbacks.add(cb);
+      return {
+        async unsubscribe() {
+          unsubCount += 1;
+          subscribedCallbacks.delete(cb);
+        },
+      };
+    },
+    async disconnect() {
+      disconnectCount += 1;
+    },
+    onOpen(cb) {
+      openCallbacks.push(cb);
+    },
+    onClose(cb) {
+      closeCallbacks.push(cb);
+    },
+    onError(cb) {
+      errorCallbacks.push(cb);
+    },
+  };
+
+  let reconnects = 0;
+  let closes = 0;
+  const errors: Array<number | undefined> = [];
+  const receivedMsgIds: string[] = [];
+
+  const config = {
+    databaseId: 'thrifted_messaging',
+    conversationsTableId: 'conversations',
+    messagesTableId: 'messages',
+  };
+
+  const dispose1 = createAppwriteRealtimeSubscription({ config, realtime: mockRealtime }, {
+    onConversationChange: () => {},
+    onMessageChange: (_type, row) => receivedMsgIds.push(row.$id),
+    onReconnect: () => {
+      reconnects += 1;
+    },
+    onClose: () => {
+      closes += 1;
+    },
+    onError: (_err, statusCode) => errors.push(statusCode),
+  });
+
+  // Hub registers native listeners ONCE even across multiple subscriptions.
+  const dispose2 = createAppwriteRealtimeSubscription({ config, realtime: mockRealtime }, {
+    onConversationChange: () => {},
+    onMessageChange: () => {},
+  });
+  await dispose2();
+
+  assert.equal(openCallbacks.length, 1);
+  assert.equal(closeCallbacks.length, 1);
+  assert.equal(errorCallbacks.length, 1);
+  assert.deepEqual(subscribedChannels[0], [
+    'tablesdb.thrifted_messaging.tables.conversations.rows',
+    'tablesdb.thrifted_messaging.tables.messages.rows',
+  ]);
+
+  // Initial open does NOT trigger reconnect; subsequent close -> open DOES trigger reconnect.
+  openCallbacks.forEach((cb) => cb());
+  assert.equal(reconnects, 0);
+  closeCallbacks.forEach((cb) => cb());
+  assert.equal(closes, 1);
+  openCallbacks.forEach((cb) => cb());
+  assert.equal(reconnects, 1);
+
+  // Auth error status code (401) propagates to MessagingContext recovery handler.
+  errorCallbacks.forEach((cb) => cb(new Error('Unauthorized'), 401));
+  assert.deepEqual(errors, [401]);
+
+  // Live incoming message reaches subscriber.
+  const emitEvent = (event: AppwriteRealtimeEventLike & { payload: Record<string, unknown> }) => {
+    subscribedCallbacks.forEach((cb) => cb(event));
+  };
+  emitEvent({
+    events: ['tablesdb.thrifted_messaging.tables.messages.rows.m_live.create'],
+    payload: makeMessage({ $id: 'm_live' }) as unknown as Record<string, unknown>,
+  });
+  assert.deepEqual(receivedMsgIds, ['m_live']);
+
+  await dispose1();
+  assert.equal(unsubCount, 2);
+
+  // Events after unsubscribe are ignored.
+  emitEvent({
+    events: ['tablesdb.thrifted_messaging.tables.messages.rows.m_after.create'],
+    payload: makeMessage({ $id: 'm_after' }) as unknown as Record<string, unknown>,
+  });
+  assert.deepEqual(receivedMsgIds, ['m_live']);
+  openCallbacks.forEach((cb) => cb());
+  assert.equal(reconnects, 1);
+  assert.equal(disconnectCount, 0);
+});
+
+test('Auth Bridge session manager cancels in-flight establishSession after clearSession', async () => {
+  let activeAccount: { $id: string; prefs?: Record<string, unknown> } | null = null;
+  let resolveBridge!: (res: Response) => void;
+  let markBridgeStarted!: () => void;
+  const bridgeStarted = new Promise<void>((resolve) => {
+    markBridgeStarted = resolve;
+  });
+  let deleteSessionCalls = 0;
+
+  const manager = createAppwriteAuthSessionManager({
+    authBridgeUrl: 'https://bridge.example.com',
+    account: {
+      async get() {
+        if (!activeAccount) {
+          const err = new Error('Unauthorized') as Error & { code: number };
+          err.code = 401;
+          throw err;
+        }
+        return activeAccount;
+      },
+      async createSession() {
+        activeAccount = {
+          $id: await deriveAppwriteUserId('fb-user-slow'),
+          prefs: { firebaseUid: 'fb-user-slow' },
+        };
+        return {};
+      },
+      async deleteSession() {
+        deleteSessionCalls += 1;
+        activeAccount = null;
+        return {};
+      },
+    },
+    fetchImpl: (() => {
+      markBridgeStarted();
+      return new Promise<Response>((resolve) => {
+        resolveBridge = resolve;
+      });
+    }) as typeof fetch,
+  });
+
+  const pendingLogin = manager.ensureSession({
+    uid: 'fb-user-slow',
+    getIdToken: async () => 'jwt-slow',
+  });
+
+  await bridgeStarted;
+
+  // User signs out while bridge exchange is still pending.
+  await manager.clearSession();
+  resolveBridge(new Response(JSON.stringify({ tokenId: 't_old', secret: 's_old' }), { status: 200 }));
+
+  await assert.rejects(() => pendingLogin, /cancelled/i);
+  assert.equal(manager.getCachedIdentity(), null);
+  assert.equal(activeAccount, null);
+  assert.equal(deleteSessionCalls >= 1, true);
+});
+
+test('MarketplaceBrowser consumes live unreadMessagesCount from useMessaging and MessagingContext disconnects Realtime on logout/switch', () => {
+  const browserSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/MarketplaceBrowser.tsx'),
+    'utf8'
+  );
+  assert.match(browserSource, /import\s+\{\s*useMessaging\s*\}\s+from\s+'\.\.\/context\/MessagingContext'/);
+  assert.match(browserSource, /const\s+\{\s*unreadMessagesCount\s*\}\s*=\s*useMessaging\(\)/);
+  const marketplaceDestructure = browserSource.match(/const\s+\{[\s\S]*?\}\s*=\s*useMarketplace\(\)/);
+  assert.ok(marketplaceDestructure);
+  assert.doesNotMatch(marketplaceDestructure[0], /\bunreadMessagesCount\b/);
+
+  const contextSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/context/MessagingContext.tsx'),
+    'utf8'
+  );
+  assert.match(contextSource, /disconnectAppwriteRealtime\(\)/);
+  assert.match(contextSource, /computeGlobalUnreadCount\(/);
+  assert.match(contextSource, /recordPendingUnreadMessage\(/);
+  assert.match(contextSource, /onReconnect:/);
+  assert.match(contextSource, /onError:/);
 });

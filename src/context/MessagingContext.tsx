@@ -15,6 +15,8 @@ import {
 } from '../lib/appwrite/auth';
 import { isAppwriteConfigured } from '../lib/appwrite/client';
 import {
+  computeGlobalUnreadCount,
+  disconnectAppwriteRealtime,
   fetchPublicListingsByIds,
   fetchPublicSellerProfilesByUids,
   generateClientTempId,
@@ -23,7 +25,12 @@ import {
   getUnreadCountForViewer,
   hydrateConversationListingSnapshot,
   mergeAppwriteMessages,
+  mergeConversationEventRecord,
   MessagingClientError,
+  parseTimestampMs,
+  prunePendingUnreadForConversation,
+  reconcilePendingUnreadMessages,
+  recordPendingUnreadMessage,
   resolveConversationListingContext,
   sortConversationsDesc,
   subscribeToAppwriteMessaging,
@@ -31,6 +38,7 @@ import {
   upsertConversationRecord,
   type ClientMessageItem,
   type ConversationRecord,
+  type PendingUnreadMessage,
   type ResolvedConversationListing,
 } from '../lib/appwrite/messaging';
 import { useFirebaseAuth } from './FirebaseAuthContext';
@@ -117,6 +125,7 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
   const [visibleConversationId, setVisibleConversationIdState] = useState<string | null>(null);
   const [extraSellersByUid, setExtraSellersByUid] = useState<Record<string, Seller>>({});
   const [extraListingsById, setExtraListingsById] = useState<Record<string, Product>>({});
+  const [pendingUnreadMessages, setPendingUnreadMessages] = useState<PendingUnreadMessage[]>([]);
 
   const identityRef = useRef<AppwriteMessagingIdentity | null>(null);
   identityRef.current = identity;
@@ -130,6 +139,9 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
   const visibleConversationIdRef = useRef<string | null>(null);
   visibleConversationIdRef.current = visibleConversationId;
 
+  const pendingUnreadRef = useRef<PendingUnreadMessage[]>([]);
+  pendingUnreadRef.current = pendingUnreadMessages;
+
   const extraSellersRef = useRef<Record<string, Seller>>({});
   extraSellersRef.current = extraSellersByUid;
 
@@ -142,7 +154,28 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
   const markingReadRef = useRef<Set<string>>(new Set());
   const ackingIdsRef = useRef<Set<string>>(new Set());
 
+  const authGenerationRef = useRef(0);
+  const activeFirebaseUidRef = useRef<string | null>(null);
+  const refreshInFlightRef = useRef(false);
+  const refreshQueuedRef = useRef(false);
+  const refreshTimerRef = useRef<number | null>(null);
+  const authRecoveryAttemptsRef = useRef(0);
+  const authRecoveryTimerRef = useRef<number | null>(null);
+
+  const clearScheduledTimers = useCallback(() => {
+    if (refreshTimerRef.current !== null) {
+      window.clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = null;
+    }
+    if (authRecoveryTimerRef.current !== null) {
+      window.clearTimeout(authRecoveryTimerRef.current);
+      authRecoveryTimerRef.current = null;
+    }
+    refreshQueuedRef.current = false;
+  }, []);
+
   const retrySession = useCallback(() => {
+    authRecoveryAttemptsRef.current = 0;
     setSessionAttempt((n) => n + 1);
   }, []);
 
@@ -284,6 +317,7 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
     if (!activeIdentity) return;
     if (markingReadRef.current.has(conversationId)) return;
 
+    const generation = authGenerationRef.current;
     const conv = conversationsRef.current.find((c) => c.$id === conversationId);
     const loadedMsgs = messagesRef.current[conversationId] ?? [];
     const unreadForViewer = conv
@@ -295,14 +329,18 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
         m.recipientAppwriteId === activeIdentity.appwriteUserId &&
         m.deliveryState !== 'read'
     );
+    const hasPendingUnread = pendingUnreadRef.current.some(
+      (entry) => entry.conversationId === conversationId
+    );
 
-    if (unreadForViewer === 0 && !hasUnreadIncoming) return;
+    if (unreadForViewer === 0 && !hasUnreadIncoming && !hasPendingUnread) return;
 
     const watermark = getLatestReadWatermark(
       conv,
       loadedMsgs,
       activeIdentity.appwriteUserId
     );
+    const watermarkMs = parseTimestampMs(watermark);
 
     markingReadRef.current.add(conversationId);
     try {
@@ -311,9 +349,17 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
         conversationId,
         readUpToCreatedAt: watermark,
       });
+      if (authGenerationRef.current !== generation) return;
 
       const readAtIso = new Date().toISOString();
-      const watermarkMs = Date.parse(watermark);
+
+      setPendingUnreadMessages((prev) =>
+        prunePendingUnreadForConversation(
+          prev,
+          conversationId,
+          Number.isFinite(watermarkMs) && watermarkMs > 0 ? watermarkMs : undefined
+        )
+      );
 
       setMessagesByConversationId((prev) => {
         const currentList = prev[conversationId];
@@ -372,24 +418,56 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
     const activeIdentity = identityRef.current;
     if (!appwriteEnabled || !activeIdentity) return;
 
+    if (refreshInFlightRef.current) {
+      refreshQueuedRef.current = true;
+      return;
+    }
+
+    const generation = authGenerationRef.current;
+    refreshInFlightRef.current = true;
     setConversationsLoading(true);
     setConversationsError(null);
     try {
       const service = getAppwriteMessagingService();
       const rows = await service.fetchConversations(activeIdentity.appwriteUserId);
-      setConversations(
-        rows.map((row) =>
-          hydrateConversationListingSnapshot(row, hintTitlesByListingIdRef.current[row.listingId])
-        )
+      if (authGenerationRef.current !== generation) return;
+      const hydrated = rows.map((row) =>
+        hydrateConversationListingSnapshot(row, hintTitlesByListingIdRef.current[row.listingId])
+      );
+      setConversations(hydrated);
+      setPendingUnreadMessages((prev) =>
+        reconcilePendingUnreadMessages(prev, hydrated, activeIdentity.appwriteUserId)
       );
     } catch (err) {
+      if (authGenerationRef.current !== generation) return;
       setConversationsError(
         formatMessagingError(err, 'Unable to load your conversations right now.')
       );
     } finally {
-      setConversationsLoading(false);
+      refreshInFlightRef.current = false;
+      if (authGenerationRef.current === generation) {
+        setConversationsLoading(false);
+        if (refreshQueuedRef.current) {
+          refreshQueuedRef.current = false;
+          void refreshInbox();
+        }
+      } else {
+        refreshQueuedRef.current = false;
+      }
     }
   }, [appwriteEnabled]);
+
+  const scheduleInboxRefresh = useCallback(
+    (delayMs = 150) => {
+      if (!appwriteEnabled || !identityRef.current) return;
+      if (refreshTimerRef.current !== null) return;
+      refreshTimerRef.current = window.setTimeout(() => {
+        refreshTimerRef.current = null;
+        void refreshInbox();
+      }, delayMs);
+    },
+    [appwriteEnabled, refreshInbox]
+  );
 
   const loadConversationMessages = useCallback(
     async (conversationId: string) => {
@@ -428,41 +506,80 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
     [appwriteEnabled, markConversationAsRead, ackIncomingSentMessages]
   );
 
-  // Synchronize Appwrite session with Firebase Auth state.
+  // Synchronize Appwrite session & WebSocket lifecycle with Firebase Auth state.
   useEffect(() => {
     if (!appwriteEnabled) return;
     if (authLoading) return;
 
+    const nextUid = firebaseUser?.uid ?? null;
+    const prevUid = activeFirebaseUidRef.current;
+    const isAccountSwitch = prevUid !== null && nextUid !== null && prevUid !== nextUid;
+    activeFirebaseUidRef.current = nextUid;
+
     if (!firebaseUser) {
+      authGenerationRef.current += 1;
+      authRecoveryAttemptsRef.current = 0;
+      clearScheduledTimers();
       setIdentity(null);
       setSessionStatus('idle');
       setSessionError(null);
       setConversations([]);
       setConversationsError(null);
       setConversationsLoading(false);
+      setPendingUnreadMessages([]);
       setMessagesByConversationId({});
       setMessagesLoadingByConversationId({});
       setMessagesErrorByConversationId({});
       setVisibleConversationIdState(null);
       setExtraListingsById({});
+      setExtraSellersByUid({});
       attemptedListingIdsRef.current.clear();
       hintTitlesByListingIdRef.current = {};
-      void clearAppwriteSession();
+      void disconnectAppwriteRealtime().finally(() => {
+        void clearAppwriteSession();
+      });
       return;
+    }
+
+    const generation = ++authGenerationRef.current;
+    clearScheduledTimers();
+
+    if (isAccountSwitch) {
+      authRecoveryAttemptsRef.current = 0;
+      setIdentity(null);
+      setConversations([]);
+      setConversationsError(null);
+      setPendingUnreadMessages([]);
+      setMessagesByConversationId({});
+      setMessagesLoadingByConversationId({});
+      setMessagesErrorByConversationId({});
+      setVisibleConversationIdState(null);
+      setExtraListingsById({});
+      setExtraSellersByUid({});
+      attemptedListingIdsRef.current.clear();
+      hintTitlesByListingIdRef.current = {};
     }
 
     let cancelled = false;
     setSessionStatus('authenticating');
     setSessionError(null);
 
-    void ensureAppwriteSession(firebaseUser)
+    const tearDownBeforeAuth = isAccountSwitch
+      ? disconnectAppwriteRealtime()
+      : Promise.resolve();
+
+    void tearDownBeforeAuth
+      .then(() => {
+        if (cancelled || authGenerationRef.current !== generation) return null;
+        return ensureAppwriteSession(firebaseUser);
+      })
       .then((nextIdentity) => {
-        if (cancelled) return;
+        if (cancelled || !nextIdentity || authGenerationRef.current !== generation) return;
         setIdentity(nextIdentity);
         setSessionStatus('ready');
       })
       .catch((err) => {
-        if (cancelled) return;
+        if (cancelled || authGenerationRef.current !== generation) return;
         setIdentity(null);
         setSessionStatus('error');
         setSessionError(
@@ -473,16 +590,19 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [appwriteEnabled, authLoading, firebaseUser, sessionAttempt]);
+  }, [appwriteEnabled, authLoading, firebaseUser, sessionAttempt, clearScheduledTimers]);
 
-  // Load inbox, subscribe to realtime updates, and maintain foreground sync when Appwrite session is ready.
+  // Keep Appwrite Realtime active across ALL authenticated routes, handle first-message
+  // arrival before/without conversation updates, and recover cleanly on reconnect or auth errors.
   useEffect(() => {
     if (!appwriteEnabled || sessionStatus !== 'ready' || !identity) return;
 
+    const generation = authGenerationRef.current;
     void refreshInbox();
 
     const unsubscribe = subscribeToAppwriteMessaging({
       onConversationChange: (eventType, row) => {
+        if (authGenerationRef.current !== generation) return;
         if (
           row.buyerAppwriteId !== identity.appwriteUserId &&
           row.sellerAppwriteId !== identity.appwriteUserId
@@ -490,16 +610,27 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
           return;
         }
         if (eventType === 'delete') {
-          setConversations((prev) => prev.filter((item) => item.$id !== row.$id));
+          const nextList = conversationsRef.current.filter((item) => item.$id !== row.$id);
+          conversationsRef.current = nextList;
+          setConversations(nextList);
+          setPendingUnreadMessages((prev) => prunePendingUnreadForConversation(prev, row.$id));
           return;
         }
         const normalized = hydrateConversationListingSnapshot(
           row,
           hintTitlesByListingIdRef.current[row.listingId]
         );
-        setConversations((prev) => upsertConversationRecord(prev, normalized));
+        const existing = conversationsRef.current.find((item) => item.$id === normalized.$id);
+        const merged = mergeConversationEventRecord(existing, normalized);
+        const nextList = upsertConversationRecord(conversationsRef.current, merged);
+        conversationsRef.current = nextList;
+        setConversations(nextList);
+        setPendingUnreadMessages((pendingPrev) =>
+          reconcilePendingUnreadMessages(pendingPrev, nextList, identity.appwriteUserId)
+        );
       },
       onMessageChange: (eventType, row) => {
+        if (authGenerationRef.current !== generation) return;
         if (eventType === 'delete') return;
         const isParticipant =
           row.senderAppwriteId === identity.appwriteUserId ||
@@ -519,20 +650,68 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
 
         const isIncoming = row.recipientAppwriteId === identity.appwriteUserId;
         if (isIncoming) {
-          if (visibleConversationIdRef.current === row.conversationId) {
+          const isVisible = visibleConversationIdRef.current === row.conversationId;
+          if (isVisible) {
             void markConversationAsRead(row.conversationId);
-          } else if (row.deliveryState === 'sent') {
-            void ackIncomingSentMessages(
-              row.conversationId,
-              [{ ...row, optimistic: false }],
-              identity.appwriteUserId
+          } else {
+            const hasConversation = conversationsRef.current.some(
+              (c) => c.$id === row.conversationId
             );
+            if (eventType === 'create' && row.deliveryState !== 'read') {
+              setPendingUnreadMessages((prev) =>
+                recordPendingUnreadMessage(prev, {
+                  message: row,
+                  viewerAppwriteId: identity.appwriteUserId,
+                  conversations: conversationsRef.current,
+                  visibleConversationId: visibleConversationIdRef.current,
+                })
+              );
+              scheduleInboxRefresh(120);
+            } else if (!hasConversation) {
+              scheduleInboxRefresh(120);
+            }
+
+            if (row.deliveryState === 'sent') {
+              void ackIncomingSentMessages(
+                row.conversationId,
+                [{ ...row, optimistic: false }],
+                identity.appwriteUserId
+              );
+            }
           }
         }
+      },
+      onReconnect: () => {
+        if (authGenerationRef.current !== generation) return;
+        authRecoveryAttemptsRef.current = 0;
+        void refreshInbox();
+        if (visibleConversationIdRef.current) {
+          void loadConversationMessages(visibleConversationIdRef.current);
+        }
+      },
+      onError: (_error, statusCode) => {
+        if (authGenerationRef.current !== generation) return;
+        if (statusCode === 401 || statusCode === 403) {
+          if (authRecoveryAttemptsRef.current >= 3) return;
+          if (authRecoveryTimerRef.current !== null) return;
+          const attempt = authRecoveryAttemptsRef.current++;
+          const delayMs = 1500 * Math.pow(2, attempt);
+          authRecoveryTimerRef.current = window.setTimeout(() => {
+            authRecoveryTimerRef.current = null;
+            if (authGenerationRef.current !== generation) return;
+            void disconnectAppwriteRealtime().finally(() => {
+              if (authGenerationRef.current !== generation) return;
+              setSessionAttempt((n) => n + 1);
+            });
+          }, delayMs);
+          return;
+        }
+        scheduleInboxRefresh(400);
       },
     });
 
     const handleVisibilityOrFocus = () => {
+      if (authGenerationRef.current !== generation) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       void refreshInbox();
       if (visibleConversationIdRef.current) {
@@ -543,11 +722,13 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
     const intervalMs = 15000;
     const pollTimer = window.setInterval(handleVisibilityOrFocus, intervalMs);
     window.addEventListener('focus', handleVisibilityOrFocus);
+    window.addEventListener('online', handleVisibilityOrFocus);
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
 
     return () => {
       window.clearInterval(pollTimer);
       window.removeEventListener('focus', handleVisibilityOrFocus);
+      window.removeEventListener('online', handleVisibilityOrFocus);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
       void unsubscribe();
     };
@@ -556,10 +737,13 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
     sessionStatus,
     identity,
     refreshInbox,
+    scheduleInboxRefresh,
     loadConversationMessages,
     markConversationAsRead,
     ackIncomingSentMessages,
   ]);
+
+  useEffect(() => clearScheduledTimers, [clearScheduledTimers]);
 
   const setVisibleConversationId = useCallback(
     (conversationId: string | null) => {
@@ -699,11 +883,8 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
   const unreadMessagesCount = useMemo(() => {
     if (!appwriteEnabled) return demoUnreadMessagesCount;
     if (!identity) return 0;
-    return conversations.reduce(
-      (sum, conv) => sum + getUnreadCountForViewer(conv, identity.appwriteUserId),
-      0
-    );
-  }, [appwriteEnabled, demoUnreadMessagesCount, identity, conversations]);
+    return computeGlobalUnreadCount(conversations, identity.appwriteUserId, pendingUnreadMessages);
+  }, [appwriteEnabled, demoUnreadMessagesCount, identity, conversations, pendingUnreadMessages]);
 
   const sortedConversations = useMemo(
     () => sortConversationsDesc(conversations),
