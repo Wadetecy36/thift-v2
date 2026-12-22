@@ -5,6 +5,11 @@ import { getSupabaseClient } from '../supabase/client';
 import { mapPublicListingToProduct } from '../supabase/inventory';
 import { signProductImageUrls } from '../supabase/storage';
 import { getAppwriteServices, type AppwriteConfig } from './client';
+import {
+  logMessagingDiagnostic,
+  maskAppwriteUserId,
+  nextMessagingRequestId,
+} from './diagnostics';
 
 export type AppwriteDeliveryState = 'sent' | 'delivered' | 'read';
 export type ClientDeliveryState = 'sending' | AppwriteDeliveryState | 'failed';
@@ -797,32 +802,81 @@ export function createAppwriteMessagingService(deps: AppwriteMessagingDependenci
     },
 
     async fetchConversations(appwriteUserId: string): Promise<ConversationRecord[]> {
-      const [asBuyer, asSeller] = await Promise.all([
-        deps.tablesDB.listRows<ConversationRecord>({
-          databaseId: deps.config.databaseId,
-          tableId: deps.config.conversationsTableId,
-          queries: [
-            Query.equal('buyerAppwriteId', appwriteUserId),
-            Query.orderDesc('lastMessageAt'),
-            Query.limit(100),
-          ],
-        }),
-        deps.tablesDB.listRows<ConversationRecord>({
-          databaseId: deps.config.databaseId,
-          tableId: deps.config.conversationsTableId,
-          queries: [
-            Query.equal('sellerAppwriteId', appwriteUserId),
-            Query.orderDesc('lastMessageAt'),
-            Query.limit(100),
-          ],
-        }),
-      ]);
+      const reqId = nextMessagingRequestId('tablesdb_inbox');
+      const accountTag = maskAppwriteUserId(appwriteUserId);
+      const startedAt = Date.now();
+      const buyerQueries = [
+        Query.equal('buyerAppwriteId', appwriteUserId),
+        Query.orderDesc('lastMessageAt'),
+        Query.limit(100),
+      ];
+      const sellerQueries = [
+        Query.equal('sellerAppwriteId', appwriteUserId),
+        Query.orderDesc('lastMessageAt'),
+        Query.limit(100),
+      ];
+      const queryShape = 'equal(buyerAppwriteId|sellerAppwriteId)+orderDesc(lastMessageAt)+limit(100)';
+      logMessagingDiagnostic('tablesdb.fetch_conversations.start', {
+        reqId,
+        accountTag,
+        databaseId: deps.config.databaseId,
+        tableId: deps.config.conversationsTableId,
+        queryShape,
+      });
 
-      const merged = new Map<string, ConversationRecord>();
-      for (const row of [...asBuyer.rows, ...asSeller.rows]) {
-        merged.set(row.$id, row);
+      try {
+        const [asBuyer, asSeller] = await Promise.all([
+          deps.tablesDB.listRows<ConversationRecord>({
+            databaseId: deps.config.databaseId,
+            tableId: deps.config.conversationsTableId,
+            queries: buyerQueries,
+          }),
+          deps.tablesDB.listRows<ConversationRecord>({
+            databaseId: deps.config.databaseId,
+            tableId: deps.config.conversationsTableId,
+            queries: sellerQueries,
+          }),
+        ]);
+
+        const merged = new Map<string, ConversationRecord>();
+        for (const row of [...asBuyer.rows, ...asSeller.rows]) {
+          merged.set(row.$id, row);
+        }
+        const sorted = sortConversationsDesc(Array.from(merged.values()));
+        const totalUnread = sorted.reduce(
+          (sum, row) => sum + getUnreadCountForViewer(row, appwriteUserId),
+          0
+        );
+        logMessagingDiagnostic('tablesdb.fetch_conversations.ok', {
+          reqId,
+          accountTag,
+          queryShape,
+          buyerCount: asBuyer.rows.length,
+          buyerTotal: asBuyer.total,
+          sellerCount: asSeller.rows.length,
+          sellerTotal: asSeller.total,
+          mergedCount: sorted.length,
+          totalUnread,
+          durationMs: Date.now() - startedAt,
+        });
+        return sorted;
+      } catch (err) {
+        const status = (err as { code?: unknown; response?: { status?: unknown } })?.code;
+        const responseStatus = (err as { response?: { status?: unknown } })?.response?.status;
+        logMessagingDiagnostic('tablesdb.fetch_conversations.error', {
+          reqId,
+          accountTag,
+          status:
+            typeof status === 'number'
+              ? status
+              : typeof responseStatus === 'number'
+                ? responseStatus
+                : null,
+          durationMs: Date.now() - startedAt,
+          errorName: err instanceof Error ? err.name : 'unknown',
+        });
+        throw err;
       }
-      return sortConversationsDesc(Array.from(merged.values()));
     },
 
     async fetchConversationMessages(
@@ -1051,6 +1105,7 @@ export function createAppwriteRealtimeSubscription(
   };
   hub.entries.add(listenerEntry);
 
+  const subId = nextMessagingRequestId('rt_sub');
   try {
     const convChannel = Channel.tablesdb(deps.config.databaseId)
       .table(deps.config.conversationsTableId)
@@ -1058,6 +1113,13 @@ export function createAppwriteRealtimeSubscription(
     const msgChannel = Channel.tablesdb(deps.config.databaseId)
       .table(deps.config.messagesTableId)
       .row();
+
+    logMessagingDiagnostic('realtime.subscribe_start', {
+      subId,
+      databaseId: deps.config.databaseId,
+      conversationsTableId: deps.config.conversationsTableId,
+      messagesTableId: deps.config.messagesTableId,
+    });
 
     subscriptionPromise = deps.realtime.subscribe<Record<string, unknown>>(
       [convChannel, msgChannel],
@@ -1074,22 +1136,33 @@ export function createAppwriteRealtimeSubscription(
 
     void subscriptionPromise
       .then(() => {
+        logMessagingDiagnostic('realtime.subscribe_resolved', { subId, disposed });
         if (!disposed) {
           handlers.onSubscribed?.();
         }
       })
       .catch((err: unknown) => {
+        logMessagingDiagnostic('realtime.subscribe_rejected', {
+          subId,
+          disposed,
+          errorName: err instanceof Error ? err.name : 'unknown',
+        });
         if (!disposed) {
           handlers.onError?.(err instanceof Error ? err : new Error('Realtime subscription failed'));
         }
       });
   } catch (err) {
+    logMessagingDiagnostic('realtime.subscribe_throw', {
+      subId,
+      errorName: err instanceof Error ? err.name : 'unknown',
+    });
     handlers.onError?.(err instanceof Error ? err : new Error('Realtime subscription failed'));
   }
 
   return async () => {
     disposed = true;
     hub.entries.delete(listenerEntry);
+    logMessagingDiagnostic('realtime.unsubscribe', { subId });
     if (!subscriptionPromise) return;
     try {
       const sub = await subscriptionPromise;

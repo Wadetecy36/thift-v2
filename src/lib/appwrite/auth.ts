@@ -1,5 +1,10 @@
 import type { User } from 'firebase/auth';
 import { deriveAppwriteUserId, getAppwriteServices } from './client';
+import {
+  logMessagingDiagnostic,
+  maskAppwriteUserId,
+  nextMessagingRequestId,
+} from './diagnostics';
 
 export interface AppwriteMessagingIdentity {
   appwriteUserId: string;
@@ -134,15 +139,29 @@ export function createAppwriteAuthSessionManager(deps: AppwriteAuthManagerDepend
 
   async function checkExistingMatchingSession(
     firebaseUid: string,
-    expectedAppwriteId: string
+    expectedAppwriteId: string,
+    reqId: string
   ): Promise<boolean> {
     try {
       const account = await deps.account.get();
       const linkedUid = typeof account.prefs?.firebaseUid === 'string' ? account.prefs.firebaseUid.trim() : '';
-      if (account.$id === expectedAppwriteId && linkedUid === firebaseUid) {
+      const matched = account.$id === expectedAppwriteId && linkedUid === firebaseUid;
+      logMessagingDiagnostic('appwrite.account.get_ok', {
+        reqId,
+        expectedTag: maskAppwriteUserId(expectedAppwriteId),
+        actualTag: maskAppwriteUserId(account.$id),
+        hasLinkedUid: Boolean(linkedUid),
+        matched,
+      });
+      if (matched) {
         return true;
       }
       // Different Appwrite user is currently active in browser cookies: clear it cleanly first.
+      logMessagingDiagnostic('appwrite.session.mismatch_clearing', {
+        reqId,
+        expectedTag: maskAppwriteUserId(expectedAppwriteId),
+        actualTag: maskAppwriteUserId(account.$id),
+      });
       try {
         await deps.account.deleteSession({ sessionId: 'current' });
       } catch {
@@ -151,6 +170,11 @@ export function createAppwriteAuthSessionManager(deps: AppwriteAuthManagerDepend
       return false;
     } catch (err) {
       const status = getHttpStatusFromError(err);
+      logMessagingDiagnostic('appwrite.account.get_error', {
+        reqId,
+        expectedTag: maskAppwriteUserId(expectedAppwriteId),
+        status: status ?? null,
+      });
       if (status === 401 || status === 403 || status === 404) {
         return false;
       }
@@ -161,7 +185,8 @@ export function createAppwriteAuthSessionManager(deps: AppwriteAuthManagerDepend
 
   async function establishSession(
     firebaseUser: FirebaseTokenUserLike,
-    epoch: number
+    epoch: number,
+    reqId: string
   ): Promise<AppwriteMessagingIdentity> {
     const firebaseUid = firebaseUser.uid.trim();
     if (!firebaseUid) {
@@ -169,23 +194,33 @@ export function createAppwriteAuthSessionManager(deps: AppwriteAuthManagerDepend
     }
 
     const expectedAppwriteId = await deriveId(firebaseUid);
+    const expectedTag = maskAppwriteUserId(expectedAppwriteId);
+    logMessagingDiagnostic('appwrite.session.ensure_start', {
+      reqId,
+      epoch,
+      expectedTag,
+      hasCachedIdentity: Boolean(cachedIdentity),
+    });
 
     if (
       cachedIdentity &&
       cachedIdentity.firebaseUid === firebaseUid &&
       cachedIdentity.appwriteUserId === expectedAppwriteId
     ) {
-      const stillValid = await checkExistingMatchingSession(firebaseUid, expectedAppwriteId);
+      const stillValid = await checkExistingMatchingSession(firebaseUid, expectedAppwriteId, reqId);
       if (epoch !== sessionEpoch) {
+        logMessagingDiagnostic('appwrite.session.cancelled', { reqId, stage: 'post_cache_check', epoch });
         throw new AppwriteAuthBridgeError('Messaging sign-in was cancelled.', { code: 'session_cancelled' });
       }
       if (stillValid) {
+        logMessagingDiagnostic('appwrite.session.reused_cached', { reqId, epoch, accountTag: expectedTag });
         return cachedIdentity;
       }
       cachedIdentity = null;
     } else {
-      const existingMatches = await checkExistingMatchingSession(firebaseUid, expectedAppwriteId);
+      const existingMatches = await checkExistingMatchingSession(firebaseUid, expectedAppwriteId, reqId);
       if (epoch !== sessionEpoch) {
+        logMessagingDiagnostic('appwrite.session.cancelled', { reqId, stage: 'post_existing_check', epoch });
         throw new AppwriteAuthBridgeError('Messaging sign-in was cancelled.', { code: 'session_cancelled' });
       }
       if (existingMatches) {
@@ -193,6 +228,7 @@ export function createAppwriteAuthSessionManager(deps: AppwriteAuthManagerDepend
           appwriteUserId: expectedAppwriteId,
           firebaseUid,
         };
+        logMessagingDiagnostic('appwrite.session.reused_cookie', { reqId, epoch, accountTag: expectedTag });
         return cachedIdentity;
       }
     }
@@ -207,25 +243,34 @@ export function createAppwriteAuthSessionManager(deps: AppwriteAuthManagerDepend
       });
     }
     if (epoch !== sessionEpoch) {
+      logMessagingDiagnostic('appwrite.session.cancelled', { reqId, stage: 'post_firebase_token', epoch });
       throw new AppwriteAuthBridgeError('Messaging sign-in was cancelled.', { code: 'session_cancelled' });
     }
 
     let bridgeToken: AuthBridgeExchangeResponse;
     try {
+      logMessagingDiagnostic('appwrite.bridge.exchange_start', { reqId, attempt: 1, expectedTag });
       bridgeToken = await exchangeTokenWithBridge(firebaseToken);
+      logMessagingDiagnostic('appwrite.bridge.exchange_ok', { reqId, attempt: 1, expectedTag });
     } catch (err) {
+      const bridgeStatus = err instanceof AppwriteAuthBridgeError ? err.status : null;
+      logMessagingDiagnostic('appwrite.bridge.exchange_error', { reqId, attempt: 1, status: bridgeStatus });
       if (err instanceof AppwriteAuthBridgeError && err.status === 401) {
         const refreshedToken = await firebaseUser.getIdToken(true);
         if (epoch !== sessionEpoch) {
+          logMessagingDiagnostic('appwrite.session.cancelled', { reqId, stage: 'post_token_refresh', epoch });
           throw new AppwriteAuthBridgeError('Messaging sign-in was cancelled.', { code: 'session_cancelled' });
         }
+        logMessagingDiagnostic('appwrite.bridge.exchange_start', { reqId, attempt: 2, expectedTag });
         bridgeToken = await exchangeTokenWithBridge(refreshedToken);
+        logMessagingDiagnostic('appwrite.bridge.exchange_ok', { reqId, attempt: 2, expectedTag });
       } else {
         throw err;
       }
     }
 
     if (epoch !== sessionEpoch) {
+      logMessagingDiagnostic('appwrite.session.cancelled', { reqId, stage: 'post_bridge', epoch });
       throw new AppwriteAuthBridgeError('Messaging sign-in was cancelled.', { code: 'session_cancelled' });
     }
 
@@ -233,8 +278,10 @@ export function createAppwriteAuthSessionManager(deps: AppwriteAuthManagerDepend
       tokenId: bridgeToken.tokenId,
       secret: bridgeToken.secret,
     });
+    logMessagingDiagnostic('appwrite.session.created', { reqId, epoch, expectedTag });
 
     if (epoch !== sessionEpoch) {
+      logMessagingDiagnostic('appwrite.session.cancelled', { reqId, stage: 'post_create_session', epoch });
       try {
         await deps.account.deleteSession({ sessionId: 'current' });
       } catch {
@@ -250,6 +297,7 @@ export function createAppwriteAuthSessionManager(deps: AppwriteAuthManagerDepend
         : '';
 
     if (epoch !== sessionEpoch) {
+      logMessagingDiagnostic('appwrite.session.cancelled', { reqId, stage: 'post_verify_get', epoch });
       try {
         await deps.account.deleteSession({ sessionId: 'current' });
       } catch {
@@ -259,6 +307,12 @@ export function createAppwriteAuthSessionManager(deps: AppwriteAuthManagerDepend
     }
 
     if (verifiedAccount.$id !== expectedAppwriteId || linkedUid !== firebaseUid) {
+      logMessagingDiagnostic('appwrite.session.identity_mismatch', {
+        reqId,
+        expectedTag,
+        actualTag: maskAppwriteUserId(verifiedAccount.$id),
+        hasLinkedUid: Boolean(linkedUid),
+      });
       try {
         await deps.account.deleteSession({ sessionId: 'current' });
       } catch {
@@ -273,6 +327,11 @@ export function createAppwriteAuthSessionManager(deps: AppwriteAuthManagerDepend
       appwriteUserId: verifiedAccount.$id,
       firebaseUid,
     };
+    logMessagingDiagnostic('appwrite.session.verified', {
+      reqId,
+      epoch,
+      accountTag: maskAppwriteUserId(verifiedAccount.$id),
+    });
     return cachedIdentity;
   }
 
@@ -289,7 +348,8 @@ export function createAppwriteAuthSessionManager(deps: AppwriteAuthManagerDepend
       }
 
       const epoch = sessionEpoch;
-      const promise = establishSession(firebaseUser, epoch).finally(() => {
+      const reqId = nextMessagingRequestId('auth');
+      const promise = establishSession(firebaseUser, epoch, reqId).finally(() => {
         if (inFlightPromise === promise) {
           inFlightPromise = null;
           inFlightFirebaseUid = null;
@@ -306,10 +366,16 @@ export function createAppwriteAuthSessionManager(deps: AppwriteAuthManagerDepend
       cachedIdentity = null;
       inFlightPromise = null;
       inFlightFirebaseUid = null;
+      logMessagingDiagnostic('appwrite.session.clear_start', { epoch: sessionEpoch });
       try {
         await deps.account.deleteSession({ sessionId: 'current' });
+        logMessagingDiagnostic('appwrite.session.clear_ok', { epoch: sessionEpoch });
       } catch (err) {
         const status = getHttpStatusFromError(err);
+        logMessagingDiagnostic('appwrite.session.clear_error', {
+          epoch: sessionEpoch,
+          status: status ?? null,
+        });
         if (status !== 401 && status !== 404) {
           // Best-effort sign-out cleanup; do not block Firebase sign-out
         }

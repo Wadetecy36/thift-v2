@@ -15,6 +15,12 @@ import {
 } from '../lib/appwrite/auth';
 import { isAppwriteConfigured } from '../lib/appwrite/client';
 import {
+  getServiceWorkerDiagnosticState,
+  logMessagingDiagnostic,
+  maskAppwriteUserId,
+  nextMessagingRequestId,
+} from '../lib/appwrite/diagnostics';
+import {
   buildDeliveryAckSignature,
   computeGlobalUnreadCount,
   disconnectAppwriteRealtime,
@@ -172,6 +178,14 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
   const initialHydrateTimerRef = useRef<number | null>(null);
   const authRecoveryAttemptsRef = useRef(0);
   const authRecoveryTimerRef = useRef<number | null>(null);
+  const lastFetchedAccountTagRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    logMessagingDiagnostic('provider.init', {
+      appwriteEnabled,
+      sw: JSON.stringify(getServiceWorkerDiagnosticState()),
+    });
+  }, [appwriteEnabled]);
 
   const clearScheduledTimers = useCallback(() => {
     if (refreshTimerRef.current !== null) {
@@ -496,22 +510,56 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
 
   const refreshInbox = useCallback(async () => {
     const activeIdentity = identityRef.current;
-    if (!appwriteEnabled || !activeIdentity) return;
-
-    if (refreshInFlightRef.current) {
-      refreshQueuedRef.current = true;
+    if (!appwriteEnabled || !activeIdentity) {
+      logMessagingDiagnostic('inbox.refresh_skipped', {
+        appwriteEnabled,
+        hasIdentity: Boolean(activeIdentity),
+        generation: authGenerationRef.current,
+      });
       return;
     }
 
+    if (refreshInFlightRef.current) {
+      refreshQueuedRef.current = true;
+      logMessagingDiagnostic('inbox.refresh_queued', {
+        generation: authGenerationRef.current,
+        accountTag: maskAppwriteUserId(activeIdentity.appwriteUserId),
+      });
+      return;
+    }
+
+    const reqId = nextMessagingRequestId('inbox');
+    const accountTag = maskAppwriteUserId(activeIdentity.appwriteUserId);
+    const sameSessionTag =
+      lastFetchedAccountTagRef.current === null
+        ? null
+        : lastFetchedAccountTagRef.current === accountTag;
     const generation = authGenerationRef.current;
     const fetchStartedAtMs = Date.now();
     refreshInFlightRef.current = true;
     setConversationsLoading(true);
     setConversationsError(null);
+    logMessagingDiagnostic('inbox.refresh_start', {
+      reqId,
+      generation,
+      accountTag,
+      sameSessionTag,
+      inboxHydrated: inboxHydratedRef.current,
+      existingCount: conversationsRef.current.length,
+    });
     try {
       const service = getAppwriteMessagingService();
       const rows = await service.fetchConversations(activeIdentity.appwriteUserId);
-      if (authGenerationRef.current !== generation) return;
+      if (authGenerationRef.current !== generation) {
+        logMessagingDiagnostic('inbox.refresh_stale_dropped', {
+          reqId,
+          startedGeneration: generation,
+          currentGeneration: authGenerationRef.current,
+          fetchedCount: rows.length,
+        });
+        return;
+      }
+      lastFetchedAccountTagRef.current = accountTag;
       const hydrated = rows.map((row) =>
         hydrateConversationListingSnapshot(row, hintTitlesByListingIdRef.current[row.listingId])
       );
@@ -528,12 +576,33 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
       );
       pendingUnreadRef.current = nextPending;
       setPendingUnreadMessages(nextPending);
+      const wasHydrated = inboxHydratedRef.current;
       inboxHydratedRef.current = true;
       initialHydrateAttemptsRef.current = 0;
       setInboxHydrated(true);
+      logMessagingDiagnostic('inbox.refresh_reconciled', {
+        reqId,
+        generation,
+        accountTag,
+        sameSessionTag,
+        fetchedCount: rows.length,
+        reconciledCount: reconciled.length,
+        pendingCount: nextPending.length,
+        wasHydrated,
+        nowHydrated: true,
+        durationMs: Date.now() - fetchStartedAtMs,
+      });
       void ackUnreadConversationsDelivery(reconciled, activeIdentity, generation);
     } catch (err) {
       if (authGenerationRef.current !== generation) return;
+      logMessagingDiagnostic('inbox.refresh_error', {
+        reqId,
+        generation,
+        accountTag,
+        inboxHydrated: inboxHydratedRef.current,
+        status: err instanceof MessagingClientError ? err.status : null,
+        code: err instanceof MessagingClientError ? err.code : null,
+      });
       setConversationsError(
         formatMessagingError(err, 'Unable to load your conversations right now.')
       );
@@ -544,6 +613,12 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
       ) {
         const attempt = initialHydrateAttemptsRef.current++;
         const delayMs = 1000 * Math.pow(2, attempt);
+        logMessagingDiagnostic('inbox.refresh_retry_scheduled', {
+          reqId,
+          generation,
+          attempt: attempt + 1,
+          delayMs,
+        });
         initialHydrateTimerRef.current = window.setTimeout(() => {
           initialHydrateTimerRef.current = null;
           if (authGenerationRef.current === generation) {
@@ -683,6 +758,12 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
     }
 
     let cancelled = false;
+    logMessagingDiagnostic('provider.auth_effect.start', {
+      generation,
+      isAccountSwitch,
+      hadPrevUid: prevUid !== null,
+      sessionAttempt,
+    });
     setSessionStatus('authenticating');
     setSessionError(null);
 
@@ -696,12 +777,28 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
         return ensureAppwriteSession(firebaseUser);
       })
       .then((nextIdentity) => {
-        if (cancelled || !nextIdentity || authGenerationRef.current !== generation) return;
+        if (cancelled || !nextIdentity || authGenerationRef.current !== generation) {
+          logMessagingDiagnostic('provider.auth_effect.stale_dropped', {
+            generation,
+            currentGeneration: authGenerationRef.current,
+            cancelled,
+            hasIdentity: Boolean(nextIdentity),
+          });
+          return;
+        }
+        logMessagingDiagnostic('provider.auth_effect.ready', {
+          generation,
+          accountTag: maskAppwriteUserId(nextIdentity.appwriteUserId),
+        });
         setIdentity(nextIdentity);
         setSessionStatus('ready');
       })
       .catch((err) => {
         if (cancelled || authGenerationRef.current !== generation) return;
+        logMessagingDiagnostic('provider.auth_effect.error', {
+          generation,
+          errorName: err instanceof Error ? err.name : 'unknown',
+        });
         setIdentity(null);
         setSessionStatus('error');
         setSessionError(
@@ -814,6 +911,11 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
       },
       onSubscribed: () => {
         if (authGenerationRef.current !== generation) return;
+        logMessagingDiagnostic('provider.realtime.on_subscribed', {
+          generation,
+          accountTag: maskAppwriteUserId(identity.appwriteUserId),
+          inboxHydrated: inboxHydratedRef.current,
+        });
         // Reconcile once initial subscription is established to catch any message
         // sent between the parallel initial inbox fetch and WebSocket readiness.
         void refreshInbox();
@@ -823,6 +925,10 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
       },
       onReconnect: () => {
         if (authGenerationRef.current !== generation) return;
+        logMessagingDiagnostic('provider.realtime.on_reconnect', {
+          generation,
+          accountTag: maskAppwriteUserId(identity.appwriteUserId),
+        });
         authRecoveryAttemptsRef.current = 0;
         void refreshInbox();
         if (visibleConversationIdRef.current) {
@@ -831,6 +937,11 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
       },
       onError: (_error, statusCode) => {
         if (authGenerationRef.current !== generation) return;
+        logMessagingDiagnostic('provider.realtime.on_error', {
+          generation,
+          statusCode: statusCode ?? null,
+          recoveryAttempt: authRecoveryAttemptsRef.current,
+        });
         if (statusCode === 401 || statusCode === 403) {
           if (authRecoveryAttemptsRef.current >= 3) return;
           if (authRecoveryTimerRef.current !== null) return;
