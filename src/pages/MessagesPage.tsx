@@ -27,6 +27,11 @@ import {
   type ConversationRecord,
   type ResolvedConversationListing,
 } from '../lib/appwrite/messaging';
+import {
+  getServiceWorkerDiagnosticState,
+  logMessagingDiagnostic,
+  maskAppwriteUserId,
+} from '../lib/appwrite/diagnostics';
 import { formatCedi, formatRelativeDate } from '../lib/format';
 import { Link, useRouter } from '../lib/router';
 import { ProductMedia } from '../components/ProductMedia';
@@ -1761,6 +1766,34 @@ function AppwriteMessagesView() {
 }
 
 export function MessagesPage() {
-  const { appwriteEnabled } = useMessaging();
+  const {
+    appwriteEnabled,
+    sessionStatus,
+    identity,
+    conversations,
+    conversationsLoading,
+    inboxHydrated,
+  } = useMessaging();
+
+  useEffect(() => {
+    logMessagingDiagnostic('messages_page.state', {
+      view: appwriteEnabled ? 'appwrite' : 'local_demo',
+      appwriteEnabled,
+      sessionStatus,
+      accountTag: maskAppwriteUserId(identity?.appwriteUserId),
+      conversationsCount: conversations.length,
+      conversationsLoading,
+      inboxHydrated,
+      swHasController: getServiceWorkerDiagnosticState().hasController,
+    });
+  }, [
+    appwriteEnabled,
+    sessionStatus,
+    identity,
+    conversations.length,
+    conversationsLoading,
+    inboxHydrated,
+  ]);
+
   return appwriteEnabled ? <AppwriteMessagesView /> : <LocalDemoMessagesView />;
 }

@@ -12,6 +12,7 @@ import { MobileBottomNav } from './components/MobileBottomNav';
 import { NotificationToastStack } from './components/NotificationToastStack';
 import { OfferModal } from './components/OfferModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { PWAUpdateBanner } from './components/PWAUpdateBanner';
 import { RealtimeDiagnosticsBadge } from './components/RealtimeDiagnosticsBadge';
 import { AccessibilityProvider, useAccessibility } from './context/AccessibilityContext';
 import { ConsentProvider } from './context/ConsentContext';
@@ -339,6 +340,7 @@ function AppRoutes() {
         <CookiePreferencesModal />
         <CookieConsentBanner />
         <OfflineIndicator />
+        <PWAUpdateBanner />
         <NotificationToastStack />
         <ToastBanner />
         <RealtimeDiagnosticsBadge />

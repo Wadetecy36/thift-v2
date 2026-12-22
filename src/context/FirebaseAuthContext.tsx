@@ -11,6 +11,7 @@ import {
   updateProfile,
 } from 'firebase/auth';
 import { getFirebaseAuth } from '../lib/firebase/client';
+import { logMessagingDiagnostic } from '../lib/appwrite/diagnostics';
 import {
   synchronizeCurrentProfile,
   updateCurrentProfile,
@@ -44,13 +45,25 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
   const [profileSyncAttempt, setProfileSyncAttempt] = useState(0);
 
   useEffect(() => {
+    logMessagingDiagnostic('firebase.auth.listener_attach');
+    let previousHasUser: boolean | null = null;
     try {
       const unsubscribe = onAuthStateChanged(getFirebaseAuth(), (nextUser) => {
+        const hasUser = Boolean(nextUser);
+        logMessagingDiagnostic('firebase.auth.state_changed', {
+          hasUser,
+          emailVerified: nextUser ? nextUser.emailVerified : null,
+          userPresenceChanged: previousHasUser !== null && previousHasUser !== hasUser,
+        });
+        previousHasUser = hasUser;
         setUser(nextUser);
         setLoading(false);
       });
       return unsubscribe;
     } catch (error) {
+      logMessagingDiagnostic('firebase.auth.unavailable', {
+        errorName: error instanceof Error ? error.name : 'unknown',
+      });
       console.warn('[THRIFTED] Firebase Auth unavailable — running in guest/demo mode.', error);
       setUser(null);
       setLoading(false);
