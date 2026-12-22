@@ -13,6 +13,7 @@ import {
   readAppwriteConfig,
 } from '../src/lib/appwrite/client';
 import {
+  buildDeliveryAckSignature,
   classifyAppwriteRealtimeEvent,
   computeGlobalUnreadCount,
   createAppwriteMessagingService,
@@ -27,9 +28,11 @@ import {
   MessagingClientError,
   pickMonotonicAppwriteDeliveryState,
   prunePendingUnreadForConversation,
+  reconcileConversationsSnapshot,
   reconcilePendingUnreadMessages,
   recordPendingUnreadMessage,
   resolveConversationListingContext,
+  selectConversationsNeedingDeliveryAck,
   upsertAppwriteMessage,
   type AppwriteRealtimeClientLike,
   type AppwriteRealtimeEventLike,
@@ -1182,4 +1185,343 @@ test('MarketplaceBrowser consumes live unreadMessagesCount from useMessaging and
   assert.match(contextSource, /recordPendingUnreadMessage\(/);
   assert.match(contextSource, /onReconnect:/);
   assert.match(contextSource, /onError:/);
+});
+
+test('existing unread messages hydrate immediately after fresh login and track inboxHydrated accurately', () => {
+  const sellerAppwriteId = 'u_seller_fresh';
+  const buyerConv = makeConversation({
+    $id: 'c_buyer_unread',
+    buyerAppwriteId: sellerAppwriteId,
+    sellerAppwriteId: 'u_other_seller',
+    lastMessageAt: '2026-12-22T09:00:00.000Z',
+    buyerUnreadCount: 2,
+    sellerUnreadCount: 0,
+  });
+  const sellerConv = makeConversation({
+    $id: 'c_seller_unread',
+    buyerAppwriteId: 'u_other_buyer',
+    sellerAppwriteId: sellerAppwriteId,
+    lastMessageAt: '2026-12-22T09:30:00.000Z',
+    buyerUnreadCount: 0,
+    sellerUnreadCount: 3,
+  });
+  const readConv = makeConversation({
+    $id: 'c_already_read',
+    buyerAppwriteId: 'u_other_buyer_2',
+    sellerAppwriteId: sellerAppwriteId,
+    lastMessageAt: '2026-12-22T08:00:00.000Z',
+    buyerUnreadCount: 0,
+    sellerUnreadCount: 0,
+  });
+
+  const hydrated = reconcileConversationsSnapshot([], [buyerConv, sellerConv, readConv]);
+  assert.deepEqual(
+    hydrated.map((c) => c.$id),
+    ['c_seller_unread', 'c_buyer_unread', 'c_already_read']
+  );
+  assert.equal(computeGlobalUnreadCount(hydrated, sellerAppwriteId, []), 5);
+
+  const contextSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/context/MessagingContext.tsx'),
+    'utf8'
+  );
+  // Initial sync state starts false and resets on logout / account switch.
+  assert.match(contextSource, /const \[inboxHydrated, setInboxHydrated\] = useState\(false\);/);
+  assert.match(contextSource, /inboxHydratedRef\.current = true;\s*initialHydrateAttemptsRef\.current = 0;\s*setInboxHydrated\(true\);/);
+  assert.match(contextSource, /if\s*\(\s*!inboxHydratedRef\.current\s*&&/);
+  assert.match(contextSource, /void ackUnreadConversationsDelivery\(reconciled, activeIdentity, generation\);/);
+  // All three badge surfaces share useMessaging().unreadMessagesCount.
+  for (const relPath of [
+    'src/components/Header.tsx',
+    'src/components/MobileBottomNav.tsx',
+    'src/components/MarketplaceBrowser.tsx',
+  ]) {
+    const src = fs.readFileSync(path.resolve(process.cwd(), relPath), 'utf8');
+    assert.match(src, /useMessaging\(\)/, `${relPath} should read from useMessaging()`);
+    assert.match(src, /\bunreadMessagesCount\b/, `${relPath} should consume unreadMessagesCount`);
+  }
+});
+
+test('first incoming message arriving during initial subscription setup triggers onSubscribed reconciliation', async () => {
+  const pendingResolvers: Array<() => void> = [];
+  let unsubCount = 0;
+
+  const mockRealtime: AppwriteRealtimeClientLike = {
+    subscribe() {
+      return new Promise((resolve) => {
+        pendingResolvers.push(() =>
+          resolve({
+            async unsubscribe() {
+              unsubCount += 1;
+            },
+          })
+        );
+      });
+    },
+    async disconnect() {},
+  };
+
+  const config = {
+    databaseId: 'thrifted_messaging',
+    conversationsTableId: 'conversations',
+    messagesTableId: 'messages',
+  };
+
+  let sub1Fired = 0;
+  let sub2Fired = 0;
+  let disposedSubFired = 0;
+
+  const dispose1 = createAppwriteRealtimeSubscription({ config, realtime: mockRealtime }, {
+    onConversationChange: () => {},
+    onMessageChange: () => {},
+    onSubscribed: () => {
+      sub1Fired += 1;
+    },
+  });
+  const dispose2 = createAppwriteRealtimeSubscription({ config, realtime: mockRealtime }, {
+    onConversationChange: () => {},
+    onMessageChange: () => {},
+    onSubscribed: () => {
+      sub2Fired += 1;
+    },
+  });
+  const disposeEarly = createAppwriteRealtimeSubscription({ config, realtime: mockRealtime }, {
+    onConversationChange: () => {},
+    onMessageChange: () => {},
+    onSubscribed: () => {
+      disposedSubFired += 1;
+    },
+  });
+
+  // Dispose the third subscription before the WebSocket subscription resolves.
+  const earlyDisposePromise = disposeEarly();
+
+  assert.equal(sub1Fired, 0);
+  assert.equal(sub2Fired, 0);
+
+  pendingResolvers.forEach((resolve) => resolve());
+  await Promise.resolve();
+  await Promise.resolve();
+  await earlyDisposePromise;
+
+  assert.equal(sub1Fired, 1);
+  assert.equal(sub2Fired, 1);
+  assert.equal(disposedSubFired, 0);
+  assert.equal(unsubCount, 1);
+
+  await dispose1();
+  await dispose2();
+  assert.equal(unsubCount, 3);
+
+  const contextSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/context/MessagingContext.tsx'),
+    'utf8'
+  );
+  assert.match(contextSource, /onSubscribed:\s*\(\)\s*=>\s*\{[\s\S]*?void refreshInbox\(\);/);
+});
+
+test('realtime events arriving before initial inbox hydration completes are preserved without double-counting', () => {
+  const sellerAppwriteId = 'u_seller_race';
+  const fetchStartedAtMs = 1_700_000_000_000;
+
+  // Brand-new conversation arrived via Realtime while initial fetchConversations was in flight.
+  const liveBrandNewConv = makeConversation({
+    $id: 'c_live_new',
+    sellerAppwriteId,
+    buyerAppwriteId: 'u_buyer_new',
+    lastMessageAt: '2026-12-22T10:01:00.000Z',
+    sellerUnreadCount: 1,
+  });
+  // Existing conversation got a newer Realtime update while initial fetch returned stale unread=0.
+  const liveUpdatedConv = makeConversation({
+    $id: 'c_existing',
+    sellerAppwriteId,
+    buyerAppwriteId: 'u_buyer_existing',
+    lastMessageAt: '2026-12-22T10:02:00.000Z',
+    lastMessageText: 'Can you deliver today?',
+    sellerUnreadCount: 1,
+  });
+  const staleFetchedExisting = makeConversation({
+    $id: 'c_existing',
+    sellerAppwriteId,
+    buyerAppwriteId: 'u_buyer_existing',
+    lastMessageAt: '2026-12-22T09:50:00.000Z',
+    lastMessageText: 'Hello',
+    sellerUnreadCount: 0,
+  });
+  // Old conversation deleted on server before fetch; NOT touched by Realtime after fetchStartedAtMs.
+  const deletedOldConv = makeConversation({
+    $id: 'c_deleted_old',
+    sellerAppwriteId,
+    buyerAppwriteId: 'u_buyer_old',
+    lastMessageAt: '2026-12-21T10:00:00.000Z',
+    sellerUnreadCount: 1,
+  });
+
+  const touchedAtById = new Map<string, number>([
+    ['c_live_new', fetchStartedAtMs + 20],
+    ['c_existing', fetchStartedAtMs + 35],
+    ['c_deleted_old', fetchStartedAtMs - 500],
+  ]);
+
+  const reconciled = reconcileConversationsSnapshot(
+    [liveBrandNewConv, liveUpdatedConv, deletedOldConv],
+    [staleFetchedExisting],
+    { touchedAtById, fetchStartedAtMs }
+  );
+
+  assert.deepEqual(
+    reconciled.map((c) => c.$id),
+    ['c_existing', 'c_live_new']
+  );
+  const existingAfter = reconciled.find((c) => c.$id === 'c_existing');
+  assert.equal(existingAfter?.sellerUnreadCount, 1);
+  assert.equal(existingAfter?.lastMessageText, 'Can you deliver today?');
+  assert.equal(computeGlobalUnreadCount(reconciled, sellerAppwriteId, []), 2);
+
+  // Pending message received BEFORE initial fetchConversations returned reconciles without flashing 3.
+  const pendingBeforeHydrate = recordPendingUnreadMessage([], {
+    message: makeMessage({
+      $id: 'm_early_msg',
+      $createdAt: '2026-12-22T10:01:00.000Z',
+      conversationId: 'c_live_new',
+      senderAppwriteId: 'u_buyer_new',
+      recipientAppwriteId: sellerAppwriteId,
+      deliveryState: 'sent',
+    }),
+    viewerAppwriteId: sellerAppwriteId,
+    conversations: [],
+    visibleConversationId: null,
+  });
+  assert.equal(computeGlobalUnreadCount([], sellerAppwriteId, pendingBeforeHydrate), 1);
+  const remainingPending = reconcilePendingUnreadMessages(
+    pendingBeforeHydrate,
+    reconciled,
+    sellerAppwriteId
+  );
+  assert.equal(remainingPending.length, 0);
+  assert.equal(computeGlobalUnreadCount(reconciled, sellerAppwriteId, remainingPending), 2);
+});
+
+test('delivery acknowledgement selects unread incoming conversations after session ready without marking them read', () => {
+  const sellerAppwriteId = 'u_seller_ack';
+  const sellerFirebaseUid = 'fb-seller-ack';
+
+  const unreadIncoming = makeConversation({
+    $id: 'c_ack_incoming',
+    buyerUid: 'fb-buyer-1',
+    sellerUid: sellerFirebaseUid,
+    buyerAppwriteId: 'u_buyer_1',
+    sellerAppwriteId,
+    lastMessageSenderUid: 'fb-buyer-1',
+    lastMessageAt: '2026-12-22T10:05:00.000Z',
+    sellerUnreadCount: 1,
+    buyerUnreadCount: 0,
+  });
+  const unreadSelfSent = makeConversation({
+    $id: 'c_ack_self',
+    buyerUid: sellerFirebaseUid,
+    sellerUid: 'fb-seller-2',
+    buyerAppwriteId: sellerAppwriteId,
+    sellerAppwriteId: 'u_seller_2',
+    lastMessageSenderUid: sellerFirebaseUid,
+    lastMessageAt: '2026-12-22T10:06:00.000Z',
+    buyerUnreadCount: 1,
+    sellerUnreadCount: 0,
+  });
+  const alreadyRead = makeConversation({
+    $id: 'c_ack_read',
+    buyerUid: 'fb-buyer-3',
+    sellerUid: sellerFirebaseUid,
+    buyerAppwriteId: 'u_buyer_3',
+    sellerAppwriteId,
+    lastMessageSenderUid: 'fb-buyer-3',
+    lastMessageAt: '2026-12-22T10:04:00.000Z',
+    sellerUnreadCount: 0,
+    buyerUnreadCount: 0,
+  });
+  const visibleThread = makeConversation({
+    $id: 'c_ack_visible',
+    buyerUid: 'fb-buyer-4',
+    sellerUid: sellerFirebaseUid,
+    buyerAppwriteId: 'u_buyer_4',
+    sellerAppwriteId,
+    lastMessageSenderUid: 'fb-buyer-4',
+    lastMessageAt: '2026-12-22T10:07:00.000Z',
+    sellerUnreadCount: 2,
+    buyerUnreadCount: 0,
+  });
+
+  const checked = new Set<string>();
+  const firstPass = selectConversationsNeedingDeliveryAck(
+    [unreadIncoming, unreadSelfSent, alreadyRead, visibleThread],
+    sellerAppwriteId,
+    sellerFirebaseUid,
+    checked,
+    { visibleConversationId: 'c_ack_visible' }
+  );
+  assert.deepEqual(
+    firstPass.map((c) => c.$id),
+    ['c_ack_incoming']
+  );
+
+  // Mark signature checked so repeated sync polls don't re-fetch messages unnecessarily.
+  checked.add(buildDeliveryAckSignature(unreadIncoming, sellerAppwriteId));
+  assert.deepEqual(
+    selectConversationsNeedingDeliveryAck(
+      [unreadIncoming],
+      sellerAppwriteId,
+      sellerFirebaseUid,
+      checked
+    ),
+    []
+  );
+
+  // When a new message arrives on the same conversation, its signature changes and is selected again.
+  const withSecondMessage = makeConversation({
+    ...unreadIncoming,
+    lastMessageAt: '2026-12-22T10:08:00.000Z',
+    sellerUnreadCount: 2,
+  });
+  const secondPass = selectConversationsNeedingDeliveryAck(
+    [withSecondMessage],
+    sellerAppwriteId,
+    sellerFirebaseUid,
+    checked
+  );
+  assert.deepEqual(
+    secondPass.map((c) => c.$id),
+    ['c_ack_incoming']
+  );
+
+  // maxConversations cap is honored.
+  const many = Array.from({ length: 12 }, (_, idx) =>
+    makeConversation({
+      $id: `c_cap_${idx}`,
+      sellerUid: sellerFirebaseUid,
+      sellerAppwriteId,
+      lastMessageSenderUid: 'fb-buyer-cap',
+      sellerUnreadCount: 1,
+    })
+  );
+  assert.equal(
+    selectConversationsNeedingDeliveryAck(many, sellerAppwriteId, sellerFirebaseUid, new Set(), {
+      maxConversations: 5,
+    }).length,
+    5
+  );
+
+  // Verify MessagingContext ackUnreadConversationsDelivery uses ackDelivered (NOT markConversationRead)
+  // and deletes failed signatures so future syncs retry.
+  const contextSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/context/MessagingContext.tsx'),
+    'utf8'
+  );
+  const ackFnMatch = contextSource.match(
+    /const ackUnreadConversationsDelivery = useCallback\([\s\S]*?\n  \);/
+  );
+  assert.ok(ackFnMatch, 'Expected ackUnreadConversationsDelivery callback in MessagingContext.tsx');
+  assert.match(ackFnMatch[0], /ackIncomingSentMessages\(/);
+  assert.match(ackFnMatch[0], /checkedDeliveryAckSignaturesRef\.current\.delete\(signature\)/);
+  assert.doesNotMatch(ackFnMatch[0], /markConversationAsRead|markConversationRead/);
 });
