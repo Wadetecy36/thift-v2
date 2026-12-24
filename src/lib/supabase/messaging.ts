@@ -780,6 +780,147 @@ export function upsertMarketplaceMessage(
   return sortMessagesAsc(combined);
 }
 
+export type ConversationMessageStreamViewState =
+  | 'loading'
+  | 'error'
+  | 'empty'
+  | 'messages';
+
+export function isValidConversationUuid(value: string | null | undefined): boolean {
+  return typeof value === 'string' && UUID_REGEX.test(value.trim());
+}
+
+export function deriveConversationMessageStreamState(params: {
+  messageCount: number;
+  loading: boolean;
+  loaded: boolean;
+  error: string | null;
+}): ConversationMessageStreamViewState {
+  const { messageCount, loading, loaded, error } = params;
+  if (messageCount > 0) return 'messages';
+  if (loading) return 'loading';
+  if (error) return 'error';
+  if (loaded) return 'empty';
+  return 'loading';
+}
+
+export interface ConversationMessageLoadRunnerDeps {
+  getIdentityUid(): string | null;
+  getAuthGeneration(): number;
+  isLoaded(conversationId: string): boolean;
+  fetchPage(conversationId: string): Promise<MessageHistoryPage>;
+  recoverAuth(reason: string): Promise<boolean>;
+  onStart(conversationId: string): void;
+  onSuccess(conversationId: string, page: MessageHistoryPage, forced: boolean): void;
+  onError(conversationId: string, errorMessage: string): void;
+  onClearLoading(conversationId: string): void;
+}
+
+/**
+ * Coordinates per-conversation message loading across forced refreshes,
+ * deduplicated in-flight fetches, auth recovery retries, stale-request
+ * cancellation, and guaranteed loading-state cleanup in `finally`.
+ */
+export function createConversationMessageLoadRunner(
+  deps: ConversationMessageLoadRunnerDeps
+) {
+  let seq = 0;
+  const activeReqByConv = new Map<string, number>();
+  const inFlightPromiseByConv = new Map<
+    string,
+    { gen: number; reqId: number; promise: Promise<void> }
+  >();
+
+  return {
+    reset() {
+      activeReqByConv.clear();
+      inFlightPromiseByConv.clear();
+    },
+
+    async load(
+      rawConversationId: string,
+      options?: { force?: boolean }
+    ): Promise<void> {
+      const conversationId = rawConversationId.trim();
+      const uid = deps.getIdentityUid();
+      const gen = deps.getAuthGeneration();
+      if (!uid || !conversationId) return;
+
+      if (!isValidConversationUuid(conversationId)) {
+        deps.onError(conversationId, 'Invalid conversation ID.');
+        deps.onClearLoading(conversationId);
+        return;
+      }
+
+      const forced = Boolean(options?.force);
+      if (!forced && deps.isLoaded(conversationId)) {
+        return;
+      }
+
+      const existingInFlight = inFlightPromiseByConv.get(conversationId);
+      if (!forced && existingInFlight && existingInFlight.gen === gen) {
+        return existingInFlight.promise;
+      }
+
+      const reqId = ++seq;
+      activeReqByConv.set(conversationId, reqId);
+      deps.onStart(conversationId);
+
+      const isStale = () =>
+        deps.getAuthGeneration() !== gen ||
+        deps.getIdentityUid() !== uid ||
+        activeReqByConv.get(conversationId) !== reqId;
+
+      const promise = (async () => {
+        try {
+          let page: MessageHistoryPage;
+          try {
+            page = await deps.fetchPage(conversationId);
+          } catch (firstErr) {
+            if (isStale()) return;
+            if (isMessagingAuthError(firstErr)) {
+              const recovered = await deps.recoverAuth('load_messages_auth_error');
+              if (isStale()) return;
+              if (recovered) {
+                page = await deps.fetchPage(conversationId);
+              } else {
+                throw firstErr;
+              }
+            } else {
+              throw firstErr;
+            }
+          }
+
+          if (isStale()) return;
+          deps.onSuccess(conversationId, page, forced);
+        } catch (err) {
+          if (isStale()) return;
+          const message =
+            err instanceof Error && err.message.trim()
+              ? err.message.trim()
+              : 'Unable to load messages for this conversation.';
+          deps.onError(conversationId, message);
+        } finally {
+          const tracked = inFlightPromiseByConv.get(conversationId);
+          if (tracked && tracked.reqId === reqId) {
+            inFlightPromiseByConv.delete(conversationId);
+          }
+          const latestReqId = activeReqByConv.get(conversationId);
+          if (latestReqId === undefined || latestReqId === reqId) {
+            if (latestReqId === reqId) {
+              activeReqByConv.delete(conversationId);
+            }
+            deps.onClearLoading(conversationId);
+          }
+        }
+      })();
+
+      inFlightPromiseByConv.set(conversationId, { gen, reqId, promise });
+      return promise;
+    },
+  };
+}
+
 export type FirebaseMessagingIdentity = Pick<User, 'uid'>;
 
 export interface SupabaseMessagingBackend {
@@ -807,6 +948,7 @@ export interface SupabaseMessagingBackend {
 
 export interface SupabaseMessagingServiceDependencies {
   getCurrentUser(): FirebaseMessagingIdentity | null;
+  getAccessToken?: () => Promise<string | null>;
   backend: SupabaseMessagingBackend;
 }
 
@@ -825,9 +967,29 @@ export function createSupabaseMessagingService(
     return { uid: user.uid.trim() };
   }
 
+  async function requireAuthenticatedSession(): Promise<FirebaseMessagingIdentity> {
+    const user = requireSignedInUser();
+    if (dependencies.getAccessToken) {
+      let token: string | null = null;
+      try {
+        token = await dependencies.getAccessToken();
+      } catch {
+        token = null;
+      }
+      if (!token || !token.trim()) {
+        throw new MessagingClientError(
+          401,
+          'auth_token_unavailable',
+          'Your messaging session expired or is still connecting. Please retry.'
+        );
+      }
+    }
+    return user;
+  }
+
   return {
     async fetchConversations(limit = 100): Promise<MarketplaceConversation[]> {
-      const user = requireSignedInUser();
+      const user = await requireAuthenticatedSession();
       const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 200);
       const reqId = nextMessagingRequestId();
 
@@ -855,8 +1017,9 @@ export function createSupabaseMessagingService(
       conversationId: string,
       options?: { limit?: number; before?: MessageHistoryCursor | null }
     ): Promise<MessageHistoryPage> {
-      requireSignedInUser();
-      if (!UUID_REGEX.test(conversationId)) {
+      await requireAuthenticatedSession();
+      const cleanConversationId = conversationId.trim();
+      if (!UUID_REGEX.test(cleanConversationId)) {
         throw new MessagingClientError(400, 'invalid_conversation_id', 'Invalid conversation ID.');
       }
 
@@ -874,7 +1037,7 @@ export function createSupabaseMessagingService(
 
       try {
         // Backend queries limit + 1 rows in descending (created_at, id) order.
-        const descRows = await dependencies.backend.listMessagesPage(conversationId, {
+        const descRows = await dependencies.backend.listMessagesPage(cleanConversationId, {
           limit: limit + 1,
           before,
         });
@@ -902,7 +1065,7 @@ export function createSupabaseMessagingService(
       listingId: string;
       listingTitleHint?: string | null;
     }): Promise<MarketplaceConversation> {
-      requireSignedInUser();
+      await requireAuthenticatedSession();
       const listingId = params.listingId.trim();
       if (!UUID_REGEX.test(listingId)) {
         throw new MessagingClientError(
@@ -916,6 +1079,13 @@ export function createSupabaseMessagingService(
         const row = await measureRealtimeMutation('messaging.openConversation', async () =>
           dependencies.backend.getOrCreateConversation(listingId)
         );
+        if (!row || typeof row.id !== 'string' || !UUID_REGEX.test(row.id)) {
+          throw new MessagingClientError(
+            500,
+            'invalid_conversation_response',
+            'Unable to open this conversation right now.'
+          );
+        }
         return hydrateConversationListingSnapshot(
           mapDbConversationToApp(row),
           params.listingTitleHint
@@ -930,7 +1100,7 @@ export function createSupabaseMessagingService(
       body: string;
       clientMessageId?: string;
     }): Promise<SendMarketplaceMessageResult> {
-      const user = requireSignedInUser();
+      const user = await requireAuthenticatedSession();
       const conversationId = params.conversationId.trim();
       if (!UUID_REGEX.test(conversationId)) {
         throw new MessagingClientError(400, 'invalid_conversation_id', 'Invalid conversation ID.');
@@ -984,12 +1154,13 @@ export function createSupabaseMessagingService(
     },
 
     async ackDelivered(conversationId: string): Promise<{ updatedCount: number }> {
-      requireSignedInUser();
-      if (!UUID_REGEX.test(conversationId)) {
+      await requireAuthenticatedSession();
+      const cleanConversationId = conversationId.trim();
+      if (!UUID_REGEX.test(cleanConversationId)) {
         throw new MessagingClientError(400, 'invalid_conversation_id', 'Invalid conversation ID.');
       }
       try {
-        const updatedCount = await dependencies.backend.ackDelivered(conversationId);
+        const updatedCount = await dependencies.backend.ackDelivered(cleanConversationId);
         return { updatedCount: Math.max(0, Number(updatedCount) || 0) };
       } catch (error) {
         throw normalizeMessagingError(error, 'Could not acknowledge message delivery.');
@@ -997,13 +1168,14 @@ export function createSupabaseMessagingService(
     },
 
     async markConversationRead(conversationId: string): Promise<{ markedCount: number }> {
-      requireSignedInUser();
-      if (!UUID_REGEX.test(conversationId)) {
+      await requireAuthenticatedSession();
+      const cleanConversationId = conversationId.trim();
+      if (!UUID_REGEX.test(cleanConversationId)) {
         throw new MessagingClientError(400, 'invalid_conversation_id', 'Invalid conversation ID.');
       }
       try {
         const markedCount = await measureRealtimeMutation('messaging.markRead', async () =>
-          dependencies.backend.markConversationRead(conversationId)
+          dependencies.backend.markConversationRead(cleanConversationId)
         );
         return { markedCount: Math.max(0, Number(markedCount) || 0) };
       } catch (error) {
@@ -1012,7 +1184,7 @@ export function createSupabaseMessagingService(
     },
 
     async fetchUnreadCount(): Promise<number> {
-      requireSignedInUser();
+      await requireAuthenticatedSession();
       try {
         const count = await dependencies.backend.getUnreadCount();
         return Math.max(0, Number(count) || 0);
@@ -1032,6 +1204,11 @@ export function getSupabaseMessagingService() {
 
   defaultMessagingService = createSupabaseMessagingService({
     getCurrentUser: () => getFirebaseAuth().currentUser,
+    getAccessToken: async () => {
+      const currentUser = getFirebaseAuth().currentUser;
+      if (!currentUser) return null;
+      return currentUser.getIdToken(false);
+    },
     backend: {
       async listConversations(viewerUid, limit) {
         const quotedUid = quotePostgrestFilterValue(viewerUid);
@@ -1077,7 +1254,8 @@ export function getSupabaseMessagingService() {
           { p_listing_id: listingId }
         );
         if (error) throw error;
-        return data as DbMarketplaceConversationRow;
+        const row = Array.isArray(data) ? data[0] : data;
+        return row as DbMarketplaceConversationRow;
       },
 
       async insertMessage({ conversationId, senderUid, body, clientMessageId }) {
