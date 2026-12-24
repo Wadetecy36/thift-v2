@@ -216,6 +216,7 @@ select is(
 -- Assertions 6-7: Valid conversation creation + duplicate prevention / idempotent RPC
 reset role;
 create temp table pg_temp.msg_conv_ref (id uuid not null);
+grant select, insert on table pg_temp.msg_conv_ref to anon;
 set local role anon;
 select set_config(
   'request.jwt.claims',
@@ -321,6 +322,7 @@ select is(
 -- Assertions 15-17: Valid message insert updates seller_unread_count, prevents duplicate client_message_id, and blocks body tampering
 reset role;
 create temp table pg_temp.msg_first_ref (id uuid not null);
+grant select, insert on table pg_temp.msg_first_ref to anon;
 set local role anon;
 select set_config(
   'request.jwt.claims',
