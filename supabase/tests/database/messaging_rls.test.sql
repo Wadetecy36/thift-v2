@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select plan(24);
+select plan(28);
 
 -- Self-contained fixture identities and listings (safe inside transaction rollback)
 insert into public.profiles (id, full_name, phone, default_location)
@@ -361,7 +361,7 @@ select is(
   'sender cannot mutate message body after insert'
 );
 
--- Assertions 18-20: Seller unread count, delivery ack, and mark_marketplace_messages_read reset
+-- Assertions 18-24: Seller unread count, delivery ack, and mark_marketplace_messages_read reset (split into independent statements so each post-RPC query sees committed statement CommandId changes)
 select set_config(
   'request.jwt.claims',
   '{"sub":"firebase-msg-seller-a","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
@@ -372,20 +372,54 @@ select is(
   1,
   'seller get_unread_marketplace_message_count returns 1 before reading'
 );
-select ok(
-  public.ack_marketplace_messages_delivered((select id from pg_temp.msg_conv_ref limit 1)) = 1
-    and (select delivered_at is not null and read_at is null
-         from public.marketplace_messages
-         where id = (select id from pg_temp.msg_first_ref limit 1)),
-  'ack_marketplace_messages_delivered marks incoming message delivered without marking it read'
+select is(
+  public.ack_marketplace_messages_delivered((select id from pg_temp.msg_conv_ref limit 1)),
+  1,
+  'ack_marketplace_messages_delivered returns 1 for incoming undelivered message'
+);
+select diag(
+  format(
+    'post-ack: delivered_at=%s read_at=%s',
+    (select delivered_at from public.marketplace_messages where id = (select id from pg_temp.msg_first_ref limit 1)),
+    (select read_at from public.marketplace_messages where id = (select id from pg_temp.msg_first_ref limit 1))
+  )
 );
 select ok(
-  public.mark_marketplace_messages_read((select id from pg_temp.msg_conv_ref limit 1)) = 1
-    and public.get_unread_marketplace_message_count() = 0
-    and (select read_at is not null
-         from public.marketplace_messages
-         where id = (select id from pg_temp.msg_first_ref limit 1)),
-  'mark_marketplace_messages_read sets read_at and resets seller unread count to 0'
+  (select delivered_at is not null and read_at is null
+   from public.marketplace_messages
+   where id = (select id from pg_temp.msg_first_ref limit 1)),
+  'ack_marketplace_messages_delivered sets delivered_at without marking message read'
+);
+select is(
+  public.mark_marketplace_messages_read((select id from pg_temp.msg_conv_ref limit 1)),
+  1,
+  'mark_marketplace_messages_read returns 1 for incoming unread message'
+);
+select diag(
+  format(
+    'post-read: read_at=%s seller_unread_count=%s unread_rpc=%s',
+    (select read_at from public.marketplace_messages where id = (select id from pg_temp.msg_first_ref limit 1)),
+    (select seller_unread_count from public.marketplace_conversations where id = (select id from pg_temp.msg_conv_ref limit 1)),
+    public.get_unread_marketplace_message_count()
+  )
+);
+select ok(
+  (select read_at is not null
+   from public.marketplace_messages
+   where id = (select id from pg_temp.msg_first_ref limit 1)),
+  'mark_marketplace_messages_read sets read_at on incoming message'
+);
+select is(
+  (select seller_unread_count
+   from public.marketplace_conversations
+   where id = (select id from pg_temp.msg_conv_ref limit 1)),
+  0,
+  'mark_marketplace_messages_read resets seller_unread_count to 0'
+);
+select is(
+  public.get_unread_marketplace_message_count(),
+  0,
+  'get_unread_marketplace_message_count returns 0 after mark_marketplace_messages_read'
 );
 
 -- Assertion 21 (c): Unrelated user still reads zero messages after messages exist

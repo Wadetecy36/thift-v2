@@ -179,7 +179,7 @@ test('messaging_rls.test.sql covers all required buyer-seller messaging security
   const planMatch = rlsSql.match(/select plan\((\d+)\);/i);
   assert.ok(planMatch, 'messaging_rls.test.sql must declare select plan(N)');
   const declaredPlan = Number(planMatch[1]);
-  assert.equal(declaredPlan, 24);
+  assert.equal(declaredPlan, 28);
   const assertions = rlsSql.match(/^\s*select (is|ok)\(/gm) ?? [];
   assert.equal(
     assertions.length,
