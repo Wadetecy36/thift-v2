@@ -323,6 +323,12 @@ select is(
 reset role;
 create temp table pg_temp.msg_first_ref (id uuid not null);
 grant select, insert on table pg_temp.msg_first_ref to anon;
+create temp table pg_temp.msg_diag (
+  ack_rc integer,
+  read_rc integer
+);
+grant select, insert, update on table pg_temp.msg_diag to anon;
+insert into pg_temp.msg_diag (ack_rc, read_rc) values (null, null);
 set local role anon;
 select set_config(
   'request.jwt.claims',
@@ -372,15 +378,64 @@ select is(
   1,
   'seller get_unread_marketplace_message_count returns 1 before reading'
 );
+select diag(
+  format(
+    'PRE-ACK diag: role=%s sub=%s jwt_ok=%s conv=%s msg=%s msg_row=(sender=%s,recip=%s,deliv=%s,read=%s) conv_unread=%s ack_owner=%s(secdef=%s,bypassrls=%s)',
+    current_user,
+    coalesce(auth.jwt()->>'sub', '<null>'),
+    public.is_thrifted_firebase_jwt(),
+    (select id from pg_temp.msg_conv_ref limit 1),
+    (select id from pg_temp.msg_first_ref limit 1),
+    (select sender_uid from public.marketplace_messages where id = (select id from pg_temp.msg_first_ref limit 1)),
+    (select recipient_uid from public.marketplace_messages where id = (select id from pg_temp.msg_first_ref limit 1)),
+    (select delivered_at from public.marketplace_messages where id = (select id from pg_temp.msg_first_ref limit 1)),
+    (select read_at from public.marketplace_messages where id = (select id from pg_temp.msg_first_ref limit 1)),
+    (select seller_unread_count from public.marketplace_conversations where id = (select id from pg_temp.msg_conv_ref limit 1)),
+    (select r.rolname from pg_proc p join pg_roles r on r.oid = p.proowner where p.proname = 'ack_marketplace_messages_delivered' and p.pronamespace = 'public'::regnamespace limit 1),
+    (select p.prosecdef from pg_proc p where p.proname = 'ack_marketplace_messages_delivered' and p.pronamespace = 'public'::regnamespace limit 1),
+    (select r.rolbypassrls from pg_proc p join pg_roles r on r.oid = p.proowner where p.proname = 'ack_marketplace_messages_delivered' and p.pronamespace = 'public'::regnamespace limit 1)
+  )
+);
+
+update pg_temp.msg_diag
+   set ack_rc = public.ack_marketplace_messages_delivered((select id from pg_temp.msg_conv_ref limit 1));
+
+select diag(
+  format(
+    'POST-ACK diag: ack_rc=%s msg_row=(deliv=%s,read=%s) conv_unread=%s',
+    (select ack_rc from pg_temp.msg_diag limit 1),
+    (select delivered_at from public.marketplace_messages where id = (select id from pg_temp.msg_first_ref limit 1)),
+    (select read_at from public.marketplace_messages where id = (select id from pg_temp.msg_first_ref limit 1)),
+    (select seller_unread_count from public.marketplace_conversations where id = (select id from pg_temp.msg_conv_ref limit 1))
+  )
+);
+
 select ok(
-  public.ack_marketplace_messages_delivered((select id from pg_temp.msg_conv_ref limit 1)) = 1
+  (select ack_rc = 1 from pg_temp.msg_diag limit 1)
     and (select delivered_at is not null and read_at is null
          from public.marketplace_messages
          where id = (select id from pg_temp.msg_first_ref limit 1)),
   'ack_marketplace_messages_delivered marks incoming message delivered without marking it read'
 );
+
+update pg_temp.msg_diag
+   set read_rc = public.mark_marketplace_messages_read((select id from pg_temp.msg_conv_ref limit 1));
+
+select diag(
+  format(
+    'POST-READ diag: read_rc=%s unread_rpc=%s msg_row=(deliv=%s,read=%s) conv=(seller_unread=%s,seller_last_read=%s) skip_guc=%s',
+    (select read_rc from pg_temp.msg_diag limit 1),
+    public.get_unread_marketplace_message_count(),
+    (select delivered_at from public.marketplace_messages where id = (select id from pg_temp.msg_first_ref limit 1)),
+    (select read_at from public.marketplace_messages where id = (select id from pg_temp.msg_first_ref limit 1)),
+    (select seller_unread_count from public.marketplace_conversations where id = (select id from pg_temp.msg_conv_ref limit 1)),
+    (select seller_last_read_at from public.marketplace_conversations where id = (select id from pg_temp.msg_conv_ref limit 1)),
+    coalesce(pg_catalog.current_setting('thrifted.skip_message_unread_sync', true), '<unset>')
+  )
+);
+
 select ok(
-  public.mark_marketplace_messages_read((select id from pg_temp.msg_conv_ref limit 1)) = 1
+  (select read_rc = 1 from pg_temp.msg_diag limit 1)
     and public.get_unread_marketplace_message_count() = 0
     and (select read_at is not null
          from public.marketplace_messages
