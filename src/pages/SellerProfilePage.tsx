@@ -3,6 +3,7 @@ import { Flag, MapPin, MessageSquare, Send, ShieldCheck, Star } from 'lucide-rea
 import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { useMessaging } from '../context/MessagingContext';
+import { deriveConversationMessageStreamState } from '../lib/supabase/messaging';
 import { formatCedi, formatRelativeDate } from '../lib/format';
 import { Link } from '../lib/router';
 import { ProductCard } from '../components/ProductCard';
@@ -28,6 +29,8 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
     conversations,
     messagesByConversationId,
     messagesLoadingByConversationId,
+    messagesLoadedByConversationId,
+    messagesErrorByConversationId,
     loadConversationMessages,
     openConversationForListing,
     sendConversationMessage,
@@ -120,6 +123,18 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
   const loadingThread = activeConversation
     ? Boolean(messagesLoadingByConversationId[activeConversation.id])
     : false;
+  const loadedThread = activeConversation
+    ? Boolean(messagesLoadedByConversationId[activeConversation.id])
+    : true;
+  const threadLoadError = activeConversation
+    ? messagesErrorByConversationId[activeConversation.id] ?? null
+    : null;
+  const threadStreamState = deriveConversationMessageStreamState({
+    messageCount: supabaseThread.length,
+    loading: loadingThread,
+    loaded: loadedThread,
+    error: threadLoadError,
+  });
 
   const initials = seller.name
     .split(' ')
@@ -368,11 +383,26 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
                 </div>
               )}
               <div className="p-4 space-y-3 max-h-64 overflow-y-auto overscroll-contain bg-brand-cream/30">
-                {loadingThread && supabaseThread.length === 0 ? (
+                {threadStreamState === 'loading' ? (
                   <p className="text-xs text-brand-muted text-center py-6">
                     Loading conversation...
                   </p>
-                ) : supabaseThread.length === 0 ? (
+                ) : threadStreamState === 'error' && activeConversation ? (
+                  <div className="text-center py-6 space-y-2">
+                    <p className="text-xs text-brand-danger">
+                      {threadLoadError || 'Unable to load conversation.'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void loadConversationMessages(activeConversation.id, { force: true })
+                      }
+                      className="text-xs font-semibold text-brand-green hover:underline cursor-pointer"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                ) : threadStreamState === 'empty' ? (
                   <p className="text-xs text-brand-muted text-center py-6">
                     {targetListingId
                       ? `Ask about sizing, condition, or pickup in ${seller.location}.`

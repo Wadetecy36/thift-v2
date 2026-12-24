@@ -19,6 +19,7 @@ import { isSupabaseConfigured } from '../lib/supabase/client';
 import {
   buildDeliveryAckSignature,
   computeGlobalUnreadCount,
+  createConversationMessageLoadRunner,
   fetchPublicListingsByIds,
   fetchPublicSellerProfilesByUids,
   generateClientMessageId,
@@ -27,6 +28,7 @@ import {
   getUnreadCountForViewer,
   hydrateConversationListingSnapshot,
   isMessagingAuthError,
+  isValidConversationUuid,
   mergeMarketplaceMessages,
   parseTimestampMs,
   prunePendingUnreadForConversation,
@@ -65,6 +67,7 @@ export interface MessagingContextValue {
   refreshInbox: () => Promise<void>;
   messagesByConversationId: Record<string, ClientMarketplaceMessage[]>;
   messagesLoadingByConversationId: Record<string, boolean>;
+  messagesLoadedByConversationId: Record<string, boolean>;
   messagesLoadingOlderByConversationId: Record<string, boolean>;
   hasMoreMessagesByConversationId: Record<string, boolean>;
   messagesErrorByConversationId: Record<string, string | null>;
@@ -126,6 +129,9 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
   const [messagesLoadingByConversationId, setMessagesLoadingByConversationId] = useState<
     Record<string, boolean>
   >({});
+  const [messagesLoadedByConversationId, setMessagesLoadedByConversationId] = useState<
+    Record<string, boolean>
+  >({});
   const [messagesLoadingOlderByConversationId, setMessagesLoadingOlderByConversationId] =
     useState<Record<string, boolean>>({});
   const [hasMoreMessagesByConversationId, setHasMoreMessagesByConversationId] = useState<
@@ -151,6 +157,7 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
   const visibleConversationIdRef = useRef<string | null>(null);
   const conversationsRef = useRef<MarketplaceConversation[]>([]);
   const messagesRef = useRef<Record<string, ClientMarketplaceMessage[]>>({});
+  const messagesLoadedRef = useRef<Record<string, boolean>>({});
   const oldestCursorByConvIdRef = useRef<Record<string, MessageHistoryCursor | null>>({});
   const hasMoreByConvIdRef = useRef<Record<string, boolean>>({});
   const loadingOlderInFlightRef = useRef<Set<string>>(new Set());
@@ -165,10 +172,14 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
   const inboxRetryAttemptRef = useRef(0);
   const inboxRefreshInFlightRef = useRef<Promise<void> | null>(null);
   const initialInboxDoneRef = useRef(false);
+  const messageLoadRunnerRef = useRef<ReturnType<typeof createConversationMessageLoadRunner> | null>(
+    null
+  );
 
   identityRef.current = identity;
   conversationsRef.current = conversations;
   messagesRef.current = messagesByConversationId;
+  messagesLoadedRef.current = messagesLoadedByConversationId;
 
   const clearScheduledTimers = useCallback(() => {
     if (inboxRetryTimerRef.current !== null && typeof window !== 'undefined') {
@@ -179,7 +190,9 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
 
   const resetMessagingState = useCallback(() => {
     clearScheduledTimers();
+    messageLoadRunnerRef.current?.reset();
     visibleConversationIdRef.current = null;
+    messagesLoadedRef.current = {};
     oldestCursorByConvIdRef.current = {};
     hasMoreByConvIdRef.current = {};
     loadingOlderInFlightRef.current.clear();
@@ -199,6 +212,7 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
     setInboxHydrated(false);
     setMessagesByConversationId({});
     setMessagesLoadingByConversationId({});
+    setMessagesLoadedByConversationId({});
     setMessagesLoadingOlderByConversationId({});
     setHasMoreMessagesByConversationId({});
     setMessagesErrorByConversationId({});
@@ -505,7 +519,8 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
           if (isMessagingAuthError(err)) {
             const recovered = await handleAuthRecovery('inbox_fetch_auth_error');
             if (recovered) {
-              return runInboxFetch(`${reason}_retry`, activeIdentity, gen);
+              inboxRefreshInFlightRef.current = null;
+              return await runInboxFetch(`${reason}_retry`, activeIdentity, gen);
             }
           }
 
@@ -552,70 +567,91 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
     await runInboxFetch('manual', activeIdentity, authGenerationRef.current);
   }, [messagingEnabled, runInboxFetch]);
 
-  const loadConversationMessages = useCallback(
-    async (conversationId: string, options?: { force?: boolean }) => {
-      const activeIdentity = identityRef.current;
-      const gen = authGenerationRef.current;
-      if (!messagingEnabled || !activeIdentity || !conversationId) return;
+  const handleAuthRecoveryRef = useRef(handleAuthRecovery);
+  const markConversationAsReadRef = useRef(markConversationAsRead);
+  const ackConversationDeliveryRef = useRef(ackConversationDelivery);
 
-      const uid = activeIdentity.firebaseUid;
-      if (!options?.force && messagesRef.current[conversationId]?.length) {
-        return;
-      }
+  handleAuthRecoveryRef.current = handleAuthRecovery;
+  markConversationAsReadRef.current = markConversationAsRead;
+  ackConversationDeliveryRef.current = ackConversationDelivery;
 
-      setMessagesLoadingByConversationId((prev) => ({ ...prev, [conversationId]: true }));
-      setMessagesErrorByConversationId((prev) => ({ ...prev, [conversationId]: null }));
-
-      try {
+  if (!messageLoadRunnerRef.current) {
+    messageLoadRunnerRef.current = createConversationMessageLoadRunner({
+      getIdentityUid: () => identityRef.current?.firebaseUid ?? null,
+      getAuthGeneration: () => authGenerationRef.current,
+      isLoaded: (convId) => Boolean(messagesLoadedRef.current[convId]),
+      fetchPage: async (convId) => {
         const service = getSupabaseMessagingService();
-        const page = await service.fetchMessagesPage(conversationId, { limit: 40 });
-        if (authGenerationRef.current !== gen || identityRef.current?.firebaseUid !== uid) {
-          return;
-        }
-
-        oldestCursorByConvIdRef.current[conversationId] = page.oldestCursor;
-        hasMoreByConvIdRef.current[conversationId] = page.hasMore;
+        return service.fetchMessagesPage(convId, { limit: 40 });
+      },
+      recoverAuth: (reason) => handleAuthRecoveryRef.current(reason),
+      onStart: (convId) => {
+        setMessagesLoadingByConversationId((prev) =>
+          prev[convId] ? prev : { ...prev, [convId]: true }
+        );
+        setMessagesErrorByConversationId((prev) =>
+          prev[convId] === null ? prev : { ...prev, [convId]: null }
+        );
+      },
+      onSuccess: (convId, page, forced) => {
+        oldestCursorByConvIdRef.current[convId] = page.oldestCursor;
+        hasMoreByConvIdRef.current[convId] = page.hasMore;
+        messagesLoadedRef.current = { ...messagesLoadedRef.current, [convId]: true };
         setHasMoreMessagesByConversationId((prev) => ({
           ...prev,
-          [conversationId]: page.hasMore,
+          [convId]: page.hasMore,
         }));
+        setMessagesLoadedByConversationId((prev) =>
+          prev[convId] ? prev : { ...prev, [convId]: true }
+        );
+        setMessagesErrorByConversationId((prev) =>
+          prev[convId] === null ? prev : { ...prev, [convId]: null }
+        );
 
         const merged = mergeMarketplaceMessages(
-          messagesRef.current[conversationId] ?? [],
+          messagesRef.current[convId] ?? [],
           page.messages,
-          { preserveCommittedOutsidePage: Boolean(options?.force) }
+          { preserveCommittedOutsidePage: forced }
         );
         setMessagesByConversationId((prev) => ({
           ...prev,
-          [conversationId]: merged,
+          [convId]: merged,
         }));
 
-        if (visibleConversationIdRef.current === conversationId) {
-          void markConversationAsRead(conversationId);
+        const uid = identityRef.current?.firebaseUid;
+        const gen = authGenerationRef.current;
+        if (visibleConversationIdRef.current === convId) {
+          void markConversationAsReadRef.current(convId);
         } else if (
+          uid &&
           merged.some((m) => m.recipientUid === uid && m.deliveryState === 'sent' && !m.optimistic)
         ) {
-          void ackConversationDelivery(conversationId, uid, gen);
+          void ackConversationDeliveryRef.current(convId, uid, gen);
         }
-      } catch (err) {
-        if (authGenerationRef.current !== gen || identityRef.current?.firebaseUid !== uid) {
-          return;
+      },
+      onError: (convId, message) => {
+        if (!(messagesRef.current[convId]?.length)) {
+          messagesLoadedRef.current = { ...messagesLoadedRef.current, [convId]: false };
+          setMessagesLoadedByConversationId((prev) =>
+            prev[convId] ? { ...prev, [convId]: false } : prev
+          );
         }
-        if (isMessagingAuthError(err)) {
-          void handleAuthRecovery('load_messages_auth_error');
-        }
-        const message =
-          err instanceof Error && err.message.trim()
-            ? err.message.trim()
-            : 'Unable to load messages for this conversation.';
-        setMessagesErrorByConversationId((prev) => ({ ...prev, [conversationId]: message }));
-      } finally {
-        if (authGenerationRef.current === gen) {
-          setMessagesLoadingByConversationId((prev) => ({ ...prev, [conversationId]: false }));
-        }
-      }
+        setMessagesErrorByConversationId((prev) => ({ ...prev, [convId]: message }));
+      },
+      onClearLoading: (convId) => {
+        setMessagesLoadingByConversationId((prev) =>
+          prev[convId] ? { ...prev, [convId]: false } : prev
+        );
+      },
+    });
+  }
+
+  const loadConversationMessages = useCallback(
+    async (conversationId: string, options?: { force?: boolean }) => {
+      if (!messagingEnabled || !identityRef.current || !conversationId) return;
+      await messageLoadRunnerRef.current?.load(conversationId, options);
     },
-    [messagingEnabled, markConversationAsRead, ackConversationDelivery, handleAuthRecovery]
+    [messagingEnabled]
   );
 
   const loadOlderConversationMessages = useCallback(
@@ -676,11 +712,12 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
 
   const setVisibleConversationId = useCallback(
     (conversationId: string | null) => {
-      visibleConversationIdRef.current = conversationId;
-      if (conversationId && identityRef.current) {
-        const alreadyLoaded = Boolean(messagesRef.current[conversationId]?.length);
-        void loadConversationMessages(conversationId, { force: alreadyLoaded });
-        void markConversationAsRead(conversationId);
+      const cleanId = conversationId?.trim() || null;
+      visibleConversationIdRef.current = cleanId;
+      if (cleanId && identityRef.current && isValidConversationUuid(cleanId)) {
+        const alreadyLoaded = Boolean(messagesLoadedRef.current[cleanId]);
+        void loadConversationMessages(cleanId, { force: alreadyLoaded });
+        void markConversationAsRead(cleanId);
       }
     },
     [loadConversationMessages, markConversationAsRead]
@@ -1137,6 +1174,7 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
       refreshInbox,
       messagesByConversationId,
       messagesLoadingByConversationId,
+      messagesLoadedByConversationId,
       messagesLoadingOlderByConversationId,
       hasMoreMessagesByConversationId,
       messagesErrorByConversationId,
@@ -1164,6 +1202,7 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
       refreshInbox,
       messagesByConversationId,
       messagesLoadingByConversationId,
+      messagesLoadedByConversationId,
       messagesLoadingOlderByConversationId,
       hasMoreMessagesByConversationId,
       messagesErrorByConversationId,

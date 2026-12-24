@@ -5,8 +5,10 @@ import test from 'node:test';
 import { isSupabaseConfigured } from '../src/lib/supabase/client';
 import {
   computeGlobalUnreadCount,
+  createConversationMessageLoadRunner,
   createSupabaseMessagingService,
   createSupabaseMessagingSubscriber,
+  deriveConversationMessageStreamState,
   deriveServerDeliveryState,
   fetchPublicListingsByIds,
   getUnreadCountForViewer,
@@ -626,4 +628,334 @@ test('all UI surfaces share Supabase MessagingContext and avoid Appwrite or unsa
   );
   assert.match(messagesPageSrc, /loadOlderConversationMessages/);
   assert.match(messagesPageSrc, /hasMoreMessagesByConversationId/);
+  assert.match(messagesPageSrc, /deriveConversationMessageStreamState/);
+  assert.match(messagesPageSrc, /\[activeConvId,\s*isActiveThreadVisible,\s*setVisibleConversationId\]/);
+  assert.match(contextSrc, /messagesLoadedByConversationId/);
 });
+
+test('deriveConversationMessageStreamState prevents empty-state flash while loading or errored', () => {
+  // Initial idle state before fetch starts must render loading, never empty
+  assert.equal(
+    deriveConversationMessageStreamState({
+      messageCount: 0,
+      loading: false,
+      loaded: false,
+      error: null,
+    }),
+    'loading'
+  );
+  // Active loading state must never render empty
+  assert.equal(
+    deriveConversationMessageStreamState({
+      messageCount: 0,
+      loading: true,
+      loaded: false,
+      error: null,
+    }),
+    'loading'
+  );
+  // Background refresh of a previously empty conversation shows loading instead of empty
+  assert.equal(
+    deriveConversationMessageStreamState({
+      messageCount: 0,
+      loading: true,
+      loaded: true,
+      error: null,
+    }),
+    'loading'
+  );
+  // Error state with zero messages must show error + retry, never empty
+  assert.equal(
+    deriveConversationMessageStreamState({
+      messageCount: 0,
+      loading: false,
+      loaded: false,
+      error: 'Network error',
+    }),
+    'error'
+  );
+  // Empty state renders ONLY after loading finished successfully and array is empty
+  assert.equal(
+    deriveConversationMessageStreamState({
+      messageCount: 0,
+      loading: false,
+      loaded: true,
+      error: null,
+    }),
+    'empty'
+  );
+  // Loaded messages always display messages even during background refresh or error
+  assert.equal(
+    deriveConversationMessageStreamState({
+      messageCount: 2,
+      loading: true,
+      loaded: true,
+      error: 'Temporary error',
+    }),
+    'messages'
+  );
+});
+
+test('createSupabaseMessagingService requires both Firebase UID and access token before querying messages', async () => {
+  let backendCalled = false;
+  let tokenValue: string | null = null;
+
+  const service = createSupabaseMessagingService({
+    getCurrentUser: () => ({ uid: 'firebase_buyer_1' }),
+    getAccessToken: async () => tokenValue,
+    backend: {
+      async listConversations() {
+        backendCalled = true;
+        return [];
+      },
+      async listMessagesPage() {
+        backendCalled = true;
+        return [];
+      },
+      async getOrCreateConversation() {
+        backendCalled = true;
+        return makeDbConvRow();
+      },
+      async insertMessage() {
+        backendCalled = true;
+        return makeDbMsgRow();
+      },
+      async findMessageByClientId() {
+        return null;
+      },
+      async ackDelivered() {
+        return 0;
+      },
+      async markConversationRead() {
+        return 0;
+      },
+      async getUnreadCount() {
+        return 0;
+      },
+    },
+  });
+
+  // Missing/blank token must reject cleanly before hitting Supabase RLS (which would return 200 [])
+  await assert.rejects(
+    () => service.fetchMessagesPage(CONV_ID_1),
+    (err: unknown) =>
+      isMessagingAuthError(err) && (err as MessagingClientError).code === 'auth_token_unavailable'
+  );
+  assert.equal(backendCalled, false);
+
+  tokenValue = '   ';
+  await assert.rejects(
+    () => service.fetchConversations(),
+    (err: unknown) => isMessagingAuthError(err)
+  );
+  assert.equal(backendCalled, false);
+
+  tokenValue = 'valid.firebase.jwt';
+  const page = await service.fetchMessagesPage(CONV_ID_1);
+  assert.equal(backendCalled, true);
+  assert.equal(page.messages.length, 0);
+});
+
+test('conversation message load runner handles loading, empty, success, failure, retry, and stale requests cleanly', async () => {
+  let uid: string | null = 'firebase_buyer_1';
+  let authGen = 1;
+  const loaded: Record<string, boolean> = {};
+  const loading: Record<string, boolean> = {};
+  const errors: Record<string, string | null> = {};
+  const messagesByConv: Record<string, ClientMarketplaceMessage[]> = {};
+
+  type Deferred<T> = {
+    promise: Promise<T>;
+    resolve: (value: T) => void;
+    reject: (err: unknown) => void;
+  };
+  const createDeferred = <T,>(): Deferred<T> => {
+    let resolve!: (value: T) => void;
+    let reject!: (err: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  };
+
+  let nextFetch!: (convId: string) => Promise<{
+    messages: ReturnType<typeof mapDbMessageToApp>[];
+    hasMore: boolean;
+    oldestCursor: { createdAt: string; id: string } | null;
+  }>;
+  let recoverCalls = 0;
+  let recoverOutcome = true;
+
+  const runner = createConversationMessageLoadRunner({
+    getIdentityUid: () => uid,
+    getAuthGeneration: () => authGen,
+    isLoaded: (convId) => Boolean(loaded[convId]),
+    fetchPage: (convId) => nextFetch(convId),
+    recoverAuth: async () => {
+      recoverCalls += 1;
+      return recoverOutcome;
+    },
+    onStart: (convId) => {
+      loading[convId] = true;
+      errors[convId] = null;
+    },
+    onSuccess: (convId, page) => {
+      loaded[convId] = true;
+      errors[convId] = null;
+      messagesByConv[convId] = page.messages.map((m) => ({ ...m }));
+    },
+    onError: (convId, message) => {
+      if (!(messagesByConv[convId]?.length)) {
+        loaded[convId] = false;
+      }
+      errors[convId] = message;
+    },
+    onClearLoading: (convId) => {
+      loading[convId] = false;
+    },
+  });
+
+  // 1. Loading -> Successful messages
+  const d1 = createDeferred<{
+    messages: ReturnType<typeof mapDbMessageToApp>[];
+    hasMore: boolean;
+    oldestCursor: { createdAt: string; id: string } | null;
+  }>();
+  nextFetch = () => d1.promise;
+  const p1 = runner.load(CONV_ID_1);
+  assert.equal(loading[CONV_ID_1], true);
+  assert.equal(
+    deriveConversationMessageStreamState({
+      messageCount: messagesByConv[CONV_ID_1]?.length ?? 0,
+      loading: Boolean(loading[CONV_ID_1]),
+      loaded: Boolean(loaded[CONV_ID_1]),
+      error: errors[CONV_ID_1] ?? null,
+    }),
+    'loading'
+  );
+  d1.resolve({
+    messages: [mapDbMessageToApp(makeDbMsgRow())],
+    hasMore: false,
+    oldestCursor: { createdAt: '2026-12-23T12:00:00.000Z', id: MSG_ID_1 },
+  });
+  await p1;
+  assert.equal(loading[CONV_ID_1], false);
+  assert.equal(loaded[CONV_ID_1], true);
+  assert.equal(messagesByConv[CONV_ID_1].length, 1);
+  assert.equal(
+    deriveConversationMessageStreamState({
+      messageCount: messagesByConv[CONV_ID_1].length,
+      loading: loading[CONV_ID_1],
+      loaded: loaded[CONV_ID_1],
+      error: errors[CONV_ID_1],
+    }),
+    'messages'
+  );
+
+  // 2. Loading -> Genuine empty conversation
+  nextFetch = async () => ({ messages: [], hasMore: false, oldestCursor: null });
+  await runner.load(CONV_ID_2);
+  assert.equal(loading[CONV_ID_2], false);
+  assert.equal(loaded[CONV_ID_2], true);
+  assert.equal(
+    deriveConversationMessageStreamState({
+      messageCount: messagesByConv[CONV_ID_2].length,
+      loading: loading[CONV_ID_2],
+      loaded: loaded[CONV_ID_2],
+      error: errors[CONV_ID_2],
+    }),
+    'empty'
+  );
+
+  // 3. Loading -> Failure -> Retry succeeds
+  const conv3 = '10000000-0000-4000-8000-000000000003';
+  nextFetch = async () => {
+    throw new MessagingClientError(500, 'network_error', 'Failed to reach Supabase');
+  };
+  await runner.load(conv3);
+  assert.equal(loading[conv3], false);
+  assert.equal(Boolean(loaded[conv3]), false);
+  assert.equal(errors[conv3], 'Failed to reach Supabase');
+  assert.equal(
+    deriveConversationMessageStreamState({
+      messageCount: 0,
+      loading: loading[conv3],
+      loaded: Boolean(loaded[conv3]),
+      error: errors[conv3],
+    }),
+    'error'
+  );
+
+  // Retry after 401 triggers auth recovery once and resolves cleanly
+  let attempt = 0;
+  recoverOutcome = true;
+  nextFetch = async () => {
+    attempt += 1;
+    if (attempt === 1) {
+      throw new MessagingClientError(401, 'unauthorized', 'Expired JWT');
+    }
+    return {
+      messages: [mapDbMessageToApp(makeDbMsgRow({ conversation_id: conv3 }))],
+      hasMore: false,
+      oldestCursor: { createdAt: '2026-12-23T12:00:00.000Z', id: MSG_ID_1 },
+    };
+  };
+  await runner.load(conv3, { force: true });
+  assert.equal(recoverCalls, 1);
+  assert.equal(loading[conv3], false);
+  assert.equal(loaded[conv3], true);
+  assert.equal(errors[conv3], null);
+  assert.equal(messagesByConv[conv3].length, 1);
+
+  // 4. Superseded request must not clear newer request's loading state or overwrite newer result
+  const conv4 = '10000000-0000-4000-8000-000000000004';
+  const staleDeferred = createDeferred<{
+    messages: ReturnType<typeof mapDbMessageToApp>[];
+    hasMore: boolean;
+    oldestCursor: { createdAt: string; id: string } | null;
+  }>();
+  const freshDeferred = createDeferred<{
+    messages: ReturnType<typeof mapDbMessageToApp>[];
+    hasMore: boolean;
+    oldestCursor: { createdAt: string; id: string } | null;
+  }>();
+  nextFetch = () => staleDeferred.promise;
+  const stalePromise = runner.load(conv4);
+  nextFetch = () => freshDeferred.promise;
+  const freshPromise = runner.load(conv4, { force: true });
+
+  staleDeferred.reject(new Error('Stale request failed'));
+  await stalePromise;
+  // Newer request is still in-flight, so loading remains true and no stale error is set
+  assert.equal(loading[conv4], true);
+  assert.equal(errors[conv4], null);
+
+  freshDeferred.resolve({
+    messages: [mapDbMessageToApp(makeDbMsgRow({ conversation_id: conv4, body: 'Fresh message' }))],
+    hasMore: false,
+    oldestCursor: { createdAt: '2026-12-23T12:00:00.000Z', id: MSG_ID_1 },
+  });
+  await freshPromise;
+  assert.equal(loading[conv4], false);
+  assert.equal(messagesByConv[conv4][0].body, 'Fresh message');
+
+  // 5. Stale request after auth generation reset still clears loading in finally
+  const conv5 = '10000000-0000-4000-8000-000000000005';
+  const resetDeferred = createDeferred<{
+    messages: ReturnType<typeof mapDbMessageToApp>[];
+    hasMore: boolean;
+    oldestCursor: { createdAt: string; id: string } | null;
+  }>();
+  nextFetch = () => resetDeferred.promise;
+  const resetPromise = runner.load(conv5);
+  assert.equal(loading[conv5], true);
+  authGen += 1;
+  uid = null;
+  runner.reset();
+  resetDeferred.reject(new Error('Old session aborted'));
+  await resetPromise;
+  assert.equal(loading[conv5], false);
+  assert.equal(errors[conv5], null);
+});
+

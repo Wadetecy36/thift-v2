@@ -22,7 +22,9 @@ import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { useMessaging } from '../context/MessagingContext';
 import {
+  deriveConversationMessageStreamState,
   getUnreadCountForViewer,
+  isValidConversationUuid,
   type ClientMarketplaceMessage,
   type MarketplaceConversation,
   type ResolvedConversationListing,
@@ -749,6 +751,7 @@ function SupabaseMessagesView() {
     refreshInbox,
     messagesByConversationId,
     messagesLoadingByConversationId,
+    messagesLoadedByConversationId,
     messagesLoadingOlderByConversationId,
     hasMoreMessagesByConversationId,
     messagesErrorByConversationId,
@@ -757,7 +760,6 @@ function SupabaseMessagesView() {
     setVisibleConversationId,
     openConversationForListing,
     sendConversationMessage,
-    markConversationAsRead,
     markAllConversationsRead,
     unreadMessagesCount,
     getSellerMetadata,
@@ -765,7 +767,11 @@ function SupabaseMessagesView() {
   } = useMessaging();
   const { search, query, navigate } = useRouter();
 
-  const queryConversationId = query.get('conversation');
+  const rawQueryConversationId = query.get('conversation')?.trim() || null;
+  const queryConversationId =
+    rawQueryConversationId && isValidConversationUuid(rawQueryConversationId)
+      ? rawQueryConversationId
+      : null;
   const querySellerId = query.get('seller');
   const queryProductId = query.get('product');
   const queryListingTitle = query.get('title');
@@ -779,6 +785,9 @@ function SupabaseMessagesView() {
   const [mobileShowThread, setMobileShowThread] = useState(
     Boolean(queryConversationId || querySellerId)
   );
+  const [isDesktopViewport, setIsDesktopViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  );
   const [openingConversation, setOpeningConversation] = useState(false);
   const [openConversationError, setOpenConversationError] = useState<string | null>(null);
   const [openAttempt, setOpenAttempt] = useState(0);
@@ -791,6 +800,15 @@ function SupabaseMessagesView() {
   });
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const composerInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const syncViewport = () => setIsDesktopViewport(mq.matches);
+    syncViewport();
+    mq.addEventListener('change', syncViewport);
+    return () => mq.removeEventListener('change', syncViewport);
+  }, []);
 
   // Open or select target conversation when routed from a listing or URL query
   useEffect(() => {
@@ -947,10 +965,14 @@ function SupabaseMessagesView() {
     () => threads.find((t) => t.conversation.id === selectedConversationId) || null,
     [threads, selectedConversationId]
   );
+  const activeConvId = activeThread?.conversation.id ?? null;
+  const isActiveThreadVisible = Boolean(
+    activeConvId && (isDesktopViewport || mobileShowThread)
+  );
 
   // Lock background page scroll only when viewing a full-screen mobile thread (< 1024px)
   useEffect(() => {
-    if (typeof window === 'undefined' || !mobileShowThread || !activeThread) return;
+    if (typeof window === 'undefined' || !mobileShowThread || !activeConvId) return;
     const mq = window.matchMedia('(max-width: 1023px)');
 
     const applyOverflow = () => {
@@ -963,20 +985,17 @@ function SupabaseMessagesView() {
       mq.removeEventListener('change', applyOverflow);
       document.body.style.overflow = '';
     };
-  }, [mobileShowThread, activeThread]);
+  }, [mobileShowThread, activeConvId]);
 
-  // Track visible thread so MessagingContext loads history and marks incoming messages read
+  // Track visible conversation ID (never activeThread object) so message/conversation updates do not re-trigger fetches
   useEffect(() => {
-    const isDesktop = typeof window !== 'undefined' ? window.innerWidth >= 1024 : true;
-    const isVisible = Boolean(activeThread && (isDesktop || mobileShowThread));
-    if (isVisible && activeThread) {
-      setVisibleConversationId(activeThread.conversation.id);
-      void markConversationAsRead(activeThread.conversation.id);
+    if (isActiveThreadVisible && activeConvId) {
+      setVisibleConversationId(activeConvId);
     } else {
       setVisibleConversationId(null);
     }
     return () => setVisibleConversationId(null);
-  }, [activeThread, mobileShowThread, setVisibleConversationId, markConversationAsRead]);
+  }, [activeConvId, isActiveThreadVisible, setVisibleConversationId]);
 
   useEffect(() => {
     const convId = activeThread?.conversation.id ?? null;
@@ -1100,9 +1119,11 @@ function SupabaseMessagesView() {
     );
   }
 
-  const activeConvId = activeThread?.conversation.id ?? null;
   const activeMessagesLoading = activeConvId
     ? Boolean(messagesLoadingByConversationId[activeConvId])
+    : false;
+  const activeMessagesLoaded = activeConvId
+    ? Boolean(messagesLoadedByConversationId[activeConvId])
     : false;
   const activeMessagesLoadingOlder = activeConvId
     ? Boolean(messagesLoadingOlderByConversationId[activeConvId])
@@ -1113,6 +1134,14 @@ function SupabaseMessagesView() {
   const activeMessagesError = activeConvId
     ? messagesErrorByConversationId[activeConvId] ?? null
     : null;
+  const activeStreamState = activeThread
+    ? deriveConversationMessageStreamState({
+        messageCount: activeThread.messages.length,
+        loading: activeMessagesLoading,
+        loaded: activeMessagesLoaded,
+        error: activeMessagesError,
+      })
+    : 'loading';
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-8 space-y-4 sm:space-y-5">
@@ -1438,6 +1467,11 @@ function SupabaseMessagesView() {
                 ))}
               </div>
             </div>
+          ) : !activeThread && queryConversationId && conversationsLoading ? (
+            <div className="flex-1 flex flex-col items-center justify-center p-10 text-center space-y-3">
+              <Loader2 className="w-7 h-7 text-brand-green animate-spin" aria-hidden="true" />
+              <p className="text-sm font-medium text-brand-muted">Loading conversation...</p>
+            </div>
           ) : !activeThread ? (
             <div className="flex-1 flex flex-col items-center justify-center p-10 text-center space-y-3">
               <div className="w-12 h-12 rounded-xl bg-brand-green-soft text-brand-green flex items-center justify-center">
@@ -1624,7 +1658,7 @@ function SupabaseMessagesView() {
                 aria-live="polite"
                 className="flex-1 min-h-0 px-3 sm:px-4 py-4 space-y-3 overflow-y-auto overscroll-contain bg-brand-cream/25"
               >
-                {activeMessagesLoading && activeThread.messages.length === 0 ? (
+                {activeStreamState === 'loading' ? (
                   <div className="py-12 text-center space-y-2">
                     <Loader2
                       className="w-5 h-5 text-brand-green animate-spin mx-auto"
@@ -1632,20 +1666,24 @@ function SupabaseMessagesView() {
                     />
                     <p className="text-xs text-brand-muted">Loading messages...</p>
                   </div>
-                ) : activeMessagesError && activeThread.messages.length === 0 ? (
+                ) : activeStreamState === 'error' ? (
                   <div className="py-12 text-center space-y-3">
                     <AlertCircle className="w-6 h-6 text-brand-danger mx-auto" aria-hidden="true" />
-                    <p className="text-xs text-brand-muted">{activeMessagesError}</p>
+                    <p className="text-xs text-brand-muted">
+                      {activeMessagesError || 'Unable to load messages for this conversation.'}
+                    </p>
                     <button
                       type="button"
-                      onClick={() => void loadConversationMessages(activeThread.conversation.id)}
+                      onClick={() =>
+                        void loadConversationMessages(activeThread.conversation.id, { force: true })
+                      }
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-brand-border bg-brand-surface text-xs font-semibold text-brand-ink hover:border-brand-green cursor-pointer"
                     >
                       <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
                       Retry
                     </button>
                   </div>
-                ) : activeThread.messages.length === 0 ? (
+                ) : activeStreamState === 'empty' ? (
                   <div className="py-12 text-center space-y-2">
                     <p className="text-sm font-semibold text-brand-ink">
                       Start chatting with {activeThread.counterpartTitle}
@@ -1656,6 +1694,23 @@ function SupabaseMessagesView() {
                   </div>
                 ) : (
                   <>
+                    {activeMessagesError && (
+                      <div className="rounded-lg border border-brand-danger/30 bg-brand-surface px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                        <span className="text-brand-danger truncate">{activeMessagesError}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void loadConversationMessages(activeThread.conversation.id, {
+                              force: true,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 font-semibold text-brand-ink hover:text-brand-green shrink-0 cursor-pointer"
+                        >
+                          <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                          Retry
+                        </button>
+                      </div>
+                    )}
                     {activeHasMoreMessages && (
                       <div className="flex justify-center pb-1">
                         <button
