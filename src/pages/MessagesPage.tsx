@@ -23,15 +23,15 @@ import { useMarketplace } from '../context/MarketplaceContext';
 import { useMessaging } from '../context/MessagingContext';
 import {
   getUnreadCountForViewer,
-  type ClientMessageItem,
-  type ConversationRecord,
+  type ClientMarketplaceMessage,
+  type MarketplaceConversation,
   type ResolvedConversationListing,
-} from '../lib/appwrite/messaging';
+} from '../lib/supabase/messaging';
 import {
   getServiceWorkerDiagnosticState,
   logMessagingDiagnostic,
-  maskAppwriteUserId,
-} from '../lib/appwrite/diagnostics';
+  maskUserId,
+} from '../lib/diagnostics/messaging';
 import { formatCedi, formatRelativeDate } from '../lib/format';
 import { Link, useRouter } from '../lib/router';
 import { ProductMedia } from '../components/ProductMedia';
@@ -718,8 +718,8 @@ function LocalDemoMessagesView() {
   );
 }
 
-interface HydratedAppwriteThread {
-  conversation: ConversationRecord;
+interface HydratedThread {
+  conversation: MarketplaceConversation;
   viewerRole: 'buyer' | 'seller';
   counterpartTitle: string;
   counterpartSubtitle: string;
@@ -729,10 +729,10 @@ interface HydratedAppwriteThread {
   counterpartJoinedYear: number | null;
   unread: number;
   listingContext: ResolvedConversationListing;
-  messages: ClientMessageItem[];
+  messages: ClientMarketplaceMessage[];
 }
 
-function AppwriteMessagesView() {
+function SupabaseMessagesView() {
   const { user: firebaseUser, loading: authLoading } = useFirebaseAuth();
   const {
     products,
@@ -749,8 +749,11 @@ function AppwriteMessagesView() {
     refreshInbox,
     messagesByConversationId,
     messagesLoadingByConversationId,
+    messagesLoadingOlderByConversationId,
+    hasMoreMessagesByConversationId,
     messagesErrorByConversationId,
     loadConversationMessages,
+    loadOlderConversationMessages,
     setVisibleConversationId,
     openConversationForListing,
     sendConversationMessage,
@@ -782,6 +785,10 @@ function AppwriteMessagesView() {
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
 
   const attemptedOpenKeyRef = useRef<string | null>(null);
+  const lastScrollStateRef = useRef<{ convId: string | null; tailId: string | null }>({
+    convId: null,
+    tailId: null,
+  });
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const composerInputRef = useRef<HTMLInputElement>(null);
 
@@ -818,7 +825,7 @@ function AppwriteMessagesView() {
           c.listingId === queryProductId
       );
       if (existing) {
-        setSelectedConversationId(existing.$id);
+        setSelectedConversationId(existing.id);
         setOpenConversationError(null);
         setOpeningConversation(false);
         return;
@@ -839,7 +846,7 @@ function AppwriteMessagesView() {
       })
         .then((conv) => {
           if (!active) return;
-          setSelectedConversationId(conv.$id);
+          setSelectedConversationId(conv.id);
           setMobileShowThread(true);
         })
         .catch((err) => {
@@ -864,7 +871,7 @@ function AppwriteMessagesView() {
       (c) => c.sellerUid === querySellerId || c.buyerUid === querySellerId
     );
     if (matchingExisting) {
-      setSelectedConversationId(matchingExisting.$id);
+      setSelectedConversationId(matchingExisting.id);
     }
   }, [
     identity,
@@ -877,16 +884,16 @@ function AppwriteMessagesView() {
     openConversationForListing,
   ]);
 
-  const threads = useMemo<HydratedAppwriteThread[]>(() => {
+  const threads = useMemo<HydratedThread[]>(() => {
     if (!identity) return [];
 
     return conversations.map((conversation) => {
       const viewerRole =
-        conversation.buyerAppwriteId === identity.appwriteUserId ? 'buyer' : 'seller';
+        conversation.buyerUid === identity.firebaseUid ? 'buyer' : 'seller';
       const sellerMeta = getSellerMetadata(conversation.sellerUid);
       const listingContext = resolveConversationListing(conversation);
-      const unread = getUnreadCountForViewer(conversation, identity.appwriteUserId);
-      const threadMsgs = messagesByConversationId[conversation.$id] ?? [];
+      const unread = getUnreadCountForViewer(conversation, identity.firebaseUid);
+      const threadMsgs = messagesByConversationId[conversation.id] ?? [];
 
       if (viewerRole === 'buyer') {
         const shopTitle = sellerMeta?.shopName || 'THRIFTED Seller';
@@ -933,11 +940,11 @@ function AppwriteMessagesView() {
   useEffect(() => {
     if (selectedConversationId || querySellerId || threads.length === 0) return;
     const firstUnread = threads.find((t) => t.unread > 0);
-    setSelectedConversationId(firstUnread?.conversation.$id ?? threads[0].conversation.$id);
+    setSelectedConversationId(firstUnread?.conversation.id ?? threads[0].conversation.id);
   }, [selectedConversationId, querySellerId, threads]);
 
   const activeThread = useMemo(
-    () => threads.find((t) => t.conversation.$id === selectedConversationId) || null,
+    () => threads.find((t) => t.conversation.id === selectedConversationId) || null,
     [threads, selectedConversationId]
   );
 
@@ -963,8 +970,8 @@ function AppwriteMessagesView() {
     const isDesktop = typeof window !== 'undefined' ? window.innerWidth >= 1024 : true;
     const isVisible = Boolean(activeThread && (isDesktop || mobileShowThread));
     if (isVisible && activeThread) {
-      setVisibleConversationId(activeThread.conversation.$id);
-      void markConversationAsRead(activeThread.conversation.$id);
+      setVisibleConversationId(activeThread.conversation.id);
+      void markConversationAsRead(activeThread.conversation.id);
     } else {
       setVisibleConversationId(null);
     }
@@ -972,8 +979,15 @@ function AppwriteMessagesView() {
   }, [activeThread, mobileShowThread, setVisibleConversationId, markConversationAsRead]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [activeThread?.messages.length, selectedConversationId, mobileShowThread]);
+    const convId = activeThread?.conversation.id ?? null;
+    const tailId = activeThread?.messages[activeThread.messages.length - 1]?.id ?? null;
+    const prev = lastScrollStateRef.current;
+
+    if (convId && (prev.convId !== convId || (tailId && prev.tailId !== tailId))) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+    lastScrollStateRef.current = { convId, tailId };
+  }, [activeThread?.conversation.id, activeThread?.messages, mobileShowThread]);
 
   const filteredThreads = useMemo(() => {
     const q = threadSearch.trim().toLowerCase();
@@ -981,7 +995,7 @@ function AppwriteMessagesView() {
       if (filterMode === 'unread' && t.unread === 0) return false;
       if (!q) return true;
       const hay = `${t.counterpartTitle} ${t.counterpartSubtitle} ${t.listingContext.title} ${
-        t.conversation.lastMessageText || ''
+        t.conversation.lastMessagePreview || ''
       }`.toLowerCase();
       return hay.includes(q);
     });
@@ -1015,7 +1029,7 @@ function AppwriteMessagesView() {
     const text = draft.trim();
     setDraft('');
     composerInputRef.current?.focus();
-    await sendConversationMessage(activeThread.conversation.$id, text);
+    await sendConversationMessage(activeThread.conversation.id, text);
   };
 
   const handleQuickPrompt = (prompt: string) => {
@@ -1062,15 +1076,6 @@ function AppwriteMessagesView() {
     );
   }
 
-  if (sessionStatus === 'authenticating' && !identity) {
-    return (
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-16 text-center space-y-3">
-        <Loader2 className="w-6 h-6 text-brand-green animate-spin mx-auto" aria-hidden="true" />
-        <p className="text-sm font-medium text-brand-muted">Connecting your inbox...</p>
-      </div>
-    );
-  }
-
   if (sessionStatus === 'error' || !identity) {
     return (
       <div className="max-w-xl mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
@@ -1095,9 +1100,15 @@ function AppwriteMessagesView() {
     );
   }
 
-  const activeConvId = activeThread?.conversation.$id ?? null;
+  const activeConvId = activeThread?.conversation.id ?? null;
   const activeMessagesLoading = activeConvId
     ? Boolean(messagesLoadingByConversationId[activeConvId])
+    : false;
+  const activeMessagesLoadingOlder = activeConvId
+    ? Boolean(messagesLoadingOlderByConversationId[activeConvId])
+    : false;
+  const activeHasMoreMessages = activeConvId
+    ? Boolean(hasMoreMessagesByConversationId[activeConvId])
     : false;
   const activeMessagesError = activeConvId
     ? messagesErrorByConversationId[activeConvId] ?? null
@@ -1272,16 +1283,16 @@ function AppwriteMessagesView() {
             ) : (
               filteredThreads.map((thread) => {
                 const { conversation, viewerRole, counterpartTitle, unread, listingContext } = thread;
-                const isSelected = selectedConversationId === conversation.$id;
+                const isSelected = selectedConversationId === conversation.id;
                 const isOwnLastMessage =
                   conversation.lastMessageSenderUid === identity.firebaseUid;
-                const timestamp = conversation.lastMessageAt ?? conversation.$createdAt;
+                const timestamp = conversation.lastMessageAt ?? conversation.createdAt;
 
                 return (
                   <button
-                    key={conversation.$id}
+                    key={conversation.id}
                     type="button"
-                    onClick={() => handleSelectThread(conversation.$id)}
+                    onClick={() => handleSelectThread(conversation.id)}
                     className={`w-full min-h-[72px] p-3.5 text-left flex items-start gap-3 transition-colors cursor-pointer ${
                       isSelected ? 'bg-brand-green-soft/70' : 'hover:bg-brand-cream/70 active:bg-brand-cream'
                     }`}
@@ -1325,8 +1336,8 @@ function AppwriteMessagesView() {
                             unread > 0 ? 'font-semibold text-brand-ink' : 'text-brand-muted'
                           }`}
                         >
-                          {conversation.lastMessageText
-                            ? `${isOwnLastMessage ? 'You: ' : ''}${conversation.lastMessageText}`
+                          {conversation.lastMessagePreview
+                            ? `${isOwnLastMessage ? 'You: ' : ''}${conversation.lastMessagePreview}`
                             : 'Start a new conversation'}
                         </p>
                         {unread > 0 && (
@@ -1501,7 +1512,7 @@ function AppwriteMessagesView() {
                     onClick={() =>
                       setReportTarget({
                         type: 'message',
-                        id: activeThread.conversation.$id,
+                        id: activeThread.conversation.id,
                         label: `Chat about ${activeThread.listingContext.title}`,
                       })
                     }
@@ -1627,7 +1638,7 @@ function AppwriteMessagesView() {
                     <p className="text-xs text-brand-muted">{activeMessagesError}</p>
                     <button
                       type="button"
-                      onClick={() => void loadConversationMessages(activeThread.conversation.$id)}
+                      onClick={() => void loadConversationMessages(activeThread.conversation.id)}
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-brand-border bg-brand-surface text-xs font-semibold text-brand-ink hover:border-brand-green cursor-pointer"
                     >
                       <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1644,69 +1655,92 @@ function AppwriteMessagesView() {
                     </p>
                   </div>
                 ) : (
-                  activeThread.messages.map((msg) => {
-                    const isOwn = msg.senderAppwriteId === identity.appwriteUserId;
-                    const timestamp = msg.$createdAt ?? new Date().toISOString();
-
-                    return (
-                      <div
-                        key={msg.$id}
-                        className={`flex flex-col ${isOwn ? 'items-end' : 'items-start'}`}
-                      >
-                        <div
-                          className={`max-w-[85%] sm:max-w-[78%] rounded-xl px-3.5 py-2.5 text-sm leading-relaxed break-words ${
-                            isOwn
-                              ? 'bg-brand-green text-white'
-                              : 'bg-brand-surface border border-brand-border text-brand-ink'
-                          }`}
+                  <>
+                    {activeHasMoreMessages && (
+                      <div className="flex justify-center pb-1">
+                        <button
+                          type="button"
+                          disabled={activeMessagesLoadingOlder}
+                          onClick={() =>
+                            void loadOlderConversationMessages(activeThread.conversation.id)
+                          }
+                          className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-brand-border bg-brand-surface hover:border-brand-green text-xs font-semibold text-brand-ink disabled:opacity-50 cursor-pointer"
                         >
-                          <p className="whitespace-pre-wrap">{msg.body || ''}</p>
-                        </div>
-                        <span className="text-[10px] text-brand-muted mt-1 px-1 inline-flex items-center gap-1">
-                          {isOwn ? 'You' : activeThread.counterpartTitle} ·{' '}
-                          {formatRelativeDate(timestamp)}
-                          {isOwn && msg.deliveryState === 'sending' && (
-                            <Clock className="w-3 h-3 text-brand-muted" aria-label="Sending" />
-                          )}
-                          {isOwn && msg.deliveryState === 'sent' && (
-                            <Check className="w-3 h-3 text-brand-muted" aria-label="Sent" />
-                          )}
-                          {isOwn &&
-                            (msg.deliveryState === 'delivered' || msg.deliveryState === 'read') && (
-                              <CheckCheck
-                                className={`w-3 h-3 ${
-                                  msg.deliveryState === 'read'
-                                    ? 'text-brand-green'
-                                    : 'text-brand-muted'
-                                }`}
-                                aria-label={msg.deliveryState === 'read' ? 'Read' : 'Delivered'}
-                              />
-                            )}
-                          {isOwn && msg.deliveryState === 'failed' && (
-                            <>
-                              <AlertCircle
-                                className="w-3 h-3 text-brand-danger"
-                                aria-label="Failed to send"
-                              />
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void sendConversationMessage(
-                                    activeThread.conversation.$id,
-                                    msg.body || '',
-                                    { retryClientTempId: msg.clientTempId }
-                                  )
-                                }
-                                className="text-brand-danger font-semibold hover:underline cursor-pointer"
-                              >
-                                Retry
-                              </button>
-                            </>
-                          )}
-                        </span>
+                          {activeMessagesLoadingOlder ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                          ) : null}
+                          <span>
+                            {activeMessagesLoadingOlder
+                              ? 'Loading older messages...'
+                              : 'Load older messages'}
+                          </span>
+                        </button>
                       </div>
-                    );
-                  })
+                    )}
+                    {activeThread.messages.map((msg) => {
+                      const isOwn = msg.senderUid === identity.firebaseUid;
+                      const timestamp = msg.createdAt ?? new Date().toISOString();
+
+                      return (
+                        <div
+                          key={msg.id}
+                          className={`flex flex-col ${isOwn ? 'items-end' : 'items-start'}`}
+                        >
+                          <div
+                            className={`max-w-[85%] sm:max-w-[78%] rounded-xl px-3.5 py-2.5 text-sm leading-relaxed break-words ${
+                              isOwn
+                                ? 'bg-brand-green text-white'
+                                : 'bg-brand-surface border border-brand-border text-brand-ink'
+                            }`}
+                          >
+                            <p className="whitespace-pre-wrap">{msg.body || ''}</p>
+                          </div>
+                          <span className="text-[10px] text-brand-muted mt-1 px-1 inline-flex items-center gap-1">
+                            {isOwn ? 'You' : activeThread.counterpartTitle} ·{' '}
+                            {formatRelativeDate(timestamp)}
+                            {isOwn && msg.deliveryState === 'sending' && (
+                              <Clock className="w-3 h-3 text-brand-muted" aria-label="Sending" />
+                            )}
+                            {isOwn && msg.deliveryState === 'sent' && (
+                              <Check className="w-3 h-3 text-brand-muted" aria-label="Sent" />
+                            )}
+                            {isOwn &&
+                              (msg.deliveryState === 'delivered' || msg.deliveryState === 'read') && (
+                                <CheckCheck
+                                  className={`w-3 h-3 ${
+                                    msg.deliveryState === 'read'
+                                      ? 'text-brand-green'
+                                      : 'text-brand-muted'
+                                  }`}
+                                  aria-label={msg.deliveryState === 'read' ? 'Read' : 'Delivered'}
+                                />
+                              )}
+                            {isOwn && msg.deliveryState === 'failed' && (
+                              <>
+                                <AlertCircle
+                                  className="w-3 h-3 text-brand-danger"
+                                  aria-label="Failed to send"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void sendConversationMessage(
+                                      activeThread.conversation.id,
+                                      msg.body || '',
+                                      { retryClientMessageId: msg.clientMessageId ?? msg.id }
+                                    )
+                                  }
+                                  className="text-brand-danger font-semibold hover:underline cursor-pointer"
+                                >
+                                  Retry
+                                </button>
+                              </>
+                            )}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </>
                 )}
                 <div ref={messagesEndRef} />
               </div>
@@ -1767,7 +1801,7 @@ function AppwriteMessagesView() {
 
 export function MessagesPage() {
   const {
-    appwriteEnabled,
+    messagingEnabled,
     sessionStatus,
     identity,
     conversations,
@@ -1777,17 +1811,17 @@ export function MessagesPage() {
 
   useEffect(() => {
     logMessagingDiagnostic('messages_page.state', {
-      view: appwriteEnabled ? 'appwrite' : 'local_demo',
-      appwriteEnabled,
+      view: messagingEnabled ? 'supabase' : 'local_demo',
+      messagingEnabled,
       sessionStatus,
-      accountTag: maskAppwriteUserId(identity?.appwriteUserId),
+      accountTag: maskUserId(identity?.firebaseUid),
       conversationsCount: conversations.length,
       conversationsLoading,
       inboxHydrated,
       swHasController: getServiceWorkerDiagnosticState().hasController,
     });
   }, [
-    appwriteEnabled,
+    messagingEnabled,
     sessionStatus,
     identity,
     conversations.length,
@@ -1795,5 +1829,5 @@ export function MessagesPage() {
     inboxHydrated,
   ]);
 
-  return appwriteEnabled ? <AppwriteMessagesView /> : <LocalDemoMessagesView />;
+  return messagingEnabled ? <SupabaseMessagesView /> : <LocalDemoMessagesView />;
 }

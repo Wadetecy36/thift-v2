@@ -319,9 +319,9 @@ test('optimistic offer counter / accept / rollback restores exact prior snapshot
   assert.equal(accepted.nextOffers[0].optimistic, true);
 });
 
-test('messaging capability metadata honestly reflects local-demo mode', () => {
-  assert.equal(CURRENT_MESSAGING_CAPABILITY.mode, 'local-demo');
-  assert.equal(CURRENT_MESSAGING_CAPABILITY.supportsRemoteDeliveryReceipts, false);
+test('messaging capability metadata honestly reflects direct Supabase messaging mode', () => {
+  assert.equal(CURRENT_MESSAGING_CAPABILITY.mode, 'supabase-direct');
+  assert.equal(CURRENT_MESSAGING_CAPABILITY.supportsRemoteDeliveryReceipts, true);
   assert.equal(CURRENT_MESSAGING_CAPABILITY.supportsTypingBroadcast, false);
 });
 

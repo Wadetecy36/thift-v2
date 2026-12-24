@@ -16,6 +16,10 @@ The private `profiles` table stores Firebase UID (`id`), Firebase-synchronized e
 | `favorites` | Firebase UID plus listing UUID | Owner manage |
 | `addresses` | UUID; Firebase UID | Owner manage |
 | `notification_preferences` | Firebase UID | Owner read/create/update |
+| `marketplace_conversations` | UUID; buyer/seller Firebase UIDs + listing UUID | Participants & admins read; buyer creates on published listing; server-maintained unread counters (`20261223190000`) |
+| `marketplace_messages` | UUID; conversation UUID + sender/recipient UIDs | Participants & admins read; participants send as self; recipient advances delivery/read timestamps (`20261223190000`) |
+
+See `docs/MESSAGING_FOUNDATION.md` for full buyer-to-seller messaging schema, RPCs, and Realtime integration details.
 
 ## Storage
 

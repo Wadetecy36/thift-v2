@@ -203,6 +203,46 @@ isOneToOne: false
       referencedColumns: ["user_id"]
     }
                   ]
+                },"marketplace_conversations": {
+                  Row: {
+                    "buyer_last_read_at": string | null,"buyer_uid": string,"buyer_unread_count": number,"created_at": string,"id": string,"last_message_at": string | null,"last_message_preview": string | null,"last_message_sender_uid": string | null,"listing_id": string,"seller_last_read_at": string | null,"seller_uid": string,"seller_unread_count": number,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "buyer_last_read_at"?: string | null,"buyer_uid": string,"buyer_unread_count"?: number,"created_at"?: string,"id"?: string,"last_message_at"?: string | null,"last_message_preview"?: string | null,"last_message_sender_uid"?: string | null,"listing_id": string,"seller_last_read_at"?: string | null,"seller_uid": string,"seller_unread_count"?: number,"updated_at"?: string
+                  }
+                  Update: {
+                    "buyer_last_read_at"?: string | null,"buyer_uid"?: string,"buyer_unread_count"?: number,"created_at"?: string,"id"?: string,"last_message_at"?: string | null,"last_message_preview"?: string | null,"last_message_sender_uid"?: string | null,"listing_id"?: string,"seller_last_read_at"?: string | null,"seller_uid"?: string,"seller_unread_count"?: number,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "marketplace_conversations_listing_id_fkey"
+      columns: ["listing_id"]
+isOneToOne: false
+      referencedRelation: "listings"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"marketplace_messages": {
+                  Row: {
+                    "attachment_key": string | null,"attachment_mime": string | null,"attachment_size_bytes": number | null,"attachment_url": string | null,"body": string,"client_message_id": string | null,"conversation_id": string,"created_at": string,"delivered_at": string | null,"id": string,"read_at": string | null,"recipient_uid": string,"sender_uid": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "attachment_key"?: string | null,"attachment_mime"?: string | null,"attachment_size_bytes"?: number | null,"attachment_url"?: string | null,"body"?: string,"client_message_id"?: string | null,"conversation_id": string,"created_at"?: string,"delivered_at"?: string | null,"id"?: string,"read_at"?: string | null,"recipient_uid"?: string,"sender_uid": string
+                  }
+                  Update: {
+                    "attachment_key"?: string | null,"attachment_mime"?: string | null,"attachment_size_bytes"?: number | null,"attachment_url"?: string | null,"body"?: string,"client_message_id"?: string | null,"conversation_id"?: string,"created_at"?: string,"delivered_at"?: string | null,"id"?: string,"read_at"?: string | null,"recipient_uid"?: string,"sender_uid"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "marketplace_messages_conversation_id_fkey"
+      columns: ["conversation_id"]
+isOneToOne: false
+      referencedRelation: "marketplace_conversations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"notification_preferences": {
                   Row: {
                     "created_at": string,"essential_transactions": boolean,"marketing_emails": boolean,"offer_updates": boolean,"order_updates": boolean,"updated_at": string,"user_id": string
@@ -541,8 +581,36 @@ isOneToOne: true
         isOneToOne: true
         isSetofReturn: false
       } },
+"ack_marketplace_messages_delivered":
+{ Args: { "p_conversation_id": string }; Returns: number
+                           },
+"get_or_create_marketplace_conversation":
+{ Args: { "p_listing_id": string }; Returns: {
+              "buyer_last_read_at": string | null,
+"buyer_uid": string,
+"buyer_unread_count": number,
+"created_at": string,
+"id": string,
+"last_message_at": string | null,
+"last_message_preview": string | null,
+"last_message_sender_uid": string | null,
+"listing_id": string,
+"seller_last_read_at": string | null,
+"seller_uid": string,
+"seller_unread_count": number,
+"updated_at": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "marketplace_conversations"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "get_reserved_listing_ids":
 { Args: Record<PropertyKey, never>; Returns: string[]
+                           },
+"get_unread_marketplace_message_count":
+{ Args: Record<PropertyKey, never>; Returns: number
                            },
 "is_thrifted_admin":
 { Args: Record<PropertyKey, never>; Returns: boolean
@@ -552,6 +620,9 @@ isOneToOne: true
                            },
 "mark_all_notifications_read":
 { Args: Record<PropertyKey, never>; Returns: number
+                           },
+"mark_marketplace_messages_read":
+{ Args: { "p_conversation_id": string }; Returns: number
                            },
 "mark_notification_read":
 { Args: { "p_notification_id": string }; Returns: {

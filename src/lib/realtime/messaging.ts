@@ -35,17 +35,16 @@ export interface MessagingBackendCapability {
 }
 
 /**
- * Honest capability descriptor for THRIFTED's current messaging backend.
- * `public.conversation_messages` is currently an external-channel/WhatsApp schema
- * (`customer_jid`, `sender_jid`) without Firebase UID participant columns, so
- * buyer/seller chat remains local-demo until a dedicated Firebase-UID migration lands.
+ * Capability descriptor for THRIFTED's direct buyer-seller messaging backend
+ * backed by Firebase-JWT-authenticated Supabase PostgreSQL (`marketplace_conversations`
+ * & `marketplace_messages`) and Supabase Realtime (`postgres_changes`).
  */
 export const CURRENT_MESSAGING_CAPABILITY: MessagingBackendCapability = {
-  mode: 'local-demo',
-  supportsRemoteDeliveryReceipts: false,
+  mode: 'supabase-direct',
+  supportsRemoteDeliveryReceipts: true,
   supportsTypingBroadcast: false,
   reason:
-    'Buyer-seller messaging currently runs in local browser storage. Dedicated Firebase-UID-backed messaging tables and RLS policies are required before enabling cross-device delivery guarantees.',
+    'Buyer-seller messaging persists directly in Firebase-UID-scoped Supabase PostgreSQL tables with delivery/read timestamps synced over Supabase Realtime.',
 };
 
 export interface RealtimeConversationMessage {

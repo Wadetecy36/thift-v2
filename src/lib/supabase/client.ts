@@ -62,6 +62,17 @@ export function readSupabaseConfig(env: SupabaseEnvironment): SupabaseConfig {
   return { url: url.toString().replace(/\/+$/, ''), publishableKey };
 }
 
+export function isSupabaseConfigured(
+  env: SupabaseEnvironment = import.meta.env as unknown as SupabaseEnvironment
+): boolean {
+  try {
+    readSupabaseConfig(env);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 let client: SupabaseClient<Database> | undefined;
 
 export function getSupabaseClient(): SupabaseClient<Database> {
