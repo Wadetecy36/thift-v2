@@ -7,33 +7,27 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import type { Product, Seller } from '../types/marketplace';
+import { onIdTokenChanged } from 'firebase/auth';
+import { getFirebaseAuth } from '../lib/firebase/client';
 import {
-  clearAppwriteSession,
-  ensureAppwriteSession,
-  type AppwriteMessagingIdentity,
-} from '../lib/appwrite/auth';
-import { isAppwriteConfigured } from '../lib/appwrite/client';
-import {
-  getServiceWorkerDiagnosticState,
   logMessagingDiagnostic,
-  maskAppwriteUserId,
+  maskUserId,
   nextMessagingRequestId,
-} from '../lib/appwrite/diagnostics';
+} from '../lib/diagnostics/messaging';
+import { createRealtimePollingController } from '../lib/realtime/backoff';
+import { isSupabaseConfigured } from '../lib/supabase/client';
 import {
   buildDeliveryAckSignature,
   computeGlobalUnreadCount,
-  disconnectAppwriteRealtime,
   fetchPublicListingsByIds,
   fetchPublicSellerProfilesByUids,
-  generateClientTempId,
-  getAppwriteMessagingService,
+  generateClientMessageId,
   getLatestReadWatermark,
+  getSupabaseMessagingService,
   getUnreadCountForViewer,
   hydrateConversationListingSnapshot,
-  mergeAppwriteMessages,
-  mergeConversationEventRecord,
-  MessagingClientError,
+  isMessagingAuthError,
+  mergeMarketplaceMessages,
   parseTimestampMs,
   prunePendingUnreadForConversation,
   reconcileConversationsSnapshot,
@@ -41,213 +35,221 @@ import {
   recordPendingUnreadMessage,
   resolveConversationListingContext,
   selectConversationsNeedingDeliveryAck,
-  sortConversationsDesc,
-  subscribeToAppwriteMessaging,
-  upsertAppwriteMessage,
+  subscribeToSupabaseMessaging,
   upsertConversationRecord,
-  type ClientMessageItem,
-  type ConversationRecord,
+  upsertMarketplaceMessage,
+  type ClientMarketplaceMessage,
+  type MarketplaceConversation,
+  type MessageHistoryCursor,
+  type MessagingIdentity,
   type PendingUnreadMessage,
   type ResolvedConversationListing,
-} from '../lib/appwrite/messaging';
+  type SupabaseMessagingSubscriptionHandle,
+} from '../lib/supabase/messaging';
+import type { Product, Seller } from '../types/marketplace';
 import { useFirebaseAuth } from './FirebaseAuthContext';
 import { useMarketplace } from './MarketplaceContext';
 
-export type MessagingSessionStatus = 'idle' | 'authenticating' | 'ready' | 'error';
+export type MessagingSessionStatus = 'idle' | 'ready' | 'error';
 
-interface MessagingContextValue {
-  appwriteEnabled: boolean;
-  identity: AppwriteMessagingIdentity | null;
+export interface MessagingContextValue {
+  messagingEnabled: boolean;
+  identity: MessagingIdentity | null;
   sessionStatus: MessagingSessionStatus;
   sessionError: string | null;
   retrySession: () => void;
-  conversations: ConversationRecord[];
+  conversations: MarketplaceConversation[];
   conversationsLoading: boolean;
   conversationsError: string | null;
   inboxHydrated: boolean;
   refreshInbox: () => Promise<void>;
-  messagesByConversationId: Record<string, ClientMessageItem[]>;
+  messagesByConversationId: Record<string, ClientMarketplaceMessage[]>;
   messagesLoadingByConversationId: Record<string, boolean>;
+  messagesLoadingOlderByConversationId: Record<string, boolean>;
+  hasMoreMessagesByConversationId: Record<string, boolean>;
   messagesErrorByConversationId: Record<string, string | null>;
-  loadConversationMessages: (conversationId: string) => Promise<void>;
-  visibleConversationId: string | null;
+  loadConversationMessages: (
+    conversationId: string,
+    options?: { force?: boolean }
+  ) => Promise<void>;
+  loadOlderConversationMessages: (conversationId: string) => Promise<void>;
   setVisibleConversationId: (conversationId: string | null) => void;
   openConversationForListing: (params: {
     sellerUid: string;
     listingId: string;
     listingTitle?: string;
-  }) => Promise<ConversationRecord>;
+  }) => Promise<MarketplaceConversation>;
   sendConversationMessage: (
     conversationId: string,
-    text: string,
-    options?: { retryClientTempId?: string }
+    body: string,
+    options?: { retryClientMessageId?: string }
   ) => Promise<boolean>;
   markConversationAsRead: (conversationId: string) => Promise<void>;
   markAllConversationsRead: () => Promise<void>;
   unreadMessagesCount: number;
   getSellerMetadata: (sellerUid: string) => Seller | undefined;
-  resolveConversationListing: (conversation: ConversationRecord) => ResolvedConversationListing;
+  resolveConversationListing: (
+    conversation: MarketplaceConversation,
+    hintTitle?: string | null
+  ) => ResolvedConversationListing;
 }
 
 const MessagingContext = createContext<MessagingContextValue | null>(null);
 
-function formatMessagingError(err: unknown, fallback: string): string {
-  if (err instanceof MessagingClientError) {
-    return err.message;
-  }
-  if (err instanceof Error && err.message.trim()) {
-    return err.message.trim();
-  }
-  return fallback;
-}
+const MAX_INBOX_HYDRATION_RETRIES = 3;
+const INITIAL_INBOX_RETRY_MS = 1800;
 
 export function MessagingProvider({ children }: { children: React.ReactNode }) {
   const { user: firebaseUser, loading: authLoading } = useFirebaseAuth();
   const {
-    sellerOwnListings,
-    getProductById,
+    unreadMessagesCount: localUnreadMessagesCount,
     getSellerById,
-    showToast,
-    unreadMessagesCount: demoUnreadMessagesCount,
+    getProductById,
+    sellerOwnListings,
   } = useMarketplace();
 
-  const appwriteEnabled = useMemo(() => isAppwriteConfigured(), []);
+  const messagingEnabled = useMemo(() => isSupabaseConfigured(), []);
+  const firebaseUid = firebaseUser?.uid ?? null;
 
-  const [identity, setIdentity] = useState<AppwriteMessagingIdentity | null>(null);
   const [sessionStatus, setSessionStatus] = useState<MessagingSessionStatus>('idle');
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [sessionAttempt, setSessionAttempt] = useState(0);
 
-  const [conversations, setConversations] = useState<ConversationRecord[]>([]);
+  const [conversations, setConversations] = useState<MarketplaceConversation[]>([]);
   const [conversationsLoading, setConversationsLoading] = useState(false);
   const [conversationsError, setConversationsError] = useState<string | null>(null);
   const [inboxHydrated, setInboxHydrated] = useState(false);
 
   const [messagesByConversationId, setMessagesByConversationId] = useState<
-    Record<string, ClientMessageItem[]>
+    Record<string, ClientMarketplaceMessage[]>
   >({});
   const [messagesLoadingByConversationId, setMessagesLoadingByConversationId] = useState<
+    Record<string, boolean>
+  >({});
+  const [messagesLoadingOlderByConversationId, setMessagesLoadingOlderByConversationId] =
+    useState<Record<string, boolean>>({});
+  const [hasMoreMessagesByConversationId, setHasMoreMessagesByConversationId] = useState<
     Record<string, boolean>
   >({});
   const [messagesErrorByConversationId, setMessagesErrorByConversationId] = useState<
     Record<string, string | null>
   >({});
+  const [pendingUnreadMessages, setPendingUnreadMessages] = useState<PendingUnreadMessage[]>(
+    []
+  );
 
-  const [visibleConversationId, setVisibleConversationIdState] = useState<string | null>(null);
   const [extraSellersByUid, setExtraSellersByUid] = useState<Record<string, Seller>>({});
   const [extraListingsById, setExtraListingsById] = useState<Record<string, Product>>({});
-  const [pendingUnreadMessages, setPendingUnreadMessages] = useState<PendingUnreadMessage[]>([]);
 
-  const identityRef = useRef<AppwriteMessagingIdentity | null>(null);
+  const identity = useMemo<MessagingIdentity | null>(
+    () => (messagingEnabled && firebaseUid ? { firebaseUid } : null),
+    [messagingEnabled, firebaseUid]
+  );
+
+  const identityRef = useRef<MessagingIdentity | null>(identity);
+  const authGenerationRef = useRef(0);
+  const visibleConversationIdRef = useRef<string | null>(null);
+  const conversationsRef = useRef<MarketplaceConversation[]>([]);
+  const messagesRef = useRef<Record<string, ClientMarketplaceMessage[]>>({});
+  const oldestCursorByConvIdRef = useRef<Record<string, MessageHistoryCursor | null>>({});
+  const hasMoreByConvIdRef = useRef<Record<string, boolean>>({});
+  const loadingOlderInFlightRef = useRef<Set<string>>(new Set());
+  const convTouchedAtRef = useRef<Map<string, number>>(new Map());
+  const readInFlightRef = useRef<Set<string>>(new Set());
+  const ackInFlightRef = useRef<Set<string>>(new Set());
+  const ackCheckedSignaturesRef = useRef<Set<string>>(new Set());
+  const fetchedSellersRef = useRef<Set<string>>(new Set());
+  const fetchedListingsRef = useRef<Set<string>>(new Set());
+  const subscriptionRef = useRef<SupabaseMessagingSubscriptionHandle | null>(null);
+  const inboxRetryTimerRef = useRef<number | null>(null);
+  const inboxRetryAttemptRef = useRef(0);
+  const inboxRefreshInFlightRef = useRef<Promise<void> | null>(null);
+  const initialInboxDoneRef = useRef(false);
+
   identityRef.current = identity;
-
-  const conversationsRef = useRef<ConversationRecord[]>([]);
   conversationsRef.current = conversations;
-
-  const messagesRef = useRef<Record<string, ClientMessageItem[]>>({});
   messagesRef.current = messagesByConversationId;
 
-  const visibleConversationIdRef = useRef<string | null>(null);
-  visibleConversationIdRef.current = visibleConversationId;
-
-  const pendingUnreadRef = useRef<PendingUnreadMessage[]>([]);
-  pendingUnreadRef.current = pendingUnreadMessages;
-
-  const extraSellersRef = useRef<Record<string, Seller>>({});
-  extraSellersRef.current = extraSellersByUid;
-
-  const extraListingsRef = useRef<Record<string, Product>>({});
-  extraListingsRef.current = extraListingsById;
-
-  const attemptedListingIdsRef = useRef<Set<string>>(new Set());
-  const hintTitlesByListingIdRef = useRef<Record<string, string>>({});
-
-  const markingReadRef = useRef<Set<string>>(new Set());
-  const ackingIdsRef = useRef<Set<string>>(new Set());
-
-  const authGenerationRef = useRef(0);
-  const activeFirebaseUidRef = useRef<string | null>(null);
-  const inboxHydratedRef = useRef(false);
-  inboxHydratedRef.current = inboxHydrated;
-  const realtimeTouchedAtRef = useRef<Map<string, number>>(new Map());
-  const checkedDeliveryAckSignaturesRef = useRef<Set<string>>(new Set());
-  const refreshInFlightRef = useRef(false);
-  const refreshQueuedRef = useRef(false);
-  const refreshTimerRef = useRef<number | null>(null);
-  const initialHydrateAttemptsRef = useRef(0);
-  const initialHydrateTimerRef = useRef<number | null>(null);
-  const authRecoveryAttemptsRef = useRef(0);
-  const authRecoveryTimerRef = useRef<number | null>(null);
-  const lastFetchedAccountTagRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    logMessagingDiagnostic('provider.init', {
-      appwriteEnabled,
-      sw: JSON.stringify(getServiceWorkerDiagnosticState()),
-    });
-  }, [appwriteEnabled]);
-
   const clearScheduledTimers = useCallback(() => {
-    if (refreshTimerRef.current !== null) {
-      window.clearTimeout(refreshTimerRef.current);
-      refreshTimerRef.current = null;
+    if (inboxRetryTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(inboxRetryTimerRef.current);
+      inboxRetryTimerRef.current = null;
     }
-    if (initialHydrateTimerRef.current !== null) {
-      window.clearTimeout(initialHydrateTimerRef.current);
-      initialHydrateTimerRef.current = null;
-    }
-    if (authRecoveryTimerRef.current !== null) {
-      window.clearTimeout(authRecoveryTimerRef.current);
-      authRecoveryTimerRef.current = null;
-    }
-    refreshQueuedRef.current = false;
   }, []);
 
-  const retrySession = useCallback(() => {
-    authRecoveryAttemptsRef.current = 0;
-    setSessionAttempt((n) => n + 1);
-  }, []);
+  const resetMessagingState = useCallback(() => {
+    clearScheduledTimers();
+    visibleConversationIdRef.current = null;
+    oldestCursorByConvIdRef.current = {};
+    hasMoreByConvIdRef.current = {};
+    loadingOlderInFlightRef.current.clear();
+    convTouchedAtRef.current.clear();
+    readInFlightRef.current.clear();
+    ackInFlightRef.current.clear();
+    ackCheckedSignaturesRef.current.clear();
+    fetchedSellersRef.current.clear();
+    fetchedListingsRef.current.clear();
+    inboxRefreshInFlightRef.current = null;
+    inboxRetryAttemptRef.current = 0;
+    initialInboxDoneRef.current = false;
 
-  const getSellerMetadata = useCallback(
-    (sellerUid: string): Seller | undefined => {
-      return getSellerById(sellerUid) ?? extraSellersByUid[sellerUid];
+    setConversations([]);
+    setConversationsLoading(false);
+    setConversationsError(null);
+    setInboxHydrated(false);
+    setMessagesByConversationId({});
+    setMessagesLoadingByConversationId({});
+    setMessagesLoadingOlderByConversationId({});
+    setHasMoreMessagesByConversationId({});
+    setMessagesErrorByConversationId({});
+    setPendingUnreadMessages([]);
+    setExtraSellersByUid({});
+    setExtraListingsById({});
+  }, [clearScheduledTimers]);
+
+  const handleAuthRecovery = useCallback(
+    async (reason: string): Promise<boolean> => {
+      if (!firebaseUser) return false;
+      logMessagingDiagnostic('messaging.auth.recovery_attempt', {
+        reason,
+        accountTag: maskUserId(firebaseUser.uid),
+      });
+      try {
+        const freshToken = await firebaseUser.getIdToken(true);
+        await subscriptionRef.current?.updateAuthToken(freshToken);
+        setSessionStatus('ready');
+        setSessionError(null);
+        return true;
+      } catch (err) {
+        setSessionStatus('error');
+        setSessionError(
+          err instanceof Error && err.message.trim()
+            ? err.message.trim()
+            : 'Your messaging session expired. Please retry or sign in again.'
+        );
+        return false;
+      }
     },
-    [getSellerById, extraSellersByUid]
+    [firebaseUser]
   );
 
-  const resolveConversationListing = useCallback(
-    (conversation: ConversationRecord): ResolvedConversationListing =>
-      resolveConversationListingContext({
-        conversation,
-        catalogProduct: getProductById(conversation.listingId) ?? null,
-        sellerOwnProduct:
-          sellerOwnListings.find((p) => p.id === conversation.listingId) ?? null,
-        fetchedProduct: extraListingsById[conversation.listingId] ?? null,
-        hintTitle: hintTitlesByListingIdRef.current[conversation.listingId] ?? null,
-      }),
-    [getProductById, sellerOwnListings, extraListingsById]
-  );
-
-  // Hydrate missing public seller profiles from Supabase whenever Appwrite conversations load.
+  // Hydrate public seller metadata for conversations missing from local catalog state.
   useEffect(() => {
-    if (!appwriteEnabled || conversations.length === 0) return;
+    if (!messagingEnabled || conversations.length === 0) return;
 
-    const missingSellerUids = Array.from(
-      new Set(
-        conversations
-          .map((c) => c.sellerUid)
-          .filter((uid) => Boolean(uid) && !getSellerById(uid) && !extraSellersRef.current[uid])
-      )
-    );
+    const missingSellerUids = conversations
+      .map((c) => c.sellerUid)
+      .filter((uid) => !getSellerById(uid) && !fetchedSellersRef.current.has(uid));
 
     if (missingSellerUids.length === 0) return;
+    missingSellerUids.forEach((uid) => fetchedSellersRef.current.add(uid));
 
     let active = true;
-    void fetchPublicSellerProfilesByUids(missingSellerUids).then((resolved) => {
-      if (!active || resolved.size === 0) return;
+    void fetchPublicSellerProfilesByUids(missingSellerUids).then((map) => {
+      if (!active || map.size === 0) return;
       setExtraSellersByUid((prev) => {
         const next = { ...prev };
-        resolved.forEach((seller, uid) => {
+        map.forEach((seller, uid) => {
           next[uid] = seller;
         });
         return next;
@@ -257,36 +259,30 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, [appwriteEnabled, conversations, getSellerById]);
+  }, [messagingEnabled, conversations, getSellerById]);
 
-  // Hydrate missing listing details & thumbnails from Supabase whenever Appwrite conversations load.
+  // Hydrate public listing details & thumbnails for conversations outside active catalog.
   useEffect(() => {
-    if (!appwriteEnabled || conversations.length === 0) return;
+    if (!messagingEnabled || conversations.length === 0) return;
 
-    const missingListingIds = Array.from(
-      new Set(
-        conversations
-          .map((c) => c.listingId)
-          .filter(
-            (id) =>
-              Boolean(id) &&
-              !getProductById(id) &&
-              !sellerOwnListings.some((p) => p.id === id) &&
-              !extraListingsRef.current[id] &&
-              !attemptedListingIdsRef.current.has(id)
-          )
-      )
-    );
+    const missingListingIds = conversations
+      .map((c) => c.listingId)
+      .filter((id) => {
+        if (fetchedListingsRef.current.has(id)) return false;
+        if (getProductById(id)) return false;
+        if (sellerOwnListings.some((item) => item.id === id)) return false;
+        return true;
+      });
 
     if (missingListingIds.length === 0) return;
-    missingListingIds.forEach((id) => attemptedListingIdsRef.current.add(id));
+    missingListingIds.forEach((id) => fetchedListingsRef.current.add(id));
 
     let active = true;
-    void fetchPublicListingsByIds(missingListingIds).then((resolved) => {
-      if (!active || resolved.size === 0) return;
+    void fetchPublicListingsByIds(missingListingIds).then((map) => {
+      if (!active || map.size === 0) return;
       setExtraListingsById((prev) => {
         const next = { ...prev };
-        resolved.forEach((product, id) => {
+        map.forEach((product, id) => {
           next[id] = product;
         });
         return next;
@@ -296,374 +292,299 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, [appwriteEnabled, conversations, getProductById, sellerOwnListings]);
+  }, [messagingEnabled, conversations, getProductById, sellerOwnListings]);
 
-  const ackIncomingSentMessages = useCallback(
-    async (
-      conversationId: string,
-      messages: readonly ClientMessageItem[],
-      currentAppwriteId: string,
-      generation: number = authGenerationRef.current
-    ): Promise<boolean> => {
-      if (authGenerationRef.current !== generation) return false;
-      const toAck = messages
-        .filter(
-          (m) =>
-            !m.optimistic &&
-            m.recipientAppwriteId === currentAppwriteId &&
-            m.deliveryState === 'sent' &&
-            !ackingIdsRef.current.has(m.$id)
-        )
-        .map((m) => m.$id);
-
-      if (toAck.length === 0) return true;
-
-      toAck.forEach((id) => ackingIdsRef.current.add(id));
+  const ackConversationDelivery = useCallback(
+    async (conversationId: string, uid: string, gen: number) => {
+      if (ackInFlightRef.current.has(conversationId)) return;
+      ackInFlightRef.current.add(conversationId);
       try {
-        const service = getAppwriteMessagingService();
-        const result = await service.ackDelivered({ conversationId, messageIds: toAck });
-        if (authGenerationRef.current !== generation) return false;
+        const service = getSupabaseMessagingService();
+        const result = await service.ackDelivered(conversationId);
+        if (authGenerationRef.current !== gen || identityRef.current?.firebaseUid !== uid) {
+          return;
+        }
         if (result.updatedCount > 0) {
           const nowIso = new Date().toISOString();
-          const ackSet = new Set(toAck);
           setMessagesByConversationId((prev) => {
             const list = prev[conversationId];
             if (!list) return prev;
             return {
               ...prev,
-              [conversationId]: list.map((m) =>
-                ackSet.has(m.$id) && m.deliveryState === 'sent'
-                  ? { ...m, deliveryState: 'delivered', deliveredAt: m.deliveredAt ?? nowIso }
-                  : m
+              [conversationId]: list.map((msg) =>
+                msg.recipientUid === uid && msg.deliveryState === 'sent'
+                  ? {
+                      ...msg,
+                      deliveryState: 'delivered',
+                      deliveredAt: msg.deliveredAt ?? nowIso,
+                    }
+                  : msg
               ),
             };
           });
         }
-        return true;
       } catch {
-        // Non-fatal background delivery receipt; will retry on next sync
-        return false;
+        // Non-fatal; Realtime and next inbox refresh reconcile delivery receipts.
       } finally {
-        toAck.forEach((id) => ackingIdsRef.current.delete(id));
+        ackInFlightRef.current.delete(conversationId);
       }
     },
     []
   );
 
   const ackUnreadConversationsDelivery = useCallback(
-    async (
-      conversationList: readonly ConversationRecord[],
-      activeIdentity: AppwriteMessagingIdentity,
-      generation: number
-    ) => {
-      if (authGenerationRef.current !== generation) return;
+    async (rows: readonly MarketplaceConversation[], uid: string, gen: number) => {
       const candidates = selectConversationsNeedingDeliveryAck(
-        conversationList,
-        activeIdentity.appwriteUserId,
-        activeIdentity.firebaseUid,
-        checkedDeliveryAckSignaturesRef.current,
+        rows,
+        uid,
+        ackCheckedSignaturesRef.current,
         {
           maxConversations: 10,
           visibleConversationId: visibleConversationIdRef.current,
         }
       );
-      if (candidates.length === 0) return;
 
-      await Promise.allSettled(
-        candidates.map(async (conv) => {
-          if (authGenerationRef.current !== generation) return;
-          const signature = buildDeliveryAckSignature(conv, activeIdentity.appwriteUserId);
-          checkedDeliveryAckSignaturesRef.current.add(signature);
-          try {
-            const service = getAppwriteMessagingService();
-            const rows = await service.fetchConversationMessages(conv.$id, 100);
-            if (authGenerationRef.current !== generation) return;
-            const sentIncoming: ClientMessageItem[] = rows
-              .filter(
-                (msg) =>
-                  msg.recipientAppwriteId === activeIdentity.appwriteUserId &&
-                  msg.deliveryState === 'sent'
-              )
-              .map((msg) => ({ ...msg, optimistic: false }));
-            if (sentIncoming.length === 0) return;
-            const ok = await ackIncomingSentMessages(
-              conv.$id,
-              sentIncoming,
-              activeIdentity.appwriteUserId,
-              generation
-            );
-            if (!ok && authGenerationRef.current === generation) {
-              checkedDeliveryAckSignaturesRef.current.delete(signature);
-            }
-          } catch {
-            if (authGenerationRef.current === generation) {
-              checkedDeliveryAckSignaturesRef.current.delete(signature);
-            }
-          }
-        })
-      );
+      for (const conv of candidates) {
+        if (authGenerationRef.current !== gen || identityRef.current?.firebaseUid !== uid) {
+          return;
+        }
+        const signature = buildDeliveryAckSignature(conv, uid);
+        ackCheckedSignaturesRef.current.add(signature);
+        await ackConversationDelivery(conv.id, uid, gen);
+      }
     },
-    [ackIncomingSentMessages]
+    [ackConversationDelivery]
   );
 
-  const markConversationAsRead = useCallback(async (conversationId: string) => {
-    const activeIdentity = identityRef.current;
-    if (!activeIdentity) return;
-    if (markingReadRef.current.has(conversationId)) return;
+  const markConversationAsRead = useCallback(
+    async (conversationId: string) => {
+      const activeIdentity = identityRef.current;
+      const gen = authGenerationRef.current;
+      if (!messagingEnabled || !activeIdentity || !conversationId) return;
 
-    const generation = authGenerationRef.current;
-    const conv = conversationsRef.current.find((c) => c.$id === conversationId);
-    const loadedMsgs = messagesRef.current[conversationId] ?? [];
-    const unreadForViewer = conv
-      ? getUnreadCountForViewer(conv, activeIdentity.appwriteUserId)
-      : 0;
-    const hasUnreadIncoming = loadedMsgs.some(
-      (m) =>
-        !m.optimistic &&
-        m.recipientAppwriteId === activeIdentity.appwriteUserId &&
-        m.deliveryState !== 'read'
-    );
-    const hasPendingUnread = pendingUnreadRef.current.some(
-      (entry) => entry.conversationId === conversationId
-    );
+      const uid = activeIdentity.firebaseUid;
+      const conv = conversationsRef.current.find((c) => c.id === conversationId);
+      const hasUnreadSummary = conv ? getUnreadCountForViewer(conv, uid) > 0 : true;
+      const loadedMsgs = messagesRef.current[conversationId] ?? [];
+      const hasUnreadLoaded = loadedMsgs.some(
+        (m) => m.recipientUid === uid && m.deliveryState !== 'read' && !m.optimistic
+      );
+      if (!hasUnreadSummary && !hasUnreadLoaded) return;
+      if (readInFlightRef.current.has(conversationId)) return;
 
-    if (unreadForViewer === 0 && !hasUnreadIncoming && !hasPendingUnread) return;
-
-    const watermark = getLatestReadWatermark(
-      conv,
-      loadedMsgs,
-      activeIdentity.appwriteUserId
-    );
-    const watermarkMs = parseTimestampMs(watermark);
-
-    markingReadRef.current.add(conversationId);
-    try {
-      const service = getAppwriteMessagingService();
-      const result = await service.markConversationRead({
-        conversationId,
-        readUpToCreatedAt: watermark,
-      });
-      if (authGenerationRef.current !== generation) return;
-
+      readInFlightRef.current.add(conversationId);
       const readAtIso = new Date().toISOString();
+      const watermark = getLatestReadWatermark(conv, loadedMsgs, uid);
+      const watermarkMs = parseTimestampMs(watermark) || Date.now();
 
-      setPendingUnreadMessages((prev) =>
-        prunePendingUnreadForConversation(
-          prev,
-          conversationId,
-          Number.isFinite(watermarkMs) && watermarkMs > 0 ? watermarkMs : undefined
-        )
-      );
+      try {
+        const service = getSupabaseMessagingService();
+        await service.markConversationRead(conversationId);
 
-      setMessagesByConversationId((prev) => {
-        const currentList = prev[conversationId];
-        if (!currentList) return prev;
-        return {
-          ...prev,
-          [conversationId]: currentList.map((msg) => {
-            if (
-              !msg.optimistic &&
-              msg.recipientAppwriteId === activeIdentity.appwriteUserId &&
-              msg.deliveryState !== 'read'
-            ) {
-              const msgMs = msg.$createdAt ? Date.parse(msg.$createdAt) : 0;
-              if (!Number.isFinite(watermarkMs) || msgMs <= watermarkMs) {
-                return {
-                  ...msg,
-                  deliveryState: 'read',
-                  deliveredAt: msg.deliveredAt ?? readAtIso,
-                  readAt: msg.readAt ?? readAtIso,
-                };
-              }
+        if (authGenerationRef.current !== gen || identityRef.current?.firebaseUid !== uid) {
+          return;
+        }
+
+        convTouchedAtRef.current.set(conversationId, Date.now());
+        setPendingUnreadMessages((prev) =>
+          prunePendingUnreadForConversation(prev, conversationId, watermarkMs)
+        );
+
+        setMessagesByConversationId((prev) => {
+          const list = prev[conversationId];
+          if (!list) return prev;
+          return {
+            ...prev,
+            [conversationId]: list.map((msg) =>
+              msg.recipientUid === uid && msg.deliveryState !== 'read' && !msg.optimistic
+                ? {
+                    ...msg,
+                    deliveryState: 'read',
+                    deliveredAt: msg.deliveredAt ?? readAtIso,
+                    readAt: msg.readAt ?? readAtIso,
+                  }
+                : msg
+            ),
+          };
+        });
+
+        setConversations((prev) =>
+          prev.map((item) => {
+            if (item.id !== conversationId) return item;
+            if (item.buyerUid === uid) {
+              return {
+                ...item,
+                buyerUnreadCount: 0,
+                buyerLastReadAt: watermark,
+              };
             }
-            return msg;
-          }),
-        };
-      });
+            if (item.sellerUid === uid) {
+              return {
+                ...item,
+                sellerUnreadCount: 0,
+                sellerLastReadAt: watermark,
+              };
+            }
+            return item;
+          })
+        );
+      } catch (err) {
+        if (isMessagingAuthError(err)) {
+          void handleAuthRecovery('mark_read_unauthorized');
+        }
+      } finally {
+        readInFlightRef.current.delete(conversationId);
+      }
+    },
+    [messagingEnabled, handleAuthRecovery]
+  );
 
-      setConversations((prev) =>
-        prev.map((item) => {
-          if (item.$id !== conversationId) return item;
-          if (item.buyerAppwriteId === activeIdentity.appwriteUserId) {
-            return {
-              ...item,
-              buyerUnreadCount: result.unreadCount,
-              buyerLastReadAt: readAtIso,
-            };
+  const runInboxFetch = useCallback(
+    async (reason: string, activeIdentity: MessagingIdentity, gen: number): Promise<void> => {
+      if (authGenerationRef.current !== gen || identityRef.current?.firebaseUid !== activeIdentity.firebaseUid) {
+        return;
+      }
+
+      if (inboxRefreshInFlightRef.current) {
+        return inboxRefreshInFlightRef.current;
+      }
+
+      const fetchStartedAtMs = Date.now();
+      const reqId = nextMessagingRequestId();
+      const accountTag = maskUserId(activeIdentity.firebaseUid);
+
+      setConversationsLoading(true);
+      setConversationsError(null);
+
+      const promise = (async () => {
+        try {
+          const service = getSupabaseMessagingService();
+          const rows = await service.fetchConversations(100);
+          if (
+            authGenerationRef.current !== gen ||
+            identityRef.current?.firebaseUid !== activeIdentity.firebaseUid
+          ) {
+            return;
           }
-          if (item.sellerAppwriteId === activeIdentity.appwriteUserId) {
-            return {
-              ...item,
-              sellerUnreadCount: result.unreadCount,
-              sellerLastReadAt: readAtIso,
-            };
+
+          let nextSnapshot: MarketplaceConversation[] = [];
+          setConversations((prev) => {
+            nextSnapshot = reconcileConversationsSnapshot(prev, rows, {
+              touchedAtById: convTouchedAtRef.current,
+              fetchStartedAtMs,
+            });
+            return nextSnapshot;
+          });
+          setPendingUnreadMessages((prev) =>
+            reconcilePendingUnreadMessages(prev, nextSnapshot, activeIdentity.firebaseUid)
+          );
+          setInboxHydrated(true);
+          initialInboxDoneRef.current = true;
+          inboxRetryAttemptRef.current = 0;
+
+          void ackUnreadConversationsDelivery(nextSnapshot, activeIdentity.firebaseUid, gen);
+
+          if (visibleConversationIdRef.current) {
+            void markConversationAsRead(visibleConversationIdRef.current);
           }
-          return item;
-        })
-      );
-    } catch {
-      // Allow subsequent focus/view attempts to retry read receipt cleanly
-    } finally {
-      markingReadRef.current.delete(conversationId);
-    }
-  }, []);
+
+          logMessagingDiagnostic('inbox.hydrate.success', {
+            reqId,
+            reason,
+            accountTag,
+            count: rows.length,
+          });
+        } catch (err) {
+          if (
+            authGenerationRef.current !== gen ||
+            identityRef.current?.firebaseUid !== activeIdentity.firebaseUid
+          ) {
+            return;
+          }
+
+          if (isMessagingAuthError(err)) {
+            const recovered = await handleAuthRecovery('inbox_fetch_auth_error');
+            if (recovered) {
+              return runInboxFetch(`${reason}_retry`, activeIdentity, gen);
+            }
+          }
+
+          const message =
+            err instanceof Error && err.message.trim()
+              ? err.message.trim()
+              : 'Unable to load your conversations right now.';
+          setConversationsError(message);
+
+          if (!initialInboxDoneRef.current && inboxRetryAttemptRef.current < MAX_INBOX_HYDRATION_RETRIES) {
+            const attempt = inboxRetryAttemptRef.current;
+            inboxRetryAttemptRef.current += 1;
+            const delayMs = INITIAL_INBOX_RETRY_MS * Math.pow(2, attempt);
+            clearScheduledTimers();
+            if (typeof window !== 'undefined') {
+              inboxRetryTimerRef.current = window.setTimeout(() => {
+                inboxRetryTimerRef.current = null;
+                if (
+                  authGenerationRef.current === gen &&
+                  identityRef.current?.firebaseUid === activeIdentity.firebaseUid
+                ) {
+                  void runInboxFetch('auto_retry', activeIdentity, gen);
+                }
+              }, delayMs);
+            }
+          }
+        } finally {
+          if (authGenerationRef.current === gen) {
+            setConversationsLoading(false);
+          }
+          inboxRefreshInFlightRef.current = null;
+        }
+      })();
+
+      inboxRefreshInFlightRef.current = promise;
+      return promise;
+    },
+    [ackUnreadConversationsDelivery, clearScheduledTimers, handleAuthRecovery, markConversationAsRead]
+  );
 
   const refreshInbox = useCallback(async () => {
     const activeIdentity = identityRef.current;
-    if (!appwriteEnabled || !activeIdentity) {
-      logMessagingDiagnostic('inbox.refresh_skipped', {
-        appwriteEnabled,
-        hasIdentity: Boolean(activeIdentity),
-        generation: authGenerationRef.current,
-      });
-      return;
-    }
-
-    if (refreshInFlightRef.current) {
-      refreshQueuedRef.current = true;
-      logMessagingDiagnostic('inbox.refresh_queued', {
-        generation: authGenerationRef.current,
-        accountTag: maskAppwriteUserId(activeIdentity.appwriteUserId),
-      });
-      return;
-    }
-
-    const reqId = nextMessagingRequestId('inbox');
-    const accountTag = maskAppwriteUserId(activeIdentity.appwriteUserId);
-    const sameSessionTag =
-      lastFetchedAccountTagRef.current === null
-        ? null
-        : lastFetchedAccountTagRef.current === accountTag;
-    const generation = authGenerationRef.current;
-    const fetchStartedAtMs = Date.now();
-    refreshInFlightRef.current = true;
-    setConversationsLoading(true);
-    setConversationsError(null);
-    logMessagingDiagnostic('inbox.refresh_start', {
-      reqId,
-      generation,
-      accountTag,
-      sameSessionTag,
-      inboxHydrated: inboxHydratedRef.current,
-      existingCount: conversationsRef.current.length,
-    });
-    try {
-      const service = getAppwriteMessagingService();
-      const rows = await service.fetchConversations(activeIdentity.appwriteUserId);
-      if (authGenerationRef.current !== generation) {
-        logMessagingDiagnostic('inbox.refresh_stale_dropped', {
-          reqId,
-          startedGeneration: generation,
-          currentGeneration: authGenerationRef.current,
-          fetchedCount: rows.length,
-        });
-        return;
-      }
-      lastFetchedAccountTagRef.current = accountTag;
-      const hydrated = rows.map((row) =>
-        hydrateConversationListingSnapshot(row, hintTitlesByListingIdRef.current[row.listingId])
-      );
-      const reconciled = reconcileConversationsSnapshot(conversationsRef.current, hydrated, {
-        touchedAtById: realtimeTouchedAtRef.current,
-        fetchStartedAtMs,
-      });
-      conversationsRef.current = reconciled;
-      setConversations(reconciled);
-      const nextPending = reconcilePendingUnreadMessages(
-        pendingUnreadRef.current,
-        reconciled,
-        activeIdentity.appwriteUserId
-      );
-      pendingUnreadRef.current = nextPending;
-      setPendingUnreadMessages(nextPending);
-      const wasHydrated = inboxHydratedRef.current;
-      inboxHydratedRef.current = true;
-      initialHydrateAttemptsRef.current = 0;
-      setInboxHydrated(true);
-      logMessagingDiagnostic('inbox.refresh_reconciled', {
-        reqId,
-        generation,
-        accountTag,
-        sameSessionTag,
-        fetchedCount: rows.length,
-        reconciledCount: reconciled.length,
-        pendingCount: nextPending.length,
-        wasHydrated,
-        nowHydrated: true,
-        durationMs: Date.now() - fetchStartedAtMs,
-      });
-      void ackUnreadConversationsDelivery(reconciled, activeIdentity, generation);
-    } catch (err) {
-      if (authGenerationRef.current !== generation) return;
-      logMessagingDiagnostic('inbox.refresh_error', {
-        reqId,
-        generation,
-        accountTag,
-        inboxHydrated: inboxHydratedRef.current,
-        status: err instanceof MessagingClientError ? err.status : null,
-        code: err instanceof MessagingClientError ? err.code : null,
-      });
-      setConversationsError(
-        formatMessagingError(err, 'Unable to load your conversations right now.')
-      );
-      if (
-        !inboxHydratedRef.current &&
-        initialHydrateAttemptsRef.current < 3 &&
-        initialHydrateTimerRef.current === null
-      ) {
-        const attempt = initialHydrateAttemptsRef.current++;
-        const delayMs = 1000 * Math.pow(2, attempt);
-        logMessagingDiagnostic('inbox.refresh_retry_scheduled', {
-          reqId,
-          generation,
-          attempt: attempt + 1,
-          delayMs,
-        });
-        initialHydrateTimerRef.current = window.setTimeout(() => {
-          initialHydrateTimerRef.current = null;
-          if (authGenerationRef.current === generation) {
-            void refreshInbox();
-          }
-        }, delayMs);
-      }
-    } finally {
-      refreshInFlightRef.current = false;
-      if (authGenerationRef.current === generation) {
-        setConversationsLoading(false);
-        if (refreshQueuedRef.current) {
-          refreshQueuedRef.current = false;
-          void refreshInbox();
-        }
-      } else {
-        refreshQueuedRef.current = false;
-      }
-    }
-  }, [appwriteEnabled, ackUnreadConversationsDelivery]);
-
-  const scheduleInboxRefresh = useCallback(
-    (delayMs = 150) => {
-      if (!appwriteEnabled || !identityRef.current) return;
-      if (refreshTimerRef.current !== null) return;
-      refreshTimerRef.current = window.setTimeout(() => {
-        refreshTimerRef.current = null;
-        void refreshInbox();
-      }, delayMs);
-    },
-    [appwriteEnabled, refreshInbox]
-  );
+    if (!messagingEnabled || !activeIdentity) return;
+    await runInboxFetch('manual', activeIdentity, authGenerationRef.current);
+  }, [messagingEnabled, runInboxFetch]);
 
   const loadConversationMessages = useCallback(
-    async (conversationId: string) => {
+    async (conversationId: string, options?: { force?: boolean }) => {
       const activeIdentity = identityRef.current;
-      if (!appwriteEnabled || !activeIdentity || !conversationId) return;
+      const gen = authGenerationRef.current;
+      if (!messagingEnabled || !activeIdentity || !conversationId) return;
+
+      const uid = activeIdentity.firebaseUid;
+      if (!options?.force && messagesRef.current[conversationId]?.length) {
+        return;
+      }
 
       setMessagesLoadingByConversationId((prev) => ({ ...prev, [conversationId]: true }));
       setMessagesErrorByConversationId((prev) => ({ ...prev, [conversationId]: null }));
 
       try {
-        const service = getAppwriteMessagingService();
-        const rows = await service.fetchConversationMessages(conversationId, 100);
-        const merged = mergeAppwriteMessages(messagesRef.current[conversationId] ?? [], rows);
+        const service = getSupabaseMessagingService();
+        const page = await service.fetchMessagesPage(conversationId, { limit: 40 });
+        if (authGenerationRef.current !== gen || identityRef.current?.firebaseUid !== uid) {
+          return;
+        }
+
+        oldestCursorByConvIdRef.current[conversationId] = page.oldestCursor;
+        hasMoreByConvIdRef.current[conversationId] = page.hasMore;
+        setHasMoreMessagesByConversationId((prev) => ({
+          ...prev,
+          [conversationId]: page.hasMore,
+        }));
+
+        const merged = mergeMarketplaceMessages(
+          messagesRef.current[conversationId] ?? [],
+          page.messages,
+          { preserveCommittedOutsidePage: Boolean(options?.force) }
+        );
         setMessagesByConversationId((prev) => ({
           ...prev,
           [conversationId]: merged,
@@ -671,340 +592,98 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
 
         if (visibleConversationIdRef.current === conversationId) {
           void markConversationAsRead(conversationId);
-        } else {
-          void ackIncomingSentMessages(conversationId, merged, activeIdentity.appwriteUserId);
+        } else if (
+          merged.some((m) => m.recipientUid === uid && m.deliveryState === 'sent' && !m.optimistic)
+        ) {
+          void ackConversationDelivery(conversationId, uid, gen);
         }
       } catch (err) {
-        setMessagesErrorByConversationId((prev) => ({
-          ...prev,
-          [conversationId]: formatMessagingError(
-            err,
-            'Unable to load messages for this conversation.'
-          ),
-        }));
+        if (authGenerationRef.current !== gen || identityRef.current?.firebaseUid !== uid) {
+          return;
+        }
+        if (isMessagingAuthError(err)) {
+          void handleAuthRecovery('load_messages_auth_error');
+        }
+        const message =
+          err instanceof Error && err.message.trim()
+            ? err.message.trim()
+            : 'Unable to load messages for this conversation.';
+        setMessagesErrorByConversationId((prev) => ({ ...prev, [conversationId]: message }));
       } finally {
-        setMessagesLoadingByConversationId((prev) => ({ ...prev, [conversationId]: false }));
+        if (authGenerationRef.current === gen) {
+          setMessagesLoadingByConversationId((prev) => ({ ...prev, [conversationId]: false }));
+        }
       }
     },
-    [appwriteEnabled, markConversationAsRead, ackIncomingSentMessages]
+    [messagingEnabled, markConversationAsRead, ackConversationDelivery, handleAuthRecovery]
   );
 
-  // Synchronize Appwrite session & WebSocket lifecycle with Firebase Auth state.
-  useEffect(() => {
-    if (!appwriteEnabled) return;
-    if (authLoading) return;
+  const loadOlderConversationMessages = useCallback(
+    async (conversationId: string) => {
+      const activeIdentity = identityRef.current;
+      const gen = authGenerationRef.current;
+      if (!messagingEnabled || !activeIdentity || !conversationId) return;
 
-    const nextUid = firebaseUser?.uid ?? null;
-    const prevUid = activeFirebaseUidRef.current;
-    const isAccountSwitch = prevUid !== null && nextUid !== null && prevUid !== nextUid;
-    activeFirebaseUidRef.current = nextUid;
+      const cursor = oldestCursorByConvIdRef.current[conversationId];
+      const hasMore = hasMoreByConvIdRef.current[conversationId];
+      if (!cursor || !hasMore || loadingOlderInFlightRef.current.has(conversationId)) return;
 
-    if (!firebaseUser) {
-      authGenerationRef.current += 1;
-      authRecoveryAttemptsRef.current = 0;
-      initialHydrateAttemptsRef.current = 0;
-      realtimeTouchedAtRef.current.clear();
-      checkedDeliveryAckSignaturesRef.current.clear();
-      inboxHydratedRef.current = false;
-      clearScheduledTimers();
-      setIdentity(null);
-      setSessionStatus('idle');
-      setSessionError(null);
-      conversationsRef.current = [];
-      setConversations([]);
-      setConversationsError(null);
-      setConversationsLoading(false);
-      setInboxHydrated(false);
-      pendingUnreadRef.current = [];
-      setPendingUnreadMessages([]);
-      setMessagesByConversationId({});
-      setMessagesLoadingByConversationId({});
-      setMessagesErrorByConversationId({});
-      setVisibleConversationIdState(null);
-      setExtraListingsById({});
-      setExtraSellersByUid({});
-      attemptedListingIdsRef.current.clear();
-      hintTitlesByListingIdRef.current = {};
-      void disconnectAppwriteRealtime().finally(() => {
-        void clearAppwriteSession();
-      });
-      return;
-    }
+      const uid = activeIdentity.firebaseUid;
+      loadingOlderInFlightRef.current.add(conversationId);
+      setMessagesLoadingOlderByConversationId((prev) => ({ ...prev, [conversationId]: true }));
 
-    const generation = ++authGenerationRef.current;
-    clearScheduledTimers();
-
-    if (isAccountSwitch) {
-      authRecoveryAttemptsRef.current = 0;
-      initialHydrateAttemptsRef.current = 0;
-      realtimeTouchedAtRef.current.clear();
-      checkedDeliveryAckSignaturesRef.current.clear();
-      inboxHydratedRef.current = false;
-      setIdentity(null);
-      conversationsRef.current = [];
-      setConversations([]);
-      setConversationsError(null);
-      setInboxHydrated(false);
-      pendingUnreadRef.current = [];
-      setPendingUnreadMessages([]);
-      setMessagesByConversationId({});
-      setMessagesLoadingByConversationId({});
-      setMessagesErrorByConversationId({});
-      setVisibleConversationIdState(null);
-      setExtraListingsById({});
-      setExtraSellersByUid({});
-      attemptedListingIdsRef.current.clear();
-      hintTitlesByListingIdRef.current = {};
-    }
-
-    let cancelled = false;
-    logMessagingDiagnostic('provider.auth_effect.start', {
-      generation,
-      isAccountSwitch,
-      hadPrevUid: prevUid !== null,
-      sessionAttempt,
-    });
-    setSessionStatus('authenticating');
-    setSessionError(null);
-
-    const tearDownBeforeAuth = isAccountSwitch
-      ? disconnectAppwriteRealtime()
-      : Promise.resolve();
-
-    void tearDownBeforeAuth
-      .then(() => {
-        if (cancelled || authGenerationRef.current !== generation) return null;
-        return ensureAppwriteSession(firebaseUser);
-      })
-      .then((nextIdentity) => {
-        if (cancelled || !nextIdentity || authGenerationRef.current !== generation) {
-          logMessagingDiagnostic('provider.auth_effect.stale_dropped', {
-            generation,
-            currentGeneration: authGenerationRef.current,
-            cancelled,
-            hasIdentity: Boolean(nextIdentity),
-          });
-          return;
-        }
-        logMessagingDiagnostic('provider.auth_effect.ready', {
-          generation,
-          accountTag: maskAppwriteUserId(nextIdentity.appwriteUserId),
+      try {
+        const service = getSupabaseMessagingService();
+        const page = await service.fetchMessagesPage(conversationId, {
+          limit: 40,
+          before: cursor,
         });
-        setIdentity(nextIdentity);
-        setSessionStatus('ready');
-      })
-      .catch((err) => {
-        if (cancelled || authGenerationRef.current !== generation) return;
-        logMessagingDiagnostic('provider.auth_effect.error', {
-          generation,
-          errorName: err instanceof Error ? err.name : 'unknown',
-        });
-        setIdentity(null);
-        setSessionStatus('error');
-        setSessionError(
-          formatMessagingError(err, 'Could not connect to messaging right now. Please try again.')
-        );
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [appwriteEnabled, authLoading, firebaseUser, sessionAttempt, clearScheduledTimers]);
-
-  // Keep Appwrite Realtime active across ALL authenticated routes, handle first-message
-  // arrival before/without conversation updates, and recover cleanly on reconnect or auth errors.
-  useEffect(() => {
-    if (!appwriteEnabled || sessionStatus !== 'ready' || !identity) return;
-
-    const generation = authGenerationRef.current;
-    void refreshInbox();
-
-    const unsubscribe = subscribeToAppwriteMessaging({
-      onConversationChange: (eventType, row) => {
-        if (authGenerationRef.current !== generation) return;
-        if (
-          row.buyerAppwriteId !== identity.appwriteUserId &&
-          row.sellerAppwriteId !== identity.appwriteUserId
-        ) {
+        if (authGenerationRef.current !== gen || identityRef.current?.firebaseUid !== uid) {
           return;
         }
-        if (eventType === 'delete') {
-          realtimeTouchedAtRef.current.delete(row.$id);
-          const nextList = conversationsRef.current.filter((item) => item.$id !== row.$id);
-          conversationsRef.current = nextList;
-          setConversations(nextList);
-          const nextPending = prunePendingUnreadForConversation(pendingUnreadRef.current, row.$id);
-          pendingUnreadRef.current = nextPending;
-          setPendingUnreadMessages(nextPending);
-          return;
-        }
-        const normalized = hydrateConversationListingSnapshot(
-          row,
-          hintTitlesByListingIdRef.current[row.listingId]
-        );
-        realtimeTouchedAtRef.current.set(normalized.$id, Date.now());
-        const existing = conversationsRef.current.find((item) => item.$id === normalized.$id);
-        const merged = mergeConversationEventRecord(existing, normalized);
-        const nextList = upsertConversationRecord(conversationsRef.current, merged);
-        conversationsRef.current = nextList;
-        setConversations(nextList);
-        const nextPending = reconcilePendingUnreadMessages(
-          pendingUnreadRef.current,
-          nextList,
-          identity.appwriteUserId
-        );
-        pendingUnreadRef.current = nextPending;
-        setPendingUnreadMessages(nextPending);
-      },
-      onMessageChange: (eventType, row) => {
-        if (authGenerationRef.current !== generation) return;
-        if (eventType === 'delete') return;
-        const isParticipant =
-          row.senderAppwriteId === identity.appwriteUserId ||
-          row.recipientAppwriteId === identity.appwriteUserId;
-        if (!isParticipant) return;
 
-        setMessagesByConversationId((prev) => {
-          const existing = prev[row.conversationId];
-          if (!existing && visibleConversationIdRef.current !== row.conversationId) {
-            return prev;
-          }
-          return {
+        oldestCursorByConvIdRef.current[conversationId] = page.oldestCursor ?? cursor;
+        hasMoreByConvIdRef.current[conversationId] = page.hasMore;
+        setHasMoreMessagesByConversationId((prev) => ({
+          ...prev,
+          [conversationId]: page.hasMore,
+        }));
+
+        setMessagesByConversationId((prev) => ({
+          ...prev,
+          [conversationId]: mergeMarketplaceMessages(
+            prev[conversationId] ?? [],
+            page.messages,
+            { preserveCommittedOutsidePage: true }
+          ),
+        }));
+      } catch (err) {
+        if (isMessagingAuthError(err)) {
+          void handleAuthRecovery('load_older_messages_auth_error');
+        }
+      } finally {
+        loadingOlderInFlightRef.current.delete(conversationId);
+        if (authGenerationRef.current === gen) {
+          setMessagesLoadingOlderByConversationId((prev) => ({
             ...prev,
-            [row.conversationId]: upsertAppwriteMessage(existing ?? [], row),
-          };
-        });
-
-        const isIncoming = row.recipientAppwriteId === identity.appwriteUserId;
-        if (isIncoming) {
-          const isVisible = visibleConversationIdRef.current === row.conversationId;
-          if (isVisible) {
-            void markConversationAsRead(row.conversationId);
-          } else {
-            const hasConversation = conversationsRef.current.some(
-              (c) => c.$id === row.conversationId
-            );
-            if (eventType === 'create' && row.deliveryState !== 'read') {
-              const nextPending = recordPendingUnreadMessage(pendingUnreadRef.current, {
-                message: row,
-                viewerAppwriteId: identity.appwriteUserId,
-                conversations: conversationsRef.current,
-                visibleConversationId: visibleConversationIdRef.current,
-              });
-              pendingUnreadRef.current = nextPending;
-              setPendingUnreadMessages(nextPending);
-              scheduleInboxRefresh(120);
-            } else if (!hasConversation) {
-              scheduleInboxRefresh(120);
-            }
-
-            if (row.deliveryState === 'sent') {
-              void ackIncomingSentMessages(
-                row.conversationId,
-                [{ ...row, optimistic: false }],
-                identity.appwriteUserId,
-                generation
-              );
-            }
-          }
+            [conversationId]: false,
+          }));
         }
-      },
-      onSubscribed: () => {
-        if (authGenerationRef.current !== generation) return;
-        logMessagingDiagnostic('provider.realtime.on_subscribed', {
-          generation,
-          accountTag: maskAppwriteUserId(identity.appwriteUserId),
-          inboxHydrated: inboxHydratedRef.current,
-        });
-        // Reconcile once initial subscription is established to catch any message
-        // sent between the parallel initial inbox fetch and WebSocket readiness.
-        void refreshInbox();
-        if (visibleConversationIdRef.current) {
-          void loadConversationMessages(visibleConversationIdRef.current);
-        }
-      },
-      onReconnect: () => {
-        if (authGenerationRef.current !== generation) return;
-        logMessagingDiagnostic('provider.realtime.on_reconnect', {
-          generation,
-          accountTag: maskAppwriteUserId(identity.appwriteUserId),
-        });
-        authRecoveryAttemptsRef.current = 0;
-        void refreshInbox();
-        if (visibleConversationIdRef.current) {
-          void loadConversationMessages(visibleConversationIdRef.current);
-        }
-      },
-      onError: (_error, statusCode) => {
-        if (authGenerationRef.current !== generation) return;
-        logMessagingDiagnostic('provider.realtime.on_error', {
-          generation,
-          statusCode: statusCode ?? null,
-          recoveryAttempt: authRecoveryAttemptsRef.current,
-        });
-        if (statusCode === 401 || statusCode === 403) {
-          if (authRecoveryAttemptsRef.current >= 3) return;
-          if (authRecoveryTimerRef.current !== null) return;
-          const attempt = authRecoveryAttemptsRef.current++;
-          const delayMs = 1500 * Math.pow(2, attempt);
-          authRecoveryTimerRef.current = window.setTimeout(() => {
-            authRecoveryTimerRef.current = null;
-            if (authGenerationRef.current !== generation) return;
-            void disconnectAppwriteRealtime().finally(() => {
-              if (authGenerationRef.current !== generation) return;
-              setSessionAttempt((n) => n + 1);
-            });
-          }, delayMs);
-          return;
-        }
-        scheduleInboxRefresh(400);
-      },
-    });
-
-    const handleVisibilityOrFocus = () => {
-      if (authGenerationRef.current !== generation) return;
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      void refreshInbox();
-      if (visibleConversationIdRef.current) {
-        void loadConversationMessages(visibleConversationIdRef.current);
       }
-    };
-
-    const intervalMs = 15000;
-    const pollTimer = window.setInterval(handleVisibilityOrFocus, intervalMs);
-    window.addEventListener('focus', handleVisibilityOrFocus);
-    window.addEventListener('online', handleVisibilityOrFocus);
-    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
-
-    return () => {
-      window.clearInterval(pollTimer);
-      window.removeEventListener('focus', handleVisibilityOrFocus);
-      window.removeEventListener('online', handleVisibilityOrFocus);
-      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
-      void unsubscribe();
-    };
-  }, [
-    appwriteEnabled,
-    sessionStatus,
-    identity,
-    refreshInbox,
-    scheduleInboxRefresh,
-    loadConversationMessages,
-    markConversationAsRead,
-    ackIncomingSentMessages,
-  ]);
-
-  useEffect(() => clearScheduledTimers, [clearScheduledTimers]);
+    },
+    [messagingEnabled, handleAuthRecovery]
+  );
 
   const setVisibleConversationId = useCallback(
     (conversationId: string | null) => {
-      setVisibleConversationIdState(conversationId);
       visibleConversationIdRef.current = conversationId;
       if (conversationId && identityRef.current) {
-        void loadConversationMessages(conversationId);
+        const alreadyLoaded = Boolean(messagesRef.current[conversationId]?.length);
+        void loadConversationMessages(conversationId, { force: alreadyLoaded });
+        void markConversationAsRead(conversationId);
       }
     },
-    [loadConversationMessages]
+    [loadConversationMessages, markConversationAsRead]
   );
 
   const openConversationForListing = useCallback(
@@ -1016,156 +695,453 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
       sellerUid: string;
       listingId: string;
       listingTitle?: string;
-    }): Promise<ConversationRecord> => {
-      if (!firebaseUser) {
-        throw new MessagingClientError(401, 'unauthenticated', 'Please sign in to message sellers.');
+    }): Promise<MarketplaceConversation> => {
+      const activeIdentity = identityRef.current;
+      const gen = authGenerationRef.current;
+      if (!messagingEnabled || !activeIdentity) {
+        throw new Error('Sign in to start a conversation.');
       }
-      const cleanHintTitle = listingTitle?.trim();
-      if (cleanHintTitle && listingId) {
-        hintTitlesByListingIdRef.current[listingId] = cleanHintTitle;
-      }
-
-      const verifiedIdentity = identityRef.current ?? (await ensureAppwriteSession(firebaseUser));
-      if (!identityRef.current) {
-        identityRef.current = verifiedIdentity;
-        setIdentity(verifiedIdentity);
-        setSessionStatus('ready');
+      if (sellerUid === activeIdentity.firebaseUid) {
+        throw new Error('You cannot start a conversation with yourself on your own listing.');
       }
 
-      const service = getAppwriteMessagingService();
-      const result = await service.openOrGetConversation({ sellerUid, listingId });
-      const normalized = hydrateConversationListingSnapshot(
-        result.conversation,
-        cleanHintTitle ?? hintTitlesByListingIdRef.current[result.conversation.listingId]
-      );
-      attemptedListingIdsRef.current.delete(normalized.listingId);
-      realtimeTouchedAtRef.current.set(normalized.$id, Date.now());
-      const nextList = upsertConversationRecord(conversationsRef.current, normalized);
-      conversationsRef.current = nextList;
-      setConversations(nextList);
-      return normalized;
+      try {
+        const service = getSupabaseMessagingService();
+        const conv = await service.openOrGetConversation({
+          listingId,
+          listingTitleHint: listingTitle,
+        });
+
+        if (
+          authGenerationRef.current !== gen ||
+          identityRef.current?.firebaseUid !== activeIdentity.firebaseUid
+        ) {
+          return conv;
+        }
+
+        convTouchedAtRef.current.set(conv.id, Date.now());
+        setConversations((prev) => upsertConversationRecord(prev, conv));
+        void loadConversationMessages(conv.id);
+        return conv;
+      } catch (err) {
+        if (isMessagingAuthError(err)) {
+          await handleAuthRecovery('open_conversation_auth_error');
+        }
+        throw err;
+      }
     },
-    [firebaseUser]
+    [messagingEnabled, loadConversationMessages, handleAuthRecovery]
   );
 
   const sendConversationMessage = useCallback(
     async (
       conversationId: string,
-      text: string,
-      options?: { retryClientTempId?: string }
+      body: string,
+      options?: { retryClientMessageId?: string }
     ): Promise<boolean> => {
-      const trimmed = text.trim();
-      if (!trimmed || !firebaseUser) return false;
+      const activeIdentity = identityRef.current;
+      const gen = authGenerationRef.current;
+      if (!messagingEnabled || !activeIdentity) {
+        throw new Error('Sign in to send a message.');
+      }
 
-      const activeIdentity = identityRef.current ?? (await ensureAppwriteSession(firebaseUser));
-      const conv = conversationsRef.current.find((c) => c.$id === conversationId);
-      if (!conv) return false;
+      const trimmed = body.trim();
+      if (!trimmed) return false;
 
-      const isCallerBuyer = conv.buyerAppwriteId === activeIdentity.appwriteUserId;
-      const recipientUid = isCallerBuyer ? conv.sellerUid : conv.buyerUid;
-      const recipientAppwriteId = isCallerBuyer ? conv.sellerAppwriteId : conv.buyerAppwriteId;
-      const clientTempId = options?.retryClientTempId ?? generateClientTempId();
+      const conv = conversationsRef.current.find((c) => c.id === conversationId);
+      const uid = activeIdentity.firebaseUid;
+      const recipientUid = conv
+        ? conv.buyerUid === uid
+          ? conv.sellerUid
+          : conv.buyerUid
+        : '';
+      const clientMessageId = options?.retryClientMessageId || generateClientMessageId();
       const nowIso = new Date().toISOString();
 
-      const optimisticMessage: ClientMessageItem = {
-        $id: `temp_${clientTempId}`,
-        $createdAt: nowIso,
+      const optimisticMsg: ClientMarketplaceMessage = {
+        id: clientMessageId,
         conversationId,
-        senderUid: activeIdentity.firebaseUid,
-        senderAppwriteId: activeIdentity.appwriteUserId,
+        senderUid: uid,
         recipientUid,
-        recipientAppwriteId,
         body: trimmed,
-        attachmentFileId: null,
+        clientMessageId,
+        attachmentKey: null,
+        attachmentUrl: null,
         attachmentMime: null,
-        attachmentOwnerAppwriteId: null,
-        clientTempId,
-        deliveryState: 'sending',
+        attachmentSizeBytes: null,
+        createdAt: nowIso,
         deliveredAt: null,
         readAt: null,
+        deliveryState: 'sending',
         optimistic: true,
+        sendError: null,
       };
 
       setMessagesByConversationId((prev) => ({
         ...prev,
-        [conversationId]: upsertAppwriteMessage(prev[conversationId] ?? [], optimisticMessage),
+        [conversationId]: upsertMarketplaceMessage(prev[conversationId] ?? [], optimisticMsg),
       }));
 
       try {
-        const service = getAppwriteMessagingService();
+        const service = getSupabaseMessagingService();
         const result = await service.sendMessage({
           conversationId,
           body: trimmed,
-          clientTempId,
+          clientMessageId,
         });
 
+        if (authGenerationRef.current !== gen || identityRef.current?.firebaseUid !== uid) {
+          return false;
+        }
+
+        convTouchedAtRef.current.set(conversationId, Date.now());
         setMessagesByConversationId((prev) => ({
           ...prev,
-          [conversationId]: upsertAppwriteMessage(prev[conversationId] ?? [], result.message),
+          [conversationId]: upsertMarketplaceMessage(prev[conversationId] ?? [], {
+            ...result.message,
+            optimistic: false,
+            sendError: null,
+          }),
         }));
-        const normalizedConv = hydrateConversationListingSnapshot(
-          result.conversation,
-          hintTitlesByListingIdRef.current[result.conversation.listingId]
-        );
-        realtimeTouchedAtRef.current.set(normalizedConv.$id, Date.now());
-        const nextList = upsertConversationRecord(conversationsRef.current, normalizedConv);
-        conversationsRef.current = nextList;
-        setConversations(nextList);
+
+        setConversations((prev) => {
+          const existing = prev.find((item) => item.id === conversationId);
+          if (!existing) return prev;
+          return upsertConversationRecord(prev, {
+            ...existing,
+            lastMessageAt:
+              parseTimestampMs(existing.lastMessageAt) > parseTimestampMs(result.message.createdAt)
+                ? existing.lastMessageAt
+                : result.message.createdAt,
+            lastMessagePreview: trimmed.slice(0, 160),
+            lastMessageSenderUid: uid,
+          });
+        });
         return true;
       } catch (err) {
-        setMessagesByConversationId((prev) => ({
-          ...prev,
-          [conversationId]: (prev[conversationId] ?? []).map((msg) =>
-            msg.clientTempId === clientTempId
-              ? { ...msg, deliveryState: 'failed', optimistic: true }
-              : msg
-          ),
-        }));
-        showToast(formatMessagingError(err, 'Message failed to send. Tap Retry to try again.'), 'error');
+        if (authGenerationRef.current !== gen || identityRef.current?.firebaseUid !== uid) {
+          return false;
+        }
+
+        if (isMessagingAuthError(err)) {
+          void handleAuthRecovery('send_message_auth_error');
+        }
+
+        const errorText =
+          err instanceof Error && err.message.trim()
+            ? err.message.trim()
+            : 'Message could not be sent.';
+
+        setMessagesByConversationId((prev) => {
+          const list = prev[conversationId] ?? [];
+          return {
+            ...prev,
+            [conversationId]: list.map((msg) =>
+              msg.clientMessageId === clientMessageId || msg.id === clientMessageId
+                ? {
+                    ...msg,
+                    deliveryState: 'failed',
+                    optimistic: true,
+                    sendError: errorText,
+                  }
+                : msg
+            ),
+          };
+        });
         return false;
       }
     },
-    [firebaseUser, showToast]
+    [messagingEnabled, handleAuthRecovery]
   );
 
   const markAllConversationsRead = useCallback(async () => {
     const activeIdentity = identityRef.current;
-    if (!activeIdentity) return;
+    if (!messagingEnabled || !activeIdentity) return;
 
     const unreadConvs = conversationsRef.current.filter(
-      (c) => getUnreadCountForViewer(c, activeIdentity.appwriteUserId) > 0
+      (c) => getUnreadCountForViewer(c, activeIdentity.firebaseUid) > 0
     );
-    await Promise.allSettled(unreadConvs.map((c) => markConversationAsRead(c.$id)));
-  }, [markConversationAsRead]);
+    await Promise.allSettled(unreadConvs.map((c) => markConversationAsRead(c.id)));
+  }, [messagingEnabled, markConversationAsRead]);
+
+  // Reset & initialize messaging lifecycle strictly tied to Firebase Auth user.
+  useEffect(() => {
+    authGenerationRef.current += 1;
+    const gen = authGenerationRef.current;
+
+    if (subscriptionRef.current) {
+      const prevSub = subscriptionRef.current;
+      subscriptionRef.current = null;
+      void prevSub.unsubscribe();
+    }
+
+    resetMessagingState();
+
+    if (!messagingEnabled || authLoading || !firebaseUser) {
+      setSessionStatus('idle');
+      setSessionError(null);
+      return;
+    }
+
+    const activeIdentity: MessagingIdentity = { firebaseUid: firebaseUser.uid };
+    setSessionStatus('ready');
+    setSessionError(null);
+
+    logMessagingDiagnostic('messaging.session.ready', {
+      accountTag: maskUserId(firebaseUser.uid),
+      attempt: sessionAttempt,
+    });
+
+    void runInboxFetch('session_ready', activeIdentity, gen);
+
+    let fallbackController: ReturnType<typeof createRealtimePollingController> | null = null;
+
+    const subscription = subscribeToSupabaseMessaging({
+      uid: firebaseUser.uid,
+      getIdToken: () => firebaseUser.getIdToken(false),
+      onConversationChange: (_eventType, row) => {
+        if (
+          authGenerationRef.current !== gen ||
+          identityRef.current?.firebaseUid !== firebaseUser.uid
+        ) {
+          return;
+        }
+        if (row.buyerUid !== firebaseUser.uid && row.sellerUid !== firebaseUser.uid) {
+          return;
+        }
+
+        convTouchedAtRef.current.set(row.id, Date.now());
+        let nextConversations: MarketplaceConversation[] = [];
+        setConversations((prev) => {
+          nextConversations = upsertConversationRecord(prev, row);
+          return nextConversations;
+        });
+        setPendingUnreadMessages((prev) =>
+          reconcilePendingUnreadMessages(prev, nextConversations, firebaseUser.uid)
+        );
+
+        const isVisible = visibleConversationIdRef.current === row.id;
+        if (isVisible && getUnreadCountForViewer(row, firebaseUser.uid) > 0) {
+          void markConversationAsRead(row.id);
+        } else if (
+          !isVisible &&
+          getUnreadCountForViewer(row, firebaseUser.uid) > 0 &&
+          row.lastMessageSenderUid !== firebaseUser.uid
+        ) {
+          const signature = buildDeliveryAckSignature(row, firebaseUser.uid);
+          if (!ackCheckedSignaturesRef.current.has(signature)) {
+            ackCheckedSignaturesRef.current.add(signature);
+            void ackConversationDelivery(row.id, firebaseUser.uid, gen);
+          }
+        }
+      },
+      onMessageChange: (_eventType, row) => {
+        if (
+          authGenerationRef.current !== gen ||
+          identityRef.current?.firebaseUid !== firebaseUser.uid
+        ) {
+          return;
+        }
+        if (row.senderUid !== firebaseUser.uid && row.recipientUid !== firebaseUser.uid) {
+          return;
+        }
+
+        convTouchedAtRef.current.set(row.conversationId, Date.now());
+        setMessagesByConversationId((prev) => {
+          const existing = prev[row.conversationId];
+          const shouldSeed =
+            Boolean(existing) || visibleConversationIdRef.current === row.conversationId;
+          if (!shouldSeed) return prev;
+          return {
+            ...prev,
+            [row.conversationId]: upsertMarketplaceMessage(existing ?? [], row),
+          };
+        });
+
+        const isIncoming = row.recipientUid === firebaseUser.uid;
+        const isVisible = visibleConversationIdRef.current === row.conversationId;
+
+        if (isIncoming && row.deliveryState !== 'read') {
+          if (isVisible) {
+            void markConversationAsRead(row.conversationId);
+          } else {
+            setPendingUnreadMessages((prev) =>
+              recordPendingUnreadMessage(prev, {
+                message: row,
+                viewerUid: firebaseUser.uid,
+                conversations: conversationsRef.current,
+                visibleConversationId: visibleConversationIdRef.current,
+              })
+            );
+            if (row.deliveryState === 'sent') {
+              void ackConversationDelivery(row.conversationId, firebaseUser.uid, gen);
+            }
+          }
+        }
+
+        // Refresh inbox if a brand-new conversation's first message arrived before the conversation row.
+        const conversationKnown = conversationsRef.current.some(
+          (c) => c.id === row.conversationId
+        );
+        if (!conversationKnown) {
+          void runInboxFetch('new_conversation_message', activeIdentity, gen);
+        }
+      },
+      onStatusChange: (status) => {
+        if (authGenerationRef.current !== gen) return;
+        if (status === 'SUBSCRIBED') {
+          fallbackController?.setHealthy(true);
+          if (initialInboxDoneRef.current) {
+            void runInboxFetch('realtime_reconcile', activeIdentity, gen);
+            if (visibleConversationIdRef.current) {
+              void loadConversationMessages(visibleConversationIdRef.current, { force: true });
+            }
+          }
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          fallbackController?.setHealthy(false);
+        }
+      },
+      onError: () => {
+        if (authGenerationRef.current !== gen) return;
+        fallbackController?.setHealthy(false);
+      },
+    });
+
+    subscriptionRef.current = subscription;
+
+    fallbackController = createRealtimePollingController({
+      baseDelayMs: 3000,
+      maxDelayMs: 30000,
+      onPoll: async () => {
+        if (
+          authGenerationRef.current !== gen ||
+          identityRef.current?.firebaseUid !== firebaseUser.uid
+        ) {
+          return;
+        }
+        await runInboxFetch('degraded_backoff_poll', activeIdentity, gen);
+        if (visibleConversationIdRef.current) {
+          await loadConversationMessages(visibleConversationIdRef.current, { force: true });
+        }
+      },
+    });
+
+    // Keep Supabase Realtime WebSocket auth synchronized with Firebase ID token refreshes.
+    let detachTokenListener: (() => void) | undefined;
+    try {
+      detachTokenListener = onIdTokenChanged(getFirebaseAuth(), (tokenUser) => {
+        if (!tokenUser || tokenUser.uid !== firebaseUser.uid) return;
+        void tokenUser.getIdToken(false).then((freshToken) => {
+          if (authGenerationRef.current === gen) {
+            void subscription.updateAuthToken(freshToken);
+          }
+        });
+      });
+    } catch {
+      // Ignore in test environments where Firebase client is not initialized
+    }
+
+    const handleVisibilityOrOnline = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void runInboxFetch('visibility_or_online', activeIdentity, gen);
+      if (visibleConversationIdRef.current) {
+        void loadConversationMessages(visibleConversationIdRef.current, { force: true });
+      }
+    };
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', handleVisibilityOrOnline);
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityOrOnline);
+    }
+
+    return () => {
+      detachTokenListener?.();
+      fallbackController?.stop();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', handleVisibilityOrOnline);
+      }
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityOrOnline);
+      }
+      if (subscriptionRef.current === subscription) {
+        subscriptionRef.current = null;
+      }
+      void subscription.unsubscribe();
+    };
+  }, [
+    messagingEnabled,
+    authLoading,
+    firebaseUser,
+    sessionAttempt,
+    resetMessagingState,
+    runInboxFetch,
+    loadConversationMessages,
+    markConversationAsRead,
+    ackConversationDelivery,
+  ]);
+
+  const retrySession = useCallback(() => {
+    setSessionError(null);
+    setSessionStatus('idle');
+    setSessionAttempt((n) => n + 1);
+  }, []);
 
   const unreadMessagesCount = useMemo(() => {
-    if (!appwriteEnabled) return demoUnreadMessagesCount;
+    if (!messagingEnabled) return localUnreadMessagesCount;
     if (!identity) return 0;
-    return computeGlobalUnreadCount(conversations, identity.appwriteUserId, pendingUnreadMessages);
-  }, [appwriteEnabled, demoUnreadMessagesCount, identity, conversations, pendingUnreadMessages]);
+    return computeGlobalUnreadCount(
+      conversations,
+      identity.firebaseUid,
+      pendingUnreadMessages
+    );
+  }, [
+    messagingEnabled,
+    localUnreadMessagesCount,
+    identity,
+    conversations,
+    pendingUnreadMessages,
+  ]);
 
-  const sortedConversations = useMemo(
-    () => sortConversationsDesc(conversations),
-    [conversations]
+  const getSellerMetadata = useCallback(
+    (sellerUid: string): Seller | undefined =>
+      getSellerById(sellerUid) ?? extraSellersByUid[sellerUid],
+    [getSellerById, extraSellersByUid]
+  );
+
+  const resolveConversationListing = useCallback(
+    (conversation: MarketplaceConversation, hintTitle?: string | null) =>
+      resolveConversationListingContext({
+        conversation,
+        catalogProduct: getProductById(conversation.listingId),
+        sellerOwnProduct:
+          sellerOwnListings.find((item) => item.id === conversation.listingId) ?? null,
+        fetchedProduct: extraListingsById[conversation.listingId] ?? null,
+        hintTitle,
+      }),
+    [getProductById, sellerOwnListings, extraListingsById]
   );
 
   const value = useMemo<MessagingContextValue>(
     () => ({
-      appwriteEnabled,
+      messagingEnabled,
       identity,
       sessionStatus,
       sessionError,
       retrySession,
-      conversations: sortedConversations,
+      conversations,
       conversationsLoading,
       conversationsError,
       inboxHydrated,
       refreshInbox,
       messagesByConversationId,
       messagesLoadingByConversationId,
+      messagesLoadingOlderByConversationId,
+      hasMoreMessagesByConversationId,
       messagesErrorByConversationId,
       loadConversationMessages,
-      visibleConversationId,
+      loadOlderConversationMessages,
       setVisibleConversationId,
       openConversationForListing,
       sendConversationMessage,
@@ -1176,21 +1152,23 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
       resolveConversationListing,
     }),
     [
-      appwriteEnabled,
+      messagingEnabled,
       identity,
       sessionStatus,
       sessionError,
       retrySession,
-      sortedConversations,
+      conversations,
       conversationsLoading,
       conversationsError,
       inboxHydrated,
       refreshInbox,
       messagesByConversationId,
       messagesLoadingByConversationId,
+      messagesLoadingOlderByConversationId,
+      hasMoreMessagesByConversationId,
       messagesErrorByConversationId,
       loadConversationMessages,
-      visibleConversationId,
+      loadOlderConversationMessages,
       setVisibleConversationId,
       openConversationForListing,
       sendConversationMessage,

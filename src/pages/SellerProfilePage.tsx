@@ -23,7 +23,7 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
   } = useMarketplace();
   const { user: firebaseUser } = useFirebaseAuth();
   const {
-    appwriteEnabled,
+    messagingEnabled,
     identity,
     conversations,
     messagesByConversationId,
@@ -60,37 +60,37 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
 
   const isOwnShop = Boolean(firebaseUser && seller && firebaseUser.uid === seller.id);
 
-  const appwriteConversation = useMemo(() => {
-    if (!appwriteEnabled || !seller || !identity) return null;
+  const activeConversation = useMemo(() => {
+    if (!messagingEnabled || !seller || !identity) return null;
     const matches = conversations.filter(
-      (c) => c.buyerAppwriteId === identity.appwriteUserId && c.sellerUid === seller.id
+      (c) => c.buyerUid === identity.firebaseUid && c.sellerUid === seller.id
     );
     if (matches.length === 0) return null;
     if (activeSelectedListing) {
       return matches.find((c) => c.listingId === activeSelectedListing.id) ?? null;
     }
     return matches[0];
-  }, [appwriteEnabled, seller, identity, conversations, activeSelectedListing]);
+  }, [messagingEnabled, seller, identity, conversations, activeSelectedListing]);
 
-  const targetListingId = activeSelectedListing?.id ?? appwriteConversation?.listingId ?? null;
+  const targetListingId = activeSelectedListing?.id ?? activeConversation?.listingId ?? null;
   const targetListingTitle =
-    activeSelectedListing?.title ?? appwriteConversation?.listingTitleSnapshot ?? null;
+    activeSelectedListing?.title ?? activeConversation?.listingTitleSnapshot ?? null;
 
   // Demo mode active read tracking
   useEffect(() => {
-    if (appwriteEnabled || !seller) return;
+    if (messagingEnabled || !seller) return;
     markThreadRead(seller.id);
     setActiveChatSeller(seller.id);
     return () => setActiveChatSeller(null);
-  }, [appwriteEnabled, seller, markThreadRead, setActiveChatSeller]);
+  }, [messagingEnabled, seller, markThreadRead, setActiveChatSeller]);
 
-  // Appwrite mode: load messages & mark read when conversation exists
+  // Supabase mode: load messages & mark read when conversation exists
   useEffect(() => {
-    if (!appwriteEnabled || !appwriteConversation || !identity) return;
-    void loadConversationMessages(appwriteConversation.$id).then(() => {
-      void markConversationAsRead(appwriteConversation.$id);
+    if (!messagingEnabled || !activeConversation || !identity) return;
+    void loadConversationMessages(activeConversation.id).then(() => {
+      void markConversationAsRead(activeConversation.id);
     });
-  }, [appwriteEnabled, appwriteConversation?.$id, identity, loadConversationMessages, markConversationAsRead]);
+  }, [messagingEnabled, activeConversation?.id, identity, loadConversationMessages, markConversationAsRead]);
 
   if (!seller && catalogLoading) {
     return (
@@ -114,11 +114,11 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
   const sellerReviews = getReviewsForSeller(seller.id);
   const ratingSummary = getSellerRatingSummary(seller.id);
   const demoThread = messages.filter((m) => m.sellerId === seller.id);
-  const appwriteThread = appwriteConversation
-    ? messagesByConversationId[appwriteConversation.$id] ?? []
+  const supabaseThread = activeConversation
+    ? messagesByConversationId[activeConversation.id] ?? []
     : [];
-  const loadingThread = appwriteConversation
-    ? Boolean(messagesLoadingByConversationId[appwriteConversation.$id])
+  const loadingThread = activeConversation
+    ? Boolean(messagesLoadingByConversationId[activeConversation.id])
     : false;
 
   const initials = seller.name
@@ -128,8 +128,8 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
     .slice(0, 2)
     .toUpperCase();
 
-  const inboxUrl = appwriteConversation
-    ? `/messages?conversation=${encodeURIComponent(appwriteConversation.$id)}`
+  const inboxUrl = activeConversation
+    ? `/messages?conversation=${encodeURIComponent(activeConversation.id)}`
     : `/messages?seller=${encodeURIComponent(seller.id)}${
         targetListingId ? `&product=${encodeURIComponent(targetListingId)}` : ''
       }${targetListingTitle ? `&title=${encodeURIComponent(targetListingTitle)}` : ''}`;
@@ -139,7 +139,7 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
     const trimmed = draft.trim();
     if (!trimmed) return;
 
-    if (!appwriteEnabled) {
+    if (!messagingEnabled) {
       sendMessageToSeller(seller.id, trimmed, targetListingId ?? undefined);
       setDraft('');
       return;
@@ -150,15 +150,17 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
     setSending(true);
     try {
       const conv =
-        appwriteConversation ??
+        activeConversation ??
         (await openConversationForListing({
           sellerUid: seller.id,
           listingId: targetListingId,
           listingTitle: targetListingTitle ?? undefined,
         }));
-      const ok = await sendConversationMessage(conv.$id, trimmed);
+      const ok = await sendConversationMessage(conv.id, trimmed);
       if (ok) {
         setDraft('');
+      } else {
+        setChatError('Message could not be sent. Please retry below.');
       }
     } catch (err) {
       setChatError(
@@ -280,7 +282,7 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
             </Link>
           </div>
 
-          {appwriteEnabled && isOwnShop ? (
+          {messagingEnabled && isOwnShop ? (
             <div className="p-5 text-center space-y-3 bg-brand-cream/30">
               <p className="text-xs text-brand-muted">
                 This is your public shop profile. View and reply to buyer inquiries from your inbox.
@@ -300,7 +302,7 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
                 </Link>
               </div>
             </div>
-          ) : appwriteEnabled && !firebaseUser ? (
+          ) : messagingEnabled && !firebaseUser ? (
             <div className="p-6 text-center space-y-3 bg-brand-cream/30">
               <p className="text-xs text-brand-muted">
                 Sign in to message {seller.shopName} about sizing, condition, or pickup in {seller.location}.
@@ -312,7 +314,7 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
                 Sign in to message seller
               </Link>
             </div>
-          ) : appwriteEnabled ? (
+          ) : messagingEnabled ? (
             <>
               {activeSelectedListing && (
                 <div className="px-3.5 py-2.5 border-b border-brand-border bg-brand-surface space-y-2">
@@ -366,22 +368,22 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
                 </div>
               )}
               <div className="p-4 space-y-3 max-h-64 overflow-y-auto overscroll-contain bg-brand-cream/30">
-                {loadingThread && appwriteThread.length === 0 ? (
+                {loadingThread && supabaseThread.length === 0 ? (
                   <p className="text-xs text-brand-muted text-center py-6">
                     Loading conversation...
                   </p>
-                ) : appwriteThread.length === 0 ? (
+                ) : supabaseThread.length === 0 ? (
                   <p className="text-xs text-brand-muted text-center py-6">
                     {targetListingId
                       ? `Ask about sizing, condition, or pickup in ${seller.location}.`
                       : 'This seller has no active listings to inquire about right now.'}
                   </p>
                 ) : (
-                  appwriteThread.map((msg) => {
-                    const isOwn = msg.senderAppwriteId === identity?.appwriteUserId;
+                  supabaseThread.map((msg) => {
+                    const isOwn = msg.senderUid === identity?.firebaseUid;
                     return (
                       <div
-                        key={msg.$id}
+                        key={msg.id}
                         className={`flex flex-col ${isOwn ? 'items-end' : 'items-start'}`}
                       >
                         <div
@@ -393,9 +395,24 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
                         >
                           {msg.body}
                         </div>
-                        <span className="text-[10px] text-brand-muted mt-0.5">
+                        <span className="text-[10px] text-brand-muted mt-0.5 inline-flex items-center gap-1">
                           {isOwn ? 'You' : seller.name} ·{' '}
-                          {formatRelativeDate(msg.$createdAt ?? new Date().toISOString())}
+                          {formatRelativeDate(msg.createdAt ?? new Date().toISOString())}
+                          {isOwn && msg.deliveryState === 'failed' && activeConversation && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void sendConversationMessage(
+                                  activeConversation.id,
+                                  msg.body,
+                                  { retryClientMessageId: msg.clientMessageId ?? undefined }
+                                )
+                              }
+                              className="text-brand-danger font-semibold hover:underline cursor-pointer"
+                            >
+                              Retry
+                            </button>
+                          )}
                         </span>
                       </div>
                     );

@@ -11,7 +11,7 @@ import {
   updateProfile,
 } from 'firebase/auth';
 import { getFirebaseAuth } from '../lib/firebase/client';
-import { logMessagingDiagnostic } from '../lib/appwrite/diagnostics';
+import { logMessagingDiagnostic } from '../lib/diagnostics/messaging';
 import {
   synchronizeCurrentProfile,
   updateCurrentProfile,

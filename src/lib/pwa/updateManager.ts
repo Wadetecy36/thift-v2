@@ -1,4 +1,4 @@
-import { logMessagingDiagnostic } from '../appwrite/diagnostics';
+import { logMessagingDiagnostic } from '../diagnostics/messaging';
 
 export type PWAUpdateStatus = 'idle' | 'offline_ready' | 'update_available' | 'updating';
 
