@@ -13,7 +13,9 @@
 
 RLS is enabled on every application table. Ownership checks derive from `auth.jwt()->>'sub'`; client-supplied user IDs are not trusted. Because both Firebase tokens without a role and visitors use the `anon` database role, private data is protected by the Firebase claim checks in policies, not by the database role name.
 
-Public access is intentionally limited to active categories, published/in-stock listings, public seller profiles, and published listing metadata/images. Profiles, addresses, favorites, notification preferences, drafts, and private listing records require authenticated ownership.
+Public access is intentionally limited to active categories, published/in-stock listings, public seller profiles, and published listing metadata/images. Profiles, addresses, favorites, notification preferences, drafts, private listing records, and buyer-to-seller marketplace conversations/messages require authenticated ownership or conversation participation (with read-only admin moderation access on commerce/messaging tables).
+
+Buyer-to-seller messaging (`marketplace_conversations`, `marketplace_messages`) uses forced RLS, restrictive Firebase JWT validation, client immutability on participants/sender/body, and `SECURITY DEFINER` triggers/RPCs (fixed empty `search_path`) for unread counters and delivery/read receipts.
 
 ## Storage authorization
 
