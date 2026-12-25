@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Accessibility,
   AlertTriangle,
   Bell,
   Camera,
@@ -8,22 +9,29 @@ import {
   Download,
   Edit3,
   Handshake,
+  Heart,
   Loader2,
   LogOut,
   MapPin,
+  MessageSquare,
+  Moon,
   Package,
   Plus,
   Save,
   ShieldCheck,
+  Smartphone,
   Star,
   Store,
+  Sun,
   Trash2,
   UserCheck,
   X,
 } from 'lucide-react';
 import { GHANA_LOCATIONS } from '../data/mockData';
+import { useAccessibility } from '../context/AccessibilityContext';
 import { useConsent } from '../context/ConsentContext';
 import { useMarketplace } from '../context/MarketplaceContext';
+import { useTheme } from '../context/ThemeContext';
 import { isValidGhanaPhone } from '../lib/format';
 import {
   extractR2MediaKeyFromUrl,
@@ -33,6 +41,8 @@ import {
 import { Link } from '../lib/router';
 import { GhanaLocation, SavedAddress } from '../types/marketplace';
 import { useFirebaseAuth } from '../context/FirebaseAuthContext';
+import { AndroidApkDownloadLink, PWAInstallButton } from '../components/PWAInstallButton';
+import { EmptyStateCard, PageHeader, StatusTag } from '../components/ui/Primitives';
 
 const ADDRESS_LABELS = ['Home', 'Campus / Hostel', 'Work', 'Other'];
 
@@ -55,8 +65,13 @@ export function ProfilePage() {
     signOut,
   } = useFirebaseAuth();
   const { consent, openPreferences, withdrawOptionalConsent } = useConsent();
+  const { isDark, toggleTheme } = useTheme();
+  const { openAccessibilityModal } = useAccessibility();
   const {
     user,
+    wishlist,
+    orders,
+    offers,
     savedAddresses,
     notificationPrefs,
     safetyReports,
@@ -289,46 +304,85 @@ export function ProfilePage() {
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-6">
-      {/* Header + Quick Account Hub Links */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-brand-border">
-        <div>
-          <h1 className="font-display font-bold text-2xl sm:text-3xl text-brand-ink">
-            Profile &amp; Saved Addresses
-          </h1>
-          <p className="text-sm text-brand-muted mt-1">
-            Manage your contact details, shop info, and Ghana delivery landmarks for faster checkout.
-          </p>
-        </div>
+      <PageHeader
+        eyebrow="Account"
+        title="Account & Saved Addresses"
+        subtitle="Manage your profile details, Ghana delivery landmarks, display preferences, and privacy controls."
+        actions={
+          <>
+            <Link
+              to="/orders"
+              className="ui-btn-secondary !px-3.5 !py-2 !text-xs"
+            >
+              <Package className="w-3.5 h-3.5 text-brand-green" aria-hidden="true" />
+              My Orders
+            </Link>
+            <Link
+              to="/offers"
+              className="ui-btn-secondary !px-3.5 !py-2 !text-xs"
+            >
+              <Handshake className="w-3.5 h-3.5 text-brand-green" aria-hidden="true" />
+              My Offers
+            </Link>
+            <Link
+              to="/seller/dashboard"
+              className="ui-btn-primary !px-3.5 !py-2 !text-xs"
+            >
+              <Store className="w-3.5 h-3.5" aria-hidden="true" />
+              Seller Hub
+            </Link>
+          </>
+        }
+      />
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Link
-            to="/orders"
-            className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-brand-border bg-brand-surface text-xs font-semibold text-brand-ink hover:border-brand-green"
-          >
-            <Package className="w-3.5 h-3.5 text-brand-green" aria-hidden="true" />
-            My Orders
-          </Link>
-          <Link
-            to="/offers"
-            className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-brand-border bg-brand-surface text-xs font-semibold text-brand-ink hover:border-brand-green"
-          >
-            <Handshake className="w-3.5 h-3.5 text-brand-green" aria-hidden="true" />
-            My Offers
-          </Link>
-          <Link
-            to="/seller/dashboard"
-            className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-brand-green text-white text-xs font-semibold hover:bg-brand-green-dark"
-          >
-            <Store className="w-3.5 h-3.5" aria-hidden="true" />
-            Seller Hub
-          </Link>
-        </div>
-      </div>
+      {/* Quick Account Hub Grid */}
+      <nav aria-label="Account shortcuts" className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <Link
+          to="/orders"
+          className="ui-card px-4 py-3 flex items-center gap-3 hover:border-brand-green transition-colors"
+        >
+          <Package className="w-4 h-4 text-brand-green shrink-0" aria-hidden="true" />
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-brand-ink truncate">Orders</p>
+            <p className="text-[11px] text-brand-muted tabular-nums">{orders.length} local</p>
+          </div>
+        </Link>
+        <Link
+          to="/offers"
+          className="ui-card px-4 py-3 flex items-center gap-3 hover:border-brand-green transition-colors"
+        >
+          <Handshake className="w-4 h-4 text-brand-green shrink-0" aria-hidden="true" />
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-brand-ink truncate">Offers</p>
+            <p className="text-[11px] text-brand-muted tabular-nums">{offers.length} active</p>
+          </div>
+        </Link>
+        <Link
+          to="/wishlist"
+          className="ui-card px-4 py-3 flex items-center gap-3 hover:border-brand-green transition-colors"
+        >
+          <Heart className="w-4 h-4 text-brand-green shrink-0" aria-hidden="true" />
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-brand-ink truncate">Saved items</p>
+            <p className="text-[11px] text-brand-muted tabular-nums">{wishlist.length} saved</p>
+          </div>
+        </Link>
+        <Link
+          to="/messages"
+          className="ui-card px-4 py-3 flex items-center gap-3 hover:border-brand-green transition-colors"
+        >
+          <MessageSquare className="w-4 h-4 text-brand-green shrink-0" aria-hidden="true" />
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-brand-ink truncate">Messages</p>
+            <p className="text-[11px] text-brand-muted">Buyer &amp; seller chat</p>
+          </div>
+        </Link>
+      </nav>
 
       {/* Main Split: Editable Profile + Saved Addresses */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left: Personal Profile */}
-        <section className="lg:col-span-6 bg-brand-surface border border-brand-border rounded-2xl p-5 sm:p-6 space-y-5">
+        <section className="lg:col-span-6 ui-card p-5 sm:p-6 space-y-5">
           {authLoading ? (
             <p role="status" className="py-4 text-sm text-brand-muted">Checking your account…</p>
           ) : firebaseUser && profileLoading ? (
@@ -339,7 +393,7 @@ export function ProfilePage() {
               <button
                 type="button"
                 onClick={retryProfileSync}
-                className="min-h-[44px] px-4 py-2 rounded-lg border border-brand-border text-sm font-semibold text-brand-ink hover:border-brand-green"
+                className="ui-btn-secondary !py-2 !text-sm"
               >
                 Try again
               </button>
@@ -362,20 +416,25 @@ export function ProfilePage() {
                     </div>
                   )}
                   <div className="min-w-0">
-                    <h2 className="font-display font-bold text-lg text-brand-ink">
-                      Account details
-                    </h2>
-                    <p className="text-xs text-brand-muted">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="font-display font-bold text-lg text-brand-ink">
+                        Account details
+                      </h2>
+                      <StatusTag tone={firebaseUser?.emailVerified ? 'success' : 'warning'}>
+                        {firebaseUser?.emailVerified ? 'Verified' : 'Unverified email'}
+                      </StatusTag>
+                    </div>
+                    <p className="text-xs text-brand-muted mt-0.5">
                       {firebaseUser?.emailVerified
-                        ? 'Signed in with a verified Firebase account.'
-                        : 'Signed in with Firebase. Verify your email for account recovery.'}
+                        ? 'Your account details sync across devices.'
+                        : 'Verify your email address to protect account recovery.'}
                     </p>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => void signOut()}
-                  className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-brand-border text-xs font-semibold text-brand-muted hover:text-brand-orange cursor-pointer shrink-0"
+                  className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-brand-border text-xs font-semibold text-brand-muted hover:text-brand-orange cursor-pointer shrink-0 whitespace-nowrap"
                 >
                   <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
                   Sign out
@@ -427,7 +486,7 @@ export function ProfilePage() {
               <form onSubmit={handleProfileSave} noValidate className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label htmlFor="prof-name" className="block text-xs font-semibold text-brand-ink mb-1">
+                    <label htmlFor="prof-name" className="ui-label">
                       Full name *
                     </label>
                     <input
@@ -435,12 +494,12 @@ export function ProfilePage() {
                       type="text"
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2 text-sm text-brand-ink"
+                      className="ui-input"
                     />
                   </div>
 
                   <div>
-                    <label htmlFor="prof-phone" className="block text-xs font-semibold text-brand-ink mb-1">
+                    <label htmlFor="prof-phone" className="ui-label">
                       Mobile number *
                     </label>
                     <input
@@ -449,13 +508,13 @@ export function ProfilePage() {
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                       placeholder="024 555 0192"
-                      className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2 text-sm text-brand-ink tabular-nums"
+                      className="ui-input tabular-nums"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label htmlFor="prof-email" className="block text-xs font-semibold text-brand-ink mb-1">
+                  <label htmlFor="prof-email" className="ui-label">
                     Email address
                   </label>
                   <input
@@ -463,21 +522,21 @@ export function ProfilePage() {
                     type="email"
                     value={email}
                     readOnly
-                    className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2 text-sm text-brand-ink"
+                    className="ui-input opacity-85"
                   />
-                  <p className="mt-1 text-[11px] text-brand-muted">Managed by your Firebase sign-in account.</p>
+                  <p className="mt-1 text-[11px] text-brand-muted">Linked to your sign-in account.</p>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label htmlFor="prof-loc" className="block text-xs font-semibold text-brand-ink mb-1">
+                    <label htmlFor="prof-loc" className="ui-label">
                       Default neighbourhood
                     </label>
                     <select
                       id="prof-loc"
                       value={location}
                       onChange={(e) => setLocation(e.target.value as GhanaLocation)}
-                      className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2 text-sm text-brand-ink"
+                      className="ui-input"
                     >
                       {GHANA_LOCATIONS.map((loc) => (
                         <option key={loc} value={loc}>
@@ -488,7 +547,7 @@ export function ProfilePage() {
                   </div>
 
                   <div>
-                    <label htmlFor="prof-shop" className="block text-xs font-semibold text-brand-ink mb-1">
+                    <label htmlFor="prof-shop" className="ui-label">
                       Shop / closet name (optional)
                     </label>
                     <input
@@ -497,13 +556,13 @@ export function ProfilePage() {
                       value={shopName}
                       onChange={(e) => setShopName(e.target.value)}
                       placeholder="e.g. Madina Thrift Rack"
-                      className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2 text-sm text-brand-ink"
+                      className="ui-input"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label htmlFor="prof-bio" className="block text-xs font-semibold text-brand-ink mb-1">
+                  <label htmlFor="prof-bio" className="ui-label">
                     Short bio (optional)
                   </label>
                   <textarea
@@ -512,7 +571,7 @@ export function ProfilePage() {
                     value={bio}
                     onChange={(e) => setBio(e.target.value)}
                     placeholder="Share your sizing, pickup preferences, or closet style..."
-                    className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2 text-sm text-brand-ink"
+                    className="ui-input !min-h-[76px]"
                   />
                 </div>
 
@@ -530,7 +589,7 @@ export function ProfilePage() {
                 <button
                   type="submit"
                   disabled={profileSaving}
-                  className="min-h-[44px] inline-flex items-center justify-center gap-2 w-full py-2.5 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-sm font-semibold transition-colors cursor-pointer"
+                  className="ui-btn-primary w-full"
                 >
                   <Save className="w-4 h-4" aria-hidden="true" />
                   {profileSaving ? 'Saving profile…' : 'Save profile changes'}
@@ -545,7 +604,7 @@ export function ProfilePage() {
               <button
                 type="button"
                 onClick={retryProfileSync}
-                className="min-h-[44px] px-4 py-2 rounded-lg border border-brand-border text-sm font-semibold text-brand-ink hover:border-brand-green"
+                className="ui-btn-secondary !py-2"
               >
                 Try again
               </button>
@@ -561,7 +620,7 @@ export function ProfilePage() {
                     Sign in to edit your profile
                   </h2>
                   <p className="text-xs text-brand-muted mt-1 leading-relaxed">
-                    Sign in with Firebase to keep account access separate from browser demo data. Your saved addresses remain available as local checkout data.
+                    Sign in to sync your profile, messages, and seller listings across devices. Your saved addresses remain available locally for checkout.
                   </p>
                 </div>
               </div>
@@ -569,13 +628,13 @@ export function ProfilePage() {
               <div className="flex flex-wrap gap-2.5 pt-1">
                 <Link
                   to="/login"
-                  className="px-4 py-2.5 rounded-lg border border-brand-border bg-brand-cream text-xs font-semibold text-brand-ink hover:border-brand-green"
+                  className="ui-btn-primary !text-xs"
                 >
                   Sign in with email
                 </Link>
                 <Link
                   to="/register"
-                  className="px-4 py-2.5 rounded-lg border border-brand-border bg-brand-surface text-xs font-semibold text-brand-ink hover:border-brand-green"
+                  className="ui-btn-secondary !text-xs"
                 >
                   Create account
                 </Link>
@@ -585,21 +644,21 @@ export function ProfilePage() {
         </section>
 
         {/* Right: Saved Addresses */}
-        <section className="lg:col-span-6 bg-brand-surface border border-brand-border rounded-2xl p-5 sm:p-6 space-y-4">
+        <section className="lg:col-span-6 ui-card p-5 sm:p-6 space-y-4">
           <div className="flex items-center justify-between gap-3">
             <div>
               <h2 className="font-display font-bold text-lg text-brand-ink">
                 Saved addresses ({savedAddresses.length})
               </h2>
               <p className="text-xs text-brand-muted">
-                Save your home, campus hostel, or meetup landmarks for 1-click checkout.
+                Save your home, campus hostel, or meetup landmarks for fast checkout.
               </p>
             </div>
             {!addressFormOpen && (
               <button
                 type="button"
                 onClick={openNewAddressForm}
-                className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-xs font-semibold shrink-0 cursor-pointer"
+                className="ui-btn-primary !px-3.5 !py-2 !text-xs shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Add address
@@ -751,21 +810,13 @@ export function ProfilePage() {
           {/* Address Cards */}
           {savedAddresses.length === 0 ? (
             !addressFormOpen && (
-              <div className="rounded-xl border border-dashed border-brand-border bg-brand-cream/40 p-8 text-center space-y-2.5">
-                <MapPin className="w-6 h-6 text-brand-green mx-auto" />
-                <p className="font-display font-bold text-sm text-brand-ink">No saved addresses yet</p>
-                <p className="text-xs text-brand-muted max-w-xs mx-auto">
-                  Add a home, hostel, or pickup landmark to pre-fill checkout automatically.
-                </p>
-                <button
-                  type="button"
-                  onClick={openNewAddressForm}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-brand-border bg-brand-surface text-xs font-semibold text-brand-ink hover:border-brand-green cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5 text-brand-green" />
-                  Add first address
-                </button>
-              </div>
+              <EmptyStateCard
+                compact
+                icon={MapPin}
+                title="No saved addresses yet"
+                description="Add a home, hostel, or pickup landmark to pre-fill checkout automatically."
+                primaryAction={{ label: 'Add first address', onClick: openNewAddressForm }}
+              />
             )
           ) : (
             <div className="space-y-3">
@@ -784,10 +835,10 @@ export function ProfilePage() {
                         {addr.label}
                       </span>
                       {addr.isDefault && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-brand-green text-white text-[10px] font-bold">
-                          <Check className="w-2.5 h-2.5" />
+                        <StatusTag tone="success">
+                          <Check className="w-3 h-3 mr-1" aria-hidden="true" />
                           Default
-                        </span>
+                        </StatusTag>
                       )}
                     </div>
 
@@ -822,17 +873,17 @@ export function ProfilePage() {
                     </div>
                   </div>
 
-                  <p className="text-xs font-medium text-brand-ink">
+                  <p className="text-xs font-medium text-brand-ink break-anywhere">
                     {addr.recipientName} · <span className="tabular-nums">{addr.phone}</span>
                   </p>
-                  <p className="text-xs text-brand-muted flex items-start gap-1.5">
+                  <p className="text-xs text-brand-muted flex items-start gap-1.5 break-anywhere">
                     <MapPin className="w-3.5 h-3.5 text-brand-green shrink-0 mt-0.5" />
                     <span>
                       <strong className="text-brand-ink">{addr.location}:</strong> {addr.address}
                     </span>
                   </p>
                   {addr.instructions && (
-                    <p className="text-[11px] text-brand-muted">Note: {addr.instructions}</p>
+                    <p className="text-[11px] text-brand-muted break-anywhere">Note: {addr.instructions}</p>
                   )}
                 </div>
               ))}
@@ -841,9 +892,73 @@ export function ProfilePage() {
         </section>
       </div>
 
+      {/* Display, Accessibility & App Preferences */}
+      <section className="ui-card p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-brand-border">
+          <div>
+            <h2 className="type-h2 text-brand-ink">Display, Accessibility &amp; App</h2>
+            <p className="type-support text-brand-muted mt-0.5">
+              Customize your theme, reading comfort, or install THRIFTED on your phone.
+            </p>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="rounded-xl border border-brand-border bg-brand-cream/40 p-4 flex items-center justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
+              {isDark ? (
+                <Moon className="w-4 h-4 text-brand-green mt-0.5 shrink-0" aria-hidden="true" />
+              ) : (
+                <Sun className="w-4 h-4 text-brand-green mt-0.5 shrink-0" aria-hidden="true" />
+              )}
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-brand-ink">Theme appearance</p>
+                <p className="text-[11px] text-brand-muted">
+                  {isDark ? 'Dark theme active' : 'Light theme active'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="ui-btn-secondary !min-h-[38px] !px-3 !py-1.5 !text-xs shrink-0"
+            >
+              {isDark ? 'Use light' : 'Use dark'}
+            </button>
+          </div>
+
+          <div className="rounded-xl border border-brand-border bg-brand-cream/40 p-4 flex items-center justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
+              <Accessibility className="w-4 h-4 text-brand-green mt-0.5 shrink-0" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-brand-ink">Accessibility options</p>
+                <p className="text-[11px] text-brand-muted">Text size, high contrast &amp; motion</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={openAccessibilityModal}
+              className="ui-btn-secondary !min-h-[38px] !px-3 !py-1.5 !text-xs shrink-0"
+            >
+              Customize
+            </button>
+          </div>
+
+          <div className="rounded-xl border border-brand-border bg-brand-cream/40 p-4 space-y-2">
+            <div className="flex items-center gap-2">
+              <Smartphone className="w-4 h-4 text-brand-green shrink-0" aria-hidden="true" />
+              <p className="text-xs font-semibold text-brand-ink">THRIFTED on mobile</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <PWAInstallButton variant="compact" />
+              <AndroidApkDownloadLink variant="compact" label="Get APK" />
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Communication Preferences + Privacy & Data Controls */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <section className="lg:col-span-6 bg-brand-surface border border-brand-border rounded-2xl p-5 sm:p-6 space-y-4">
+        <section className="lg:col-span-6 ui-card p-5 sm:p-6 space-y-4">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-xl bg-brand-green-soft text-brand-green flex items-center justify-center shrink-0">
               <Bell className="w-5 h-5" aria-hidden="true" />
@@ -851,7 +966,7 @@ export function ProfilePage() {
             <div>
               <h2 className="type-h2 text-brand-ink">Communication preferences</h2>
               <p className="type-support text-brand-muted mt-0.5">
-                Stored locally in your browser. Promotional marketing stays off unless you actively opt in. No external emails or SMS are sent by this prototype.
+                Manage in-app alert preferences saved to this browser. Promotional updates remain off unless you opt in.
               </p>
             </div>
           </div>
@@ -864,9 +979,7 @@ export function ProfilePage() {
                   Order receipts, policy updates, and account actions (always active).
                 </p>
               </div>
-              <span className="px-2.5 py-1 rounded-md bg-brand-green-soft text-brand-green-dark text-[11px] font-bold shrink-0">
-                Always ON
-              </span>
+              <StatusTag tone="success">Always ON</StatusTag>
             </div>
 
             <div className="p-3.5 flex items-center justify-between gap-3">
@@ -950,7 +1063,7 @@ export function ProfilePage() {
           </div>
         </section>
 
-        <section className="lg:col-span-6 bg-brand-surface border border-brand-border rounded-2xl p-5 sm:p-6 space-y-4">
+        <section className="lg:col-span-6 ui-card p-5 sm:p-6 space-y-4">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-xl bg-brand-green-soft text-brand-green flex items-center justify-center shrink-0">
               <Cookie className="w-5 h-5" aria-hidden="true" />
@@ -958,7 +1071,7 @@ export function ProfilePage() {
             <div>
               <h2 className="type-h2 text-brand-ink">Privacy, cookie &amp; account data controls</h2>
               <p className="type-support text-brand-muted mt-0.5">
-                Review or withdraw optional storage consent, export your local prototype records, or erase personal profile data from this browser.
+                Review or withdraw optional storage consent, export your saved marketplace records, or clear local profile data from this browser.
               </p>
             </div>
           </div>
@@ -1060,7 +1173,7 @@ export function ProfilePage() {
                 This will sign you out and remove your local profile, saved addresses, cart, wishlist, and notification preferences from this browser.
               </p>
               <p className="text-xs text-brand-muted rounded-lg bg-brand-cream border border-brand-border p-3 leading-relaxed">
-                Real-world legal note: In a live production marketplace, certain completed transaction logs, dispute records, or fraud-prevention records may need to be retained for statutory accounting and safety periods.
+                Completed transaction logs, dispute records, or fraud-prevention records may be retained where required for accounting and safety compliance.
               </p>
               <div className="flex gap-2.5 pt-1">
                 <button

@@ -9,6 +9,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { getNotificationVisualMeta } from '../components/NotificationBellDropdown';
+import { EmptyStateCard, StatusTag } from '../components/ui/Primitives';
 import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { formatRelativeDate } from '../lib/format';
@@ -78,29 +79,14 @@ export function NotificationsPage() {
 
   if (catalogSource === 'supabase' && !firebaseUser) {
     return (
-      <div className="max-w-xl mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
-        <div className="w-12 h-12 rounded-xl bg-brand-green-soft text-brand-green flex items-center justify-center mx-auto">
-          <Bell className="w-6 h-6" aria-hidden="true" />
-        </div>
-        <h1 className="font-display font-bold text-2xl text-brand-ink">Notifications</h1>
-        <p className="text-sm text-brand-muted">
-          Sign in to receive real-time updates when buyers make offers, sellers counter, or COD
-          orders move through delivery.
-        </p>
-        <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-          <Link
-            to="/login?next=%2Fnotifications"
-            className="inline-flex items-center px-5 py-2.5 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-sm font-semibold transition-colors"
-          >
-            Sign in to view notifications
-          </Link>
-          <Link
-            to="/shop"
-            className="inline-flex items-center px-4 py-2.5 rounded-lg border border-brand-border bg-brand-surface text-sm font-semibold text-brand-ink hover:bg-brand-cream transition-colors"
-          >
-            Browse listings
-          </Link>
-        </div>
+      <div className="max-w-xl mx-auto px-4 sm:px-6 py-16">
+        <EmptyStateCard
+          icon={Bell}
+          title="Notifications"
+          description="Sign in to receive real-time updates when buyers make offers, sellers counter, or COD orders move through delivery."
+          primaryAction={{ label: 'Sign in to view notifications', to: '/login?next=%2Fnotifications' }}
+          secondaryAction={{ label: 'Browse listings', to: '/shop' }}
+        />
       </div>
     );
   }
@@ -145,16 +131,14 @@ export function NotificationsPage() {
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-6">
       {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-brand-border">
         <div className="space-y-1">
-          <div className="flex items-center gap-2.5">
-            <h1 className="font-display font-bold text-2xl sm:text-3xl text-brand-ink">
-              Notifications
-            </h1>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="type-h1">Notifications</h1>
             {unreadNotificationsCount > 0 && (
-              <span className="px-2.5 py-0.5 rounded-full bg-[#EF4444] text-white text-xs font-mono font-bold tabular-nums">
+              <StatusTag tone="danger" className="font-mono tabular-nums">
                 {unreadNotificationsCount} new
-              </span>
+              </StatusTag>
             )}
           </div>
           <p className="text-sm text-brand-muted">
@@ -295,34 +279,21 @@ export function NotificationsPage() {
 
       {/* Notification List */}
       {notificationsLoading && notifications.length === 0 ? (
-        <div className="rounded-2xl border border-brand-border bg-brand-surface p-10 text-center">
+        <div className="ui-card p-10 text-center">
           <p className="text-sm font-medium text-brand-muted">Loading notifications…</p>
         </div>
       ) : filteredNotifications.length === 0 ? (
-        <div className="rounded-2xl border border-brand-border bg-brand-surface p-10 text-center space-y-3">
-          <div className="w-12 h-12 rounded-xl bg-brand-cream text-brand-muted flex items-center justify-center mx-auto">
-            <Bell className="w-6 h-6" aria-hidden="true" />
-          </div>
-          <div className="space-y-1">
-            <h2 className="font-display font-bold text-lg text-brand-ink">
-              {filter === 'all' ? 'No notifications yet' : 'No matching notifications'}
-            </h2>
-            <p className="text-sm text-brand-muted max-w-md mx-auto">
-              {filter === 'all'
-                ? 'When you place a COD order or negotiate an offer on THRIFTED, real-time updates will show up here.'
-                : 'Try switching filters or clearing your unread view to see earlier activity.'}
-            </p>
-          </div>
-          <div className="pt-1">
-            <Link
-              to="/shop"
-              className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-xl bg-brand-green hover:bg-brand-green-dark text-white text-xs font-semibold transition-colors"
-            >
-              Browse listings
-              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-            </Link>
-          </div>
-        </div>
+        <EmptyStateCard
+          icon={Bell}
+          title={filter === 'all' ? 'No notifications yet' : 'No matching notifications'}
+          description={
+            filter === 'all'
+              ? 'When you place a COD order or negotiate an offer on THRIFTED, real-time updates will show up here.'
+              : 'Try switching filters or clearing your unread view to see earlier activity.'
+          }
+          primaryAction={{ label: 'Browse listings', to: '/shop' }}
+          tone="neutral"
+        />
       ) : (
         <ul className="space-y-3">
           {filteredNotifications.map((item) => {
@@ -331,7 +302,7 @@ export function NotificationsPage() {
             return (
               <li
                 key={item.id}
-                className={`rounded-2xl border transition-colors ${
+                className={`rounded-xl border transition-colors ${
                   item.isRead
                     ? 'border-brand-border bg-brand-surface'
                     : 'border-brand-green/45 bg-brand-green-soft/35 dark:bg-brand-green-soft/20'
@@ -351,25 +322,20 @@ export function NotificationsPage() {
                     <div className="flex-1 min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         {!item.isRead && (
-                          <span
-                            aria-label="Unread notification"
-                            className="w-2.5 h-2.5 rounded-full bg-[#EF4444] shrink-0"
-                          />
+                          <StatusTag tone="brand">New</StatusTag>
                         )}
-                        <h2 className="font-display font-bold text-sm sm:text-base text-brand-ink group-hover:text-brand-green transition-colors">
+                        <h2 className="font-display font-bold text-sm sm:text-base text-brand-ink group-hover:text-brand-green transition-colors break-anywhere">
                           {item.title}
                         </h2>
-                        <span className="px-2 py-0.5 rounded-md bg-brand-cream border border-brand-border text-[11px] font-semibold text-brand-muted">
-                          {roleBadgeLabel(item.recipientRole)}
-                        </span>
+                        <StatusTag tone="neutral">{roleBadgeLabel(item.recipientRole)}</StatusTag>
                       </div>
 
-                      <p className="text-sm text-brand-muted leading-relaxed">{item.message}</p>
+                      <p className="text-sm text-brand-muted leading-relaxed break-anywhere">{item.message}</p>
 
                       <div className="flex flex-wrap items-center gap-3 pt-0.5 text-xs text-brand-muted/85">
                         <span>{formatRelativeDate(item.createdAt)}</span>
                         {item.entityRef && (
-                          <span className="font-mono text-[11px] text-brand-ink/80">
+                          <span className="font-mono text-[11px] text-brand-ink/80 break-anywhere">
                             Ref: {item.entityRef}
                           </span>
                         )}

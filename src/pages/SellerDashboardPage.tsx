@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Eye, Handshake, Info, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import { Check, Eye, Handshake, Info, Lock, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 import { DEMO_SELLER_ID, useMarketplace } from '../context/MarketplaceContext';
 import { formatCedi, formatRelativeDate } from '../lib/format';
@@ -7,7 +7,10 @@ import { getOfferTurnDescriptor } from '../lib/marketplaceRules';
 import { Link } from '../lib/router';
 import { getSwatchLabel } from '../lib/swatches';
 import { ProductMedia } from '../components/ProductMedia';
+import { EmptyStateCard, PageHeader, StatusTag } from '../components/ui/Primitives';
 import { SellerOrdersPanel } from './SupabaseOrdersPages';
+
+type DashboardTab = 'all' | 'offers' | 'listings' | 'orders';
 
 export function SellerDashboardPage() {
   const {
@@ -36,36 +39,26 @@ export function SellerDashboardPage() {
   const [busyListingId, setBusyListingId] = useState<string | null>(null);
   const [busyOfferId, setBusyOfferId] = useState<string | null>(null);
   const [listingActionError, setListingActionError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<DashboardTab>('all');
 
   if (catalogSource === 'supabase' && authLoading) {
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-16 text-center">
-        <p className="text-sm font-medium text-brand-muted">Loading your seller portal...</p>
+        <p role="status" className="text-sm font-medium text-brand-muted">Loading your seller portal...</p>
       </div>
     );
   }
 
   if (catalogSource === 'supabase' && !firebaseUser) {
     return (
-      <div className="max-w-xl mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
-        <h1 className="font-display font-bold text-2xl text-brand-ink">Seller Dashboard</h1>
-        <p className="text-sm text-brand-muted">
-          Sign in to publish items, upload garment photos, and manage your persistent marketplace listings.
-        </p>
-        <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-          <Link
-            to="/login?next=%2Fseller%2Fdashboard"
-            className="inline-flex items-center px-5 py-2.5 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-sm font-semibold transition-colors"
-          >
-            Sign in to seller portal
-          </Link>
-          <Link
-            to="/sell"
-            className="inline-flex items-center px-4 py-2.5 rounded-lg border border-brand-border bg-brand-surface text-sm font-semibold text-brand-ink hover:bg-brand-cream transition-colors"
-          >
-            Learn about selling
-          </Link>
-        </div>
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-14">
+        <EmptyStateCard
+          icon={Lock}
+          title="Seller Dashboard"
+          description="Sign in to publish items, upload garment photos, and manage your persistent marketplace listings."
+          primaryAction={{ label: 'Sign in to seller portal', to: '/login?next=%2Fseller%2Fdashboard' }}
+          secondaryAction={{ label: 'Learn about selling', to: '/sell' }}
+        />
       </div>
     );
   }
@@ -160,45 +153,35 @@ export function SellerDashboardPage() {
       : user?.shopName || 'Madina Thrift Rack';
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-8">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold text-brand-green">
-            {shopHeading} · Seller Portal
-          </p>
-          <h1 className="font-display font-bold text-2xl sm:text-3xl text-brand-ink mt-0.5">
-            Seller Dashboard
-          </h1>
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Link
-            to="/offers"
-            className="min-h-[44px] sm:min-h-0 inline-flex items-center px-4 py-2.5 rounded-lg border border-brand-border bg-brand-surface text-sm font-semibold text-brand-ink hover:bg-brand-cream transition-colors"
-          >
-            Buyer Offers view
-          </Link>
-          <Link
-            to="/seller/add"
-            className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-sm font-semibold transition-colors"
-          >
-            <Plus className="w-4 h-4" aria-hidden="true" />
-            Add product
-          </Link>
-        </div>
-      </div>
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      <PageHeader
+        eyebrow={`${shopHeading} · Seller Portal`}
+        title="Seller Dashboard"
+        subtitle="Manage your listings, respond to buyer price offers, and fulfill incoming orders."
+        actions={
+          <>
+            <Link to="/offers" className="ui-btn-secondary !text-xs">
+              Buyer Offers view
+            </Link>
+            <Link to="/seller/add" className="ui-btn-primary !text-xs">
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              Add product
+            </Link>
+          </>
+        }
+      />
 
-      {/* Accurate Persistence & Simulated Metrics Disclosure */}
-      <div className="rounded-xl bg-brand-stone border border-brand-border p-3.5 flex items-start gap-2.5 text-xs sm:text-sm text-brand-ink">
-        <Info className="w-4 h-4 text-brand-green shrink-0 mt-0.5" />
+      {/* Workspace Scope Notice */}
+      <div className="rounded-xl bg-brand-stone/60 border border-brand-border p-3.5 flex items-start gap-2.5 text-xs sm:text-sm text-brand-ink">
+        <Info className="w-4 h-4 text-brand-green shrink-0 mt-0.5" aria-hidden="true" />
         <p>
           {catalogSource === 'supabase' ? (
             <>
-              <strong>Live Listings, Offers + COD Orders:</strong> Listings, product photos, buyer/seller offers, and order fulfilment are saved persistently to Supabase. Summary KPI earnings above remain local previews. All listings remain subject to our{' '}
+              <strong>Live Listings, Offers &amp; Orders:</strong> Listings, garment photos, negotiations, and COD order fulfilment sync directly to your account. All listings remain subject to our{' '}
             </>
           ) : (
             <>
-              <strong>Simulated Seller Workspace:</strong> Earnings, orders, and incoming offers below operate on local browser demo data. All listings remain subject to our{' '}
+              <strong>Local Demo Workspace:</strong> Earnings, orders, and incoming offers operate on browser demo data. All listings remain subject to our{' '}
             </>
           )}
           <Link to="/seller-policy" className="font-semibold text-brand-green hover:underline">
@@ -214,34 +197,73 @@ export function SellerDashboardPage() {
 
       {/* 4 KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-brand-surface border border-brand-border rounded-xl p-4 sm:p-5">
+        <div className="ui-card p-4 sm:p-5">
           <p className="text-xs text-brand-muted">Total listings</p>
           <p className="font-display font-extrabold text-2xl sm:text-3xl text-brand-ink tabular-nums mt-1">
             {sellerProducts.length}
           </p>
         </div>
-        <div className="bg-brand-surface border border-brand-border rounded-xl p-4 sm:p-5">
-          <p className="text-xs text-brand-muted">Active listings</p>
+        <div className="ui-card p-4 sm:p-5">
+          <p className="text-xs text-brand-muted">Active stock</p>
           <p className="font-display font-extrabold text-2xl sm:text-3xl text-brand-green tabular-nums mt-1">
             {activeListingsCount}
           </p>
         </div>
-        <div className="bg-brand-surface border border-brand-border rounded-xl p-4 sm:p-5">
-          <p className="text-xs text-brand-muted">Products sold (Simulated)</p>
+        <div className="ui-card p-4 sm:p-5">
+          <p className="text-xs text-brand-muted">
+            {catalogSource === 'supabase' ? 'Items fulfilled' : 'Items sold (local)'}
+          </p>
           <p className="font-display font-extrabold text-2xl sm:text-3xl text-brand-ink tabular-nums mt-1">
             {totalProductsSold}
           </p>
         </div>
-        <div className="bg-brand-surface border border-brand-border rounded-xl p-4 sm:p-5">
-          <p className="text-xs text-brand-muted">Simulated earnings</p>
+        <div className="ui-card p-4 sm:p-5">
+          <p className="text-xs text-brand-muted">
+            {catalogSource === 'supabase' ? 'Est. sales volume' : 'Order volume (local)'}
+          </p>
           <p className="font-display font-extrabold text-2xl sm:text-3xl text-brand-ink tabular-nums mt-1">
             {formatCedi(simulatedEarnings)}
           </p>
         </div>
       </div>
 
+      {/* Workspace Section Tabs */}
+      <div
+        role="tablist"
+        aria-label="Seller workspace sections"
+        className="flex items-center gap-1 p-1 rounded-xl bg-brand-cream border border-brand-border overflow-x-auto no-scrollbar"
+      >
+        {(
+          [
+            { id: 'all', label: 'Overview' },
+            { id: 'offers', label: `Offers (${sortedOffers.length})` },
+            { id: 'listings', label: `Listings (${sellerProducts.length})` },
+            { id: 'orders', label: 'Orders' },
+          ] as const
+        ).map((tab) => {
+          const selected = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => setActiveTab(tab.id)}
+              className={`min-h-[40px] px-4 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                selected
+                  ? 'bg-brand-surface text-brand-ink border border-brand-border shadow-xs'
+                  : 'text-brand-muted hover:text-brand-ink'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
       {/* OFFERS SECTION (Core Negotiation Management) */}
-      <section id="seller-offers" className="bg-brand-surface border border-brand-border rounded-xl overflow-hidden">
+      {(activeTab === 'all' || activeTab === 'offers') && (
+      <section id="seller-offers" className="ui-card overflow-hidden">
         <div className="p-5 border-b border-brand-border flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
             <Handshake className="w-5 h-5 text-brand-green" />
@@ -325,21 +347,19 @@ export function SellerDashboardPage() {
                       )}
                       <div className="min-w-0 space-y-1">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                          <StatusTag
+                            tone={
                               offer.status === 'Accepted'
-                                ? 'bg-brand-green-soft text-brand-green-dark'
+                                ? 'success'
                                 : offer.status === 'Pending' || offer.status === 'Countered'
-                                  ? 'bg-brand-orange/15 text-brand-ink'
-                                  : 'bg-brand-stone text-brand-muted'
-                            }`}
+                                  ? 'warning'
+                                  : 'neutral'
+                            }
                           >
                             {offer.status}
-                          </span>
+                          </StatusTag>
                           {canRespond && awaitingSellerTurn && (
-                            <span className="px-2 py-0.5 rounded bg-brand-green-soft text-brand-green-dark text-[11px] font-bold">
-                              Your turn to respond
-                            </span>
+                            <StatusTag tone="brand">Your turn to respond</StatusTag>
                           )}
                           {offer.optimistic && (
                             <span className="text-[11px] font-semibold text-brand-muted">
@@ -353,7 +373,7 @@ export function SellerDashboardPage() {
                         </div>
                         <Link
                           to={product ? `/product/${product.id}` : '/'}
-                          className="font-display font-semibold text-sm text-brand-ink hover:text-brand-green block truncate"
+                          className="font-display font-semibold text-sm text-brand-ink hover:text-brand-green block break-anywhere"
                         >
                           {product?.title || offer.productTitle || 'Listing unavailable'}
                         </Link>
@@ -481,7 +501,7 @@ export function SellerDashboardPage() {
                   <div className="bg-brand-cream/50 rounded-lg px-3 py-2 space-y-1 text-xs">
                     {offer.history.map((ev) => (
                       <div key={ev.id} className="flex items-start justify-between gap-3">
-                        <span className="text-brand-ink">
+                        <span className="text-brand-ink break-anywhere">
                           <strong className="capitalize">{ev.actor}</strong> {ev.action}{' '}
                           <strong className="tabular-nums">{formatCedi(ev.amount)}</strong>
                           {ev.message ? ` — “${ev.message}”` : ''}
@@ -498,9 +518,11 @@ export function SellerDashboardPage() {
           </div>
         )}
       </section>
+      )}
 
       {/* Product Management */}
-      <section className="bg-brand-surface border border-brand-border rounded-xl overflow-hidden">
+      {(activeTab === 'all' || activeTab === 'listings') && (
+      <section className="ui-card overflow-hidden">
         <div className="p-5 border-b border-brand-border flex items-center justify-between gap-4">
           <div>
             <h2 className="font-display font-bold text-lg text-brand-ink">Manage listings</h2>
@@ -575,7 +597,7 @@ export function SellerDashboardPage() {
                     <div className="min-w-0">
                       <Link
                         to={`/product/${item.id}`}
-                        className="font-display font-semibold text-sm text-brand-ink hover:text-brand-green truncate block"
+                        className="font-display font-semibold text-sm text-brand-ink hover:text-brand-green break-anywhere block"
                       >
                         {item.title}
                       </Link>
@@ -603,15 +625,9 @@ export function SellerDashboardPage() {
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                    <span
-                      className={`text-xs font-semibold px-2.5 py-1 rounded ${
-                        isAvailable
-                          ? 'bg-brand-green-soft text-brand-green-dark'
-                          : 'bg-brand-stone text-brand-muted'
-                      }`}
-                    >
+                    <StatusTag tone={isAvailable ? 'success' : 'neutral'}>
                       {isAvailable ? `Active (${item.stock})` : 'Sold out'}
-                    </span>
+                    </StatusTag>
 
                     <Link
                       to={`/seller/edit/${item.id}`}
@@ -660,55 +676,58 @@ export function SellerDashboardPage() {
           </div>
         )}
       </section>
+      )}
 
-      {catalogSource === 'supabase' ? (
-        <SellerOrdersPanel />
-      ) : (
-      /* Recent Orders */
-      <section className="bg-brand-surface border border-brand-border rounded-xl overflow-hidden">
-        <div className="p-5 border-b border-brand-border">
-          <h2 className="font-display font-bold text-lg text-brand-ink">Recent orders (Simulated)</h2>
-          <p className="text-xs text-brand-muted mt-0.5">
-            Orders submitted via checkout appear here automatically
-          </p>
-        </div>
+      {(activeTab === 'all' || activeTab === 'orders') && (
+        catalogSource === 'supabase' ? (
+          <SellerOrdersPanel />
+        ) : (
+        /* Recent Orders */
+        <section className="ui-card overflow-hidden">
+          <div className="p-5 border-b border-brand-border">
+            <h2 className="font-display font-bold text-lg text-brand-ink">Recent orders (local)</h2>
+            <p className="text-xs text-brand-muted mt-0.5">
+              Orders submitted via checkout appear here automatically
+            </p>
+          </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-brand-cream text-xs text-brand-muted border-b border-brand-border">
-              <tr>
-                <th className="py-3 px-4 font-semibold">Reference</th>
-                <th className="py-3 px-4 font-semibold">Buyer</th>
-                <th className="py-3 px-4 font-semibold">Location</th>
-                <th className="py-3 px-4 font-semibold">Payment</th>
-                <th className="py-3 px-4 font-semibold">Status</th>
-                <th className="py-3 px-4 font-semibold text-right">Total</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-brand-border">
-              {orders.map((order) => (
-                <tr key={order.reference} className="hover:bg-brand-cream/40">
-                  <td className="py-3 px-4 font-mono text-xs font-semibold text-brand-green">
-                    <Link to={`/order-confirmation/${encodeURIComponent(order.reference)}`} className="hover:underline">
-                      {order.reference}
-                    </Link>
-                  </td>
-                  <td className="py-3 px-4 text-brand-ink">
-                    <p className="font-medium">{order.customerName}</p>
-                    <p className="text-xs text-brand-muted">{formatRelativeDate(order.createdAt)}</p>
-                  </td>
-                  <td className="py-3 px-4 text-brand-muted">{order.deliveryLocation}</td>
-                  <td className="py-3 px-4 text-brand-muted">{order.paymentMethod}</td>
-                  <td className="py-3 px-4 text-xs font-semibold text-brand-ink">{order.status}</td>
-                  <td className="py-3 px-4 text-right font-semibold text-brand-ink tabular-nums">
-                    {formatCedi(order.total)}
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-brand-cream text-xs text-brand-muted border-b border-brand-border">
+                <tr>
+                  <th className="py-3 px-4 font-semibold">Reference</th>
+                  <th className="py-3 px-4 font-semibold">Buyer</th>
+                  <th className="py-3 px-4 font-semibold">Location</th>
+                  <th className="py-3 px-4 font-semibold">Payment</th>
+                  <th className="py-3 px-4 font-semibold">Status</th>
+                  <th className="py-3 px-4 font-semibold text-right">Total</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+              </thead>
+              <tbody className="divide-y divide-brand-border">
+                {orders.map((order) => (
+                  <tr key={order.reference} className="hover:bg-brand-cream/40">
+                    <td className="py-3 px-4 font-mono text-xs font-semibold text-brand-green">
+                      <Link to={`/order-confirmation/${encodeURIComponent(order.reference)}`} className="hover:underline">
+                        {order.reference}
+                      </Link>
+                    </td>
+                    <td className="py-3 px-4 text-brand-ink">
+                      <p className="font-medium">{order.customerName}</p>
+                      <p className="text-xs text-brand-muted">{formatRelativeDate(order.createdAt)}</p>
+                    </td>
+                    <td className="py-3 px-4 text-brand-muted">{order.deliveryLocation}</td>
+                    <td className="py-3 px-4 text-brand-muted">{order.paymentMethod}</td>
+                    <td className="py-3 px-4 text-xs font-semibold text-brand-ink">{order.status}</td>
+                    <td className="py-3 px-4 text-right font-semibold text-brand-ink tabular-nums">
+                      {formatCedi(order.total)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+        )
       )}
     </div>
   );

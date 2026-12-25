@@ -391,7 +391,7 @@ export function AdminProductForm({
       {submitError && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-brand-danger flex items-start gap-2.5"
+          className="rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 px-4 py-3 text-sm text-brand-danger flex items-start gap-2.5"
         >
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
           <span>{submitError}</span>
@@ -745,7 +745,7 @@ export function AdminProductForm({
                 financials.grossProfitPesewas < 0
                   ? 'text-brand-danger'
                   : financials.grossProfitPesewas > 0
-                    ? 'text-emerald-700'
+                    ? 'text-emerald-700 dark:text-emerald-400'
                     : 'text-brand-ink'
               }`}
             >
@@ -799,10 +799,10 @@ export function AdminProductForm({
         </div>
 
         {!canUploadNewImages && (
-          <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-xs text-amber-900">
+          <div className="rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 px-4 py-2.5 text-xs text-amber-900 dark:text-amber-200">
             This listing belongs to seller UID{' '}
             <code className="font-mono">{editingItem?.sellerId}</code>. You can reorder or remove
-            existing images, while new uploads are restricted to the listing owner&apos;s Firebase UID.
+            existing images, while new uploads are restricted to the listing owner&apos;s account.
           </div>
         )}
 
@@ -825,7 +825,7 @@ export function AdminProductForm({
         {imageError && (
           <div
             role="alert"
-            className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-brand-danger flex items-center gap-2"
+            className="rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 px-3.5 py-2.5 text-xs text-brand-danger flex items-center gap-2"
           >
             <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>{imageError}</span>

@@ -30,6 +30,7 @@ import { ProductMedia } from '../components/ProductMedia';
 import { RecentlyViewedShelf } from '../components/RecentlyViewedShelf';
 import { ReportModal, ReportTarget } from '../components/ReportModal';
 import { ReviewModal } from '../components/ReviewModal';
+import { EmptyStateCard } from '../components/ui/Primitives';
 
 const PhotoGalleryModal = lazy(() => import('../components/PhotoGalleryModal'));
 
@@ -125,25 +126,24 @@ export function ProductDetailPage({ productId }: { productId: string }) {
 
   if (!product && catalogLoading) {
     return (
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-16 text-center space-y-3">
-        <p className="text-sm font-medium text-brand-muted">Loading listing details...</p>
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-16">
+        <div className="rounded-xl bg-brand-surface border border-brand-border p-10 text-center space-y-2 animate-pulse">
+          <div className="h-5 w-44 rounded bg-brand-stone mx-auto" />
+          <p className="text-sm font-medium text-brand-muted">Loading listing details...</p>
+        </div>
       </div>
     );
   }
 
   if (!product) {
     return (
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
-        <h1 className="font-display font-bold text-2xl text-brand-ink">Item not found</h1>
-        <p className="text-sm text-brand-muted">
-          This listing may have been removed or is no longer available.
-        </p>
-        <Link
-          to="/"
-          className="inline-flex items-center px-5 py-2.5 rounded-lg bg-brand-green text-white text-sm font-semibold"
-        >
-          Back to marketplace
-        </Link>
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-16">
+        <EmptyStateCard
+          icon={ShoppingBag}
+          title="Item not found"
+          description="This listing may have been removed or is no longer available."
+          primaryAction={{ label: 'Browse marketplace', to: '/shop' }}
+        />
       </div>
     );
   }
@@ -193,21 +193,23 @@ export function ProductDetailPage({ productId }: { productId: string }) {
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 md:py-8 space-y-12">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 md:py-8 space-y-10">
       {/* Breadcrumb */}
       <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs text-brand-muted flex-wrap">
         <Link to="/" className="hover:text-brand-green">
-          Marketplace
+          Home
         </Link>
         <span aria-hidden="true">/</span>
         <Link
-          to={`/?category=${encodeURIComponent(product.category)}`}
+          to={`/shop?category=${encodeURIComponent(product.category)}`}
           className="hover:text-brand-green"
         >
           {product.category}
         </Link>
         <span aria-hidden="true">/</span>
-        <span className="text-brand-ink font-medium truncate max-w-[220px]">{product.title}</span>
+        <span className="text-brand-ink font-medium truncate max-w-[220px] sm:max-w-xs break-anywhere">
+          {product.title}
+        </span>
       </nav>
 
       {/* Main Two-Column PDP */}
@@ -305,9 +307,9 @@ export function ProductDetailPage({ productId }: { productId: string }) {
           )}
         </div>
 
-        {/* Right: Elevated Vintage Garment-Tag Purchase Card */}
-        <div className="lg:col-span-5 bg-brand-surface border border-brand-border rounded-xl p-5 sm:p-6 space-y-5 lg:sticky lg:top-24 shadow-xs">
-          <div className="space-y-2">
+        {/* Right: Clean Conversion-Ordered Purchase Column */}
+        <div className="lg:col-span-5 bg-brand-surface border border-brand-border rounded-xl p-5 sm:p-6 space-y-5 lg:sticky lg:top-24 shadow-xs min-w-0">
+          <div className="space-y-2.5">
             <div className="flex items-center gap-2 text-xs text-brand-muted flex-wrap">
               <ConditionBadge grade={resolveProductConditionGrade(product)} showMeter size="sm" />
               <span aria-hidden="true">·</span>
@@ -318,11 +320,11 @@ export function ProductDetailPage({ productId }: { productId: string }) {
               <span>Listed {formatRelativeDate(product.createdAt)}</span>
             </div>
 
-            <h1 className="font-display font-bold text-2xl sm:text-3xl text-brand-ink leading-tight">
+            <h1 className="font-display font-bold text-2xl sm:text-[1.75rem] text-brand-ink leading-tight break-anywhere">
               {product.title}
             </h1>
 
-            <div className="flex items-baseline gap-3 pt-1 flex-wrap">
+            <div className="flex items-baseline gap-3 pt-0.5 flex-wrap">
               <span className="font-display font-bold text-2xl sm:text-3xl text-brand-ink tabular-nums">
                 {formatCedi(hasAgreedOffer ? buyerOffer.agreedPrice! : product.price)}
               </span>
@@ -343,14 +345,8 @@ export function ProductDetailPage({ productId }: { productId: string }) {
             </div>
           </div>
 
-          {/* Visual 4-Tier Cloth Condition Scale (Thrift -> Worn -> Slight use -> Minted) */}
-          <ConditionScaleCard
-            grade={resolveProductConditionGrade(product)}
-            defectNote={product.defects}
-          />
-
           {/* Key Specs */}
-          <div className="py-3.5 border-y border-brand-border">
+          <div className="py-3 border-y border-brand-border">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
               <div>
                 <p className="text-xs text-brand-muted">Size</p>
@@ -479,7 +475,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                 type="button"
                 disabled={isSoldOut || reservedForOther || remainingAddable === 0}
                 onClick={() => addToCart(product.id, selectedQty)}
-                className="min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-lg bg-brand-green hover:bg-brand-green-dark disabled:bg-brand-border disabled:text-brand-muted text-white text-sm font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed"
+                className="min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-lg bg-brand-green hover:bg-brand-green-dark disabled:bg-[#E7E5E4] disabled:text-[#57534E] disabled:border disabled:border-[#D6D3D1] dark:disabled:bg-[#282B3B] dark:disabled:text-[#CBD5E1] dark:disabled:border-[#41475E] text-white text-sm font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed"
               >
                 <ShoppingBag className="w-4 h-4" aria-hidden="true" />
                 {isSoldOut
@@ -548,16 +544,18 @@ export function ProductDetailPage({ productId }: { productId: string }) {
             )}
           </div>
 
+          {/* Visual 4-Tier Cloth Condition Scale */}
+          <ConditionScaleCard
+            grade={resolveProductConditionGrade(product)}
+            defectNote={product.defects}
+          />
+
           {/* Description */}
-          <div className="space-y-2 pt-2">
+          <div className="space-y-2 pt-1">
             <h2 className="font-display font-semibold text-sm text-brand-ink">Item description</h2>
-            <p className="text-sm text-brand-muted leading-relaxed">{product.description}</p>
-            {product.defects && (
-              <div className="rounded-lg bg-brand-cream border border-brand-border p-3 text-xs">
-                <p className="font-semibold text-brand-ink">Known defects / wear notes</p>
-                <p className="text-brand-muted mt-0.5">{product.defects}</p>
-              </div>
-            )}
+            <p className="text-sm text-brand-muted leading-relaxed break-anywhere">
+              {product.description}
+            </p>
             {product.garmentArt.fabricNote && (
               <p className="text-xs text-brand-muted pt-1">Material: {product.garmentArt.fabricNote}</p>
             )}
@@ -570,7 +568,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
               <div>
                 <p className="font-semibold text-brand-ink">{product.deliveryOption}</p>
                 <p className="text-brand-muted mt-0.5">
-                  Item is in <strong className="text-brand-ink">{product.location}</strong>. Illustrative rider delivery is GH₵ 25 (free over GH₵ 350).
+                  Item is in <strong className="text-brand-ink">{product.location}</strong>. Standard rider delivery is GH₵ 25 (free over GH₵ 350).
                 </p>
               </div>
             </div>
@@ -696,10 +694,10 @@ export function ProductDetailPage({ productId }: { productId: string }) {
             </h2>
             <p className="text-xs text-brand-muted mt-0.5">
               {seller && sellerRatingSummary && sellerRatingSummary.average !== null
-                ? `${sellerRatingSummary.average.toFixed(1)} ★ average across ${sellerRatingSummary.count} local ${
+                ? `${sellerRatingSummary.average.toFixed(1)} ★ average across ${sellerRatingSummary.count} ${
                     sellerRatingSummary.count === 1 ? 'review' : 'reviews'
                   } for ${seller.shopName}`
-                : 'Reviews unlock on delivered demo orders in your browser.'}
+                : 'Buyer reviews appear here once delivered orders are marked received.'}
             </p>
           </div>
 
@@ -848,6 +846,52 @@ export function ProductDetailPage({ productId }: { productId: string }) {
       )}
 
       <ReportModal target={reportTarget} onClose={() => setReportTarget(null)} />
+
+      {/* Mobile Sticky Bottom Conversion Bar (single fixed bar on PDP; <12% of mobile viewport) */}
+      <div className="md:hidden fixed bottom-0 inset-x-0 z-35 bg-brand-surface/95 backdrop-blur-md border-t border-brand-border px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-6px_20px_rgba(22,21,28,0.08)]">
+        <div className="flex items-center justify-between gap-2.5">
+          <div className="min-w-0">
+            <p className="font-display font-bold text-base text-brand-ink tabular-nums leading-tight truncate">
+              {formatCedi(hasAgreedOffer ? buyerOffer!.agreedPrice! : product.price)}
+            </p>
+            <p className="text-[11px] text-brand-muted truncate">
+              {isSoldOut
+                ? 'Sold out'
+                : reservedForOther
+                  ? 'Reserved'
+                  : hasAgreedOffer
+                    ? 'Agreed offer'
+                    : `Size ${product.size} · ${resolveProductConditionGrade(product)}`}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {product.negotiable && !isSoldOut && !reservedForOther && !hasAgreedOffer && !isOwnListing && (
+              <button
+                type="button"
+                onClick={() => openOfferModal(product.id)}
+                className="min-h-[42px] px-3.5 rounded-lg border border-brand-green text-brand-green text-xs font-bold whitespace-nowrap cursor-pointer"
+              >
+                Offer
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={isSoldOut || reservedForOther || remainingAddable === 0}
+              onClick={() => addToCart(product.id, selectedQty)}
+              className="min-h-[42px] px-4 rounded-lg bg-brand-green hover:bg-brand-green-dark disabled:bg-[#E7E5E4] disabled:text-[#57534E] disabled:border disabled:border-[#D6D3D1] dark:disabled:bg-[#282B3B] dark:disabled:text-[#CBD5E1] dark:disabled:border-[#41475E] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+            >
+              <ShoppingBag className="w-3.5 h-3.5" aria-hidden="true" />
+              {isSoldOut
+                ? 'Sold out'
+                : reservedForOther
+                  ? 'Reserved'
+                  : remainingAddable === 0
+                    ? 'In cart'
+                    : 'Add to cart'}
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

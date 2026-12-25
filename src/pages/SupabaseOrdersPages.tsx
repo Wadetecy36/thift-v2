@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowRight, CheckCircle2, MapPin, Package, Receipt } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Lock, MapPin, Package, Receipt } from 'lucide-react';
 import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { formatCedi, formatRelativeDate } from '../lib/format';
@@ -7,6 +7,7 @@ import { getFirebaseAuth } from '../lib/firebase/client';
 import { createRealtimePollingController } from '../lib/realtime/backoff';
 import { realtimeDiagnostics } from '../lib/realtime/diagnostics';
 import { Link } from '../lib/router';
+import { EmptyStateCard, PageHeader, StatusTag } from '../components/ui/Primitives';
 import type { RealtimeSubscriptionStatus } from '../lib/supabase/notifications';
 import {
   applyOptimisticOrderStatus,
@@ -41,23 +42,21 @@ function statusLabel(status: string): string {
     : status;
 }
 
-function statusStyle(status: string): string {
-  if (status === 'delivered') return 'bg-brand-green-soft text-brand-green-dark';
-  if (status === 'cancelled') return 'bg-brand-stone text-brand-muted';
-  return 'bg-brand-yellow/35 text-brand-ink';
+function statusTone(status: string): 'success' | 'neutral' | 'warning' {
+  if (status === 'delivered') return 'success';
+  if (status === 'cancelled') return 'neutral';
+  return 'warning';
 }
 
 function SignInPrompt({ title }: { title: string }) {
   return (
-    <div className="max-w-2xl mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
-      <h1 className="font-display font-bold text-2xl text-brand-ink">{title}</h1>
-      <p className="text-sm text-brand-muted">Sign in with your THRIFTED account to continue.</p>
-      <Link
-        to="/login"
-        className="inline-flex items-center px-5 py-2.5 rounded-lg bg-brand-green text-white text-sm font-semibold"
-      >
-        Sign in
-      </Link>
+    <div className="max-w-2xl mx-auto px-4 sm:px-6 py-16">
+      <EmptyStateCard
+        icon={Lock}
+        title={title}
+        description="Sign in with your THRIFTED account to continue."
+        primaryAction={{ label: 'Sign in', to: '/login' }}
+      />
     </div>
   );
 }
@@ -71,13 +70,13 @@ function OrderLineItems({ order }: { order: CustomerOrder }) {
     <div className="divide-y divide-brand-border border border-brand-border rounded-lg">
       {order.order_items.map((item) => (
         <div key={item.id} className="px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-sm">
-          <div>
-            <p className="font-semibold text-brand-ink">{item.product_name}</p>
+          <div className="min-w-0">
+            <p className="font-semibold text-brand-ink break-anywhere">{item.product_name}</p>
             <p className="text-xs text-brand-muted">
               Qty {item.quantity} · {formatCedi(item.unit_price_pesewas / 100)} each
             </p>
           </div>
-          <div className="text-right">
+          <div className="text-right shrink-0">
             <span className="font-semibold text-brand-ink tabular-nums">
               {formatCedi(item.line_total_pesewas / 100)}
             </span>
@@ -256,7 +255,7 @@ export function SellerOrdersPanel() {
   };
 
   return (
-    <section className="bg-brand-surface border border-brand-border rounded-xl overflow-hidden">
+    <section className="ui-card overflow-hidden">
       <div className="p-5 border-b border-brand-border">
         <h2 className="font-display font-bold text-lg text-brand-ink">Live COD orders</h2>
         <p className="text-xs text-brand-muted mt-0.5">
@@ -289,19 +288,19 @@ export function SellerOrdersPanel() {
             return (
               <article key={order.id} className="p-4 sm:p-5 space-y-3">
                 <div className="flex flex-wrap justify-between gap-3">
-                  <div>
+                  <div className="min-w-0">
                     <p className="font-mono text-xs font-bold text-brand-green">{order.order_reference}</p>
-                    <p className="text-xs text-brand-muted mt-1">
+                    <p className="text-xs text-brand-muted mt-1 break-anywhere">
                       {order.customer_name} · {order.customer_phone}
                     </p>
-                    <p className="text-xs text-brand-muted">
+                    <p className="text-xs text-brand-muted break-anywhere">
                       {order.delivery_location}: {order.delivery_address}
                     </p>
                   </div>
-                  <div className="text-right">
-                    <span className={`px-2 py-1 rounded text-xs font-semibold ${statusStyle(order.status)}`}>
+                  <div className="text-right shrink-0">
+                    <StatusTag tone={statusTone(order.status)}>
                       Order {formatStatus(order.status)}
-                    </span>
+                    </StatusTag>
                     <p className="text-xs text-brand-muted mt-1">
                       Cash on delivery · {order.payment_status}
                     </p>
@@ -517,7 +516,7 @@ export function AdminOrdersPanel() {
   };
 
   return (
-    <section className="bg-brand-surface border border-brand-border rounded-xl overflow-hidden">
+    <section className="ui-card overflow-hidden">
       <div className="p-5 border-b border-brand-border">
         <h2 className="font-display font-bold text-lg text-brand-ink">Live COD orders</h2>
         <p className="text-xs text-brand-muted mt-0.5">
@@ -534,23 +533,23 @@ export function AdminOrdersPanel() {
           {orders.map((order) => (
             <article key={order.id} className="p-4 sm:p-5 space-y-3">
               <div className="flex flex-wrap justify-between gap-3">
-                <div>
+                <div className="min-w-0">
                   <p className="font-mono text-xs font-bold text-brand-green">{order.order_reference}</p>
-                  <p className="text-xs text-brand-muted mt-1">
+                  <p className="text-xs text-brand-muted mt-1 break-anywhere">
                     {order.customer_name} · {order.customer_phone}
                   </p>
-                  <p className="text-xs text-brand-muted">
+                  <p className="text-xs text-brand-muted break-anywhere">
                     {order.delivery_location}: {order.delivery_address}
                   </p>
                 </div>
-                <div className="text-right">
-                  <span className={`px-2 py-1 rounded text-xs font-semibold ${statusStyle(order.status)}`}>
+                <div className="text-right shrink-0">
+                  <StatusTag tone={statusTone(order.status)}>
                     {formatStatus(order.status)}
-                  </span>
+                  </StatusTag>
                   <p className="text-xs text-brand-muted mt-1">
                     Cash on delivery · {order.payment_status}
                   </p>
-                  <p className="font-semibold text-sm text-brand-ink mt-1">
+                  <p className="font-semibold text-sm text-brand-ink mt-1 tabular-nums">
                     {formatCedi(order.total_pesewas / 100)}
                   </p>
                 </div>
@@ -734,20 +733,15 @@ export function SupabaseOrdersPage() {
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-brand-border">
-        <div>
-          <h1 className="font-display font-bold text-2xl sm:text-3xl text-brand-ink">My Orders</h1>
-          <p className="text-sm text-brand-muted mt-1">
-            Track delivery and payment for your cash-on-delivery orders.
-          </p>
-        </div>
-        <Link
-          to="/shop"
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-brand-border bg-brand-surface text-xs font-semibold text-brand-ink hover:border-brand-green"
-        >
-          Browse more finds <ArrowRight className="w-3.5 h-3.5" />
-        </Link>
-      </div>
+      <PageHeader
+        title="My Orders"
+        subtitle="Track delivery and payment for your cash-on-delivery orders."
+        actions={
+          <Link to="/shop" className="ui-btn-secondary">
+            Browse more finds <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+          </Link>
+        }
+      />
 
       {error && (
         <p role="alert" className="rounded-lg border border-brand-danger/30 bg-brand-danger/5 p-3 text-sm text-brand-danger">
@@ -756,14 +750,12 @@ export function SupabaseOrdersPage() {
       )}
 
       {orders.length === 0 ? (
-        <div className="bg-brand-surface border border-brand-border rounded-xl p-10 text-center space-y-3">
-          <Package className="w-8 h-8 text-brand-green mx-auto" />
-          <h2 className="font-display font-bold text-lg text-brand-ink">No orders placed yet</h2>
-          <p className="text-sm text-brand-muted">Your confirmed orders will appear here.</p>
-          <Link to="/shop" className="inline-flex text-sm font-semibold text-brand-green hover:underline">
-            Start shopping
-          </Link>
-        </div>
+        <EmptyStateCard
+          icon={Package}
+          title="No orders placed yet"
+          description="Your confirmed cash-on-delivery orders will appear here."
+          primaryAction={{ label: 'Start shopping', to: '/shop' }}
+        />
       ) : (
         <div className="space-y-4">
           {orders.map((order) => {
@@ -771,7 +763,7 @@ export function SupabaseOrdersPage() {
               ['pending', 'confirmed', 'processing'].includes(order.status) &&
               !order.order_items.some((item) => item.fulfillment_status === 'dispatched');
             return (
-              <article key={order.id} className="bg-brand-surface border border-brand-border rounded-xl overflow-hidden">
+              <article key={order.id} className="ui-card overflow-hidden">
                 <div className="px-4 sm:px-5 py-3.5 bg-brand-cream/60 border-b border-brand-border flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <span className="text-[11px] text-brand-muted block">Order ref</span>
@@ -781,9 +773,7 @@ export function SupabaseOrdersPage() {
                     </span>
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className={`px-2.5 py-1 rounded-md text-xs font-bold ${statusStyle(order.status)}`}>
-                      {statusLabel(order.status)}
-                    </span>
+                    <StatusTag tone={statusTone(order.status)}>{statusLabel(order.status)}</StatusTag>
                     <div className="text-right">
                       <span className="text-[11px] text-brand-muted block">Total</span>
                       <span className="font-display font-extrabold text-base text-brand-ink tabular-nums">
@@ -795,16 +785,16 @@ export function SupabaseOrdersPage() {
                 <div className="p-4 sm:p-5 space-y-4">
                   <div className="flex flex-wrap gap-x-6 gap-y-2 text-xs text-brand-muted">
                     <span>Cash on delivery · {order.payment_status}</span>
-                    <span className="inline-flex items-center gap-1">
-                      <MapPin className="w-3.5 h-3.5 text-brand-green" />
+                    <span className="inline-flex items-center gap-1 break-anywhere">
+                      <MapPin className="w-3.5 h-3.5 text-brand-green shrink-0" />
                       {order.delivery_location}: {order.delivery_address}
                     </span>
                   </div>
                   <div className="divide-y divide-brand-border border border-brand-border rounded-lg">
                     {order.order_items.map((item) => (
                       <div key={item.id} className="px-3 py-2.5 flex items-center justify-between gap-3 text-sm">
-                        <div>
-                          <p className="font-semibold text-brand-ink">{item.product_name}</p>
+                        <div className="min-w-0">
+                          <p className="font-semibold text-brand-ink break-anywhere">{item.product_name}</p>
                           <p className="text-xs text-brand-muted">
                             Qty {item.quantity} · {formatCedi(item.unit_price_pesewas / 100)} each
                           </p>
@@ -812,7 +802,7 @@ export function SupabaseOrdersPage() {
                             {formatStatus(item.fulfillment_status)}
                           </p>
                         </div>
-                        <span className="font-semibold text-brand-ink tabular-nums">
+                        <span className="font-semibold text-brand-ink tabular-nums shrink-0">
                           {formatCedi(item.line_total_pesewas / 100)}
                         </span>
                       </div>
@@ -823,14 +813,14 @@ export function SupabaseOrdersPage() {
                       to={`/order-confirmation/${encodeURIComponent(order.order_reference)}`}
                       className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-green hover:underline"
                     >
-                      <Receipt className="w-3.5 h-3.5" /> View order details
+                      <Receipt className="w-3.5 h-3.5" aria-hidden="true" /> View order details
                     </Link>
                     {canCancel && (
                       <button
                         type="button"
                         disabled={busyOrderId === order.id}
                         onClick={() => void cancelOrder(order)}
-                        className="min-h-[40px] px-3 py-2 rounded-lg border border-brand-border text-xs font-semibold text-brand-ink hover:border-brand-danger hover:text-brand-danger disabled:opacity-50"
+                        className="ui-btn-danger min-h-[40px] px-3 py-2 text-xs"
                       >
                         {busyOrderId === order.id ? 'Cancelling…' : 'Cancel order'}
                       </button>
@@ -930,24 +920,26 @@ export function SupabaseOrderConfirmationPage({ reference }: { reference: string
   if (!user) return <SignInPrompt title="Order details" />;
   if (error || !order) {
     return (
-      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
-        <h1 className="font-display font-bold text-2xl text-brand-ink">Order not found</h1>
-        {error && <p role="alert" className="text-sm text-brand-danger">{error}</p>}
-        <Link to="/orders" className="text-sm font-semibold text-brand-green hover:underline">
-          Return to your orders
-        </Link>
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-16">
+        <EmptyStateCard
+          icon={Package}
+          title="Order not found"
+          description={error || 'We could not find an order matching this reference under your account.'}
+          primaryAction={{ label: 'Return to your orders', to: '/orders' }}
+          tone={error ? 'danger' : 'neutral'}
+        />
       </div>
     );
   }
 
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 space-y-6">
-      <div className="bg-brand-surface border border-brand-border rounded-2xl p-6 sm:p-8 space-y-5">
+      <div className="ui-card p-6 sm:p-8 space-y-5">
         <div className="flex items-start gap-3.5">
-          <CheckCircle2 className="w-8 h-8 text-brand-green shrink-0" />
-          <div>
-            <p className="text-xs font-semibold text-brand-green">Order placed</p>
-            <h1 className="font-display font-bold text-2xl sm:text-3xl text-brand-ink mt-0.5">
+          <CheckCircle2 className="w-8 h-8 text-brand-green shrink-0" aria-hidden="true" />
+          <div className="min-w-0">
+            <StatusTag tone="success">Order placed</StatusTag>
+            <h1 className="font-display font-bold text-2xl sm:text-3xl text-brand-ink mt-1.5 break-anywhere">
               Thank you, {order.customer_name}
             </h1>
             <p className="text-sm text-brand-muted mt-1">
@@ -956,7 +948,7 @@ export function SupabaseOrderConfirmationPage({ reference }: { reference: string
           </div>
         </div>
 
-        <div className="rounded-lg bg-brand-cream border border-brand-border p-3.5 text-sm text-brand-ink">
+        <div className="ui-card-muted p-3.5 text-sm text-brand-ink">
           Payment is <strong>cash on delivery</strong>. Your order is currently <strong>{statusLabel(order.status)}</strong> and remains unpaid until delivery is completed.
         </div>
 
@@ -977,9 +969,9 @@ export function SupabaseOrderConfirmationPage({ reference }: { reference: string
 
         <div className="text-sm space-y-1">
           <p className="text-xs text-brand-muted">Delivery address</p>
-          <p className="font-medium text-brand-ink">{order.delivery_address}</p>
+          <p className="font-medium text-brand-ink break-anywhere">{order.delivery_address}</p>
           {order.delivery_instructions && (
-            <p className="text-xs text-brand-muted">Instructions: {order.delivery_instructions}</p>
+            <p className="text-xs text-brand-muted break-anywhere">Instructions: {order.delivery_instructions}</p>
           )}
         </div>
 
@@ -988,11 +980,11 @@ export function SupabaseOrderConfirmationPage({ reference }: { reference: string
           <div className="divide-y divide-brand-border border border-brand-border rounded-xl overflow-hidden">
             {order.order_items.map((item) => (
               <div key={item.id} className="p-3.5 flex items-center justify-between gap-3 bg-brand-cream/40">
-                <div>
-                  <p className="text-sm font-semibold text-brand-ink">{item.product_name}</p>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-brand-ink break-anywhere">{item.product_name}</p>
                   <p className="text-xs text-brand-muted">Qty {item.quantity}</p>
                 </div>
-                <span className="text-sm font-bold text-brand-ink tabular-nums">
+                <span className="text-sm font-bold text-brand-ink tabular-nums shrink-0">
                   {formatCedi(item.line_total_pesewas / 100)}
                 </span>
               </div>
@@ -1002,22 +994,19 @@ export function SupabaseOrderConfirmationPage({ reference }: { reference: string
 
         <div className="space-y-1.5 text-sm pt-2">
           <div className="flex justify-between text-brand-muted">
-            <span>Subtotal</span><span>{formatCedi(order.subtotal_pesewas / 100)}</span>
+            <span>Subtotal</span><span className="tabular-nums">{formatCedi(order.subtotal_pesewas / 100)}</span>
           </div>
           <div className="flex justify-between text-brand-muted">
             <span>Delivery fee</span>
-            <span>{order.delivery_fee_pesewas === 0 ? 'Free' : formatCedi(order.delivery_fee_pesewas / 100)}</span>
+            <span className="tabular-nums">{order.delivery_fee_pesewas === 0 ? 'Free' : formatCedi(order.delivery_fee_pesewas / 100)}</span>
           </div>
           <div className="flex justify-between font-display font-bold text-lg text-brand-ink pt-2 border-t border-brand-border">
-            <span>Total due on delivery</span><span className="text-brand-green">{formatCedi(order.total_pesewas / 100)}</span>
+            <span>Total due on delivery</span><span className="text-brand-green tabular-nums">{formatCedi(order.total_pesewas / 100)}</span>
           </div>
         </div>
 
-        <Link
-          to="/orders"
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-sm font-semibold"
-        >
-          View all my orders <ArrowRight className="w-4 h-4" />
+        <Link to="/orders" className="ui-btn-primary">
+          View all my orders <ArrowRight className="w-4 h-4" aria-hidden="true" />
         </Link>
       </div>
     </div>

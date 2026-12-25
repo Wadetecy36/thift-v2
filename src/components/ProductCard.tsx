@@ -71,7 +71,7 @@ export function ProductCard({
       buyerOffer.status !== 'Expired' ? (
         <Link
           to="/offers"
-          className="text-xs font-medium text-brand-green hover:underline whitespace-nowrap tabular-nums"
+          className="text-xs font-semibold text-brand-green hover:underline whitespace-nowrap tabular-nums"
         >
           {buyerOffer.status === 'Accepted'
             ? `Agreed ${formatCedi(buyerOffer.agreedPrice ?? buyerOffer.currentProposedPrice)}`
@@ -83,7 +83,7 @@ export function ProductCard({
         <button
           type="button"
           onClick={handleOfferClick}
-          className="px-2.5 py-1 rounded-lg border border-[#DDD6FE] dark:border-[#6D28D9]/50 bg-[#F5F3FF] dark:bg-[#241642] hover:border-[#6D28D9] hover:bg-[#6D28D9] hover:text-white text-[#5B21B6] dark:text-[#C4B5FD] dark:hover:text-white text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
+          className="px-2.5 py-1 rounded-md border border-brand-border hover:border-brand-green bg-transparent hover:bg-brand-green-soft text-brand-ink hover:text-brand-green-dark dark:hover:text-[#A9D5BE] text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
         >
           Make offer
         </button>
@@ -106,7 +106,7 @@ export function ProductCard({
             }`}
           />
           {hasDiscount && discountPercent > 0 && !isSoldOut && (
-            <span className="pointer-events-none absolute top-2 left-2 px-1.5 py-0.5 rounded-md bg-[#E11D48] text-white text-[11px] font-mono font-bold tabular-nums shadow-xs">
+            <span className="pointer-events-none absolute top-2 left-2 px-1.5 py-0.5 rounded bg-[#E11D48] text-white text-[11px] font-mono font-bold tabular-nums shadow-xs">
               -{discountPercent}%
             </span>
           )}
@@ -143,7 +143,7 @@ export function ProductCard({
 
               <Link
                 to={`/product/${product.id}`}
-                className="font-sans font-semibold text-sm sm:text-base text-brand-ink hover:text-brand-green transition-colors line-clamp-2 block"
+                className="font-sans font-semibold text-sm sm:text-base text-brand-ink hover:text-brand-green transition-colors line-clamp-2 break-anywhere block"
               >
                 {product.title}
               </Link>
@@ -179,10 +179,10 @@ export function ProductCard({
               aria-label={
                 saved ? `Remove ${product.title} from wishlist` : `Save ${product.title} to wishlist`
               }
-              className={`w-10 h-10 rounded-full shrink-0 inline-flex items-center justify-center transition-colors cursor-pointer ${
+              className={`w-10 h-10 rounded-lg border shrink-0 inline-flex items-center justify-center transition-colors cursor-pointer ${
                 saved
-                  ? 'text-brand-orange bg-[#FAF0EC] dark:bg-[#3D1E17]'
-                  : 'text-brand-muted hover:text-brand-orange hover:bg-brand-cream'
+                  ? 'text-brand-orange border-brand-orange/40 bg-[#FAF0EC] dark:bg-[#3D1E17]'
+                  : 'border-brand-border text-brand-muted hover:text-brand-orange hover:border-brand-orange/40 hover:bg-brand-cream'
               }`}
             >
               <Heart className={`w-[18px] h-[18px] ${saved ? 'fill-current' : ''}`} />
@@ -208,42 +208,44 @@ export function ProductCard({
   }
 
   return (
-    <article className="group bg-transparent sm:bg-brand-surface border-0 sm:border sm:border-brand-border sm:hover:border-brand-green sm:hover:-translate-y-0.5 sm:hover:shadow-[0_10px_28px_rgba(22,21,28,0.09)] sm:dark:hover:shadow-[0_12px_30px_rgba(0,0,0,0.45)] rounded-2xl overflow-hidden flex flex-col transition-all duration-200">
+    <article className="group bg-brand-surface border border-brand-border hover:border-brand-green hover:-translate-y-0.5 hover:shadow-[0_10px_28px_rgba(22,21,28,0.08)] dark:hover:shadow-[0_12px_30px_rgba(0,0,0,0.45)] rounded-xl overflow-hidden flex flex-col transition-all duration-200">
       {/* Garment Photo Frame */}
-      <div className="relative aspect-[4/4.2] sm:aspect-[4/4.6] rounded-2xl sm:rounded-none bg-[#ECEAE4] dark:bg-[#1E1C2A] overflow-hidden">
+      <div className="relative aspect-[4/4.5] bg-brand-stone overflow-hidden">
         <Link to={`/product/${product.id}`} className="block w-full h-full">
           <ProductMedia
             imageUrl={primaryPhoto}
             garmentArt={product.garmentArt}
             title={product.title}
-            className={`w-full h-full transition-transform duration-300 ease-out group-hover:scale-[1.04] ${
+            className={`w-full h-full transition-transform duration-300 ease-out group-hover:scale-[1.03] ${
               isSoldOut ? 'opacity-60 grayscale-[35%]' : ''
             }`}
           />
         </Link>
 
-        {/* Top-left stamp: Sold/Reserved OR coral-rose markdown pill */}
-        <div className="pointer-events-none absolute top-2.5 left-2.5 flex flex-col items-start gap-1">
-          {isSoldOut || reservedForOther ? (
-            <span className="px-2.5 py-0.5 rounded-full bg-[#16151C]/90 text-[#F5F4F9] text-[11px] font-semibold">
-              {isSoldOut ? 'Sold out' : 'Reserved'}
-            </span>
-          ) : hasDiscount && discountPercent > 0 ? (
-            <span className="px-2.5 py-0.5 rounded-full bg-[#F43F5E] text-white text-[11px] font-sans font-bold tabular-nums shadow-xs">
-              -{discountPercent}%
-            </span>
-          ) : null}
-        </div>
+        {/* Top-left rectangular status/discount tag */}
+        {(isSoldOut || reservedForOther || (hasDiscount && discountPercent > 0)) && (
+          <div className="pointer-events-none absolute top-2 left-2 flex flex-col items-start gap-1">
+            {isSoldOut || reservedForOther ? (
+              <span className="px-2 py-0.5 rounded bg-[#16151C]/90 text-[#F5F4F9] text-[11px] font-semibold tracking-tight">
+                {isSoldOut ? 'Sold out' : 'Reserved'}
+              </span>
+            ) : (
+              <span className="px-1.5 py-0.5 rounded bg-[#E11D48] text-white text-[11px] font-mono font-bold tabular-nums shadow-xs">
+                -{discountPercent}%
+              </span>
+            )}
+          </div>
+        )}
 
-        {/* Photo count indicator for multi-image listings */}
+        {/* Photo count indicator */}
         {photoCount > 1 && (
-          <span className="pointer-events-none absolute bottom-2 left-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#16151C]/75 text-white text-[10px] font-mono tabular-nums">
+          <span className="pointer-events-none absolute bottom-2 left-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#16151C]/75 text-white text-[10px] font-mono tabular-nums">
             <Camera className="w-2.5 h-2.5" aria-hidden="true" />
             {photoCount}
           </span>
         )}
 
-        {/* Save / Wishlist Button — crisp floating heart on mobile, circular pill on sm+ */}
+        {/* Wishlist Save Button */}
         <motion.button
           type="button"
           whileTap={{ scale: 0.85 }}
@@ -252,33 +254,33 @@ export function ProductCard({
           aria-label={
             saved ? `Remove ${product.title} from wishlist` : `Save ${product.title} to wishlist`
           }
-          className={`absolute top-2 right-2 w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center transition-all duration-150 cursor-pointer sm:border sm:shadow-xs ${
+          className={`absolute top-2 right-2 w-8 h-8 rounded-lg flex items-center justify-center transition-all duration-150 cursor-pointer border shadow-xs ${
             saved
-              ? 'text-[#F43F5E] sm:bg-[#E11D48] sm:border-[#E11D48] sm:text-white'
-              : 'text-[#16151C] dark:text-white bg-white/55 dark:bg-black/35 backdrop-blur-[2px] sm:bg-brand-surface/95 sm:border-brand-border/80 sm:text-brand-ink hover:text-[#E11D48] sm:hover:border-[#FDA4AF]'
+              ? 'bg-[#E11D48] border-[#E11D48] text-white'
+              : 'bg-brand-surface/92 border-brand-border/80 text-brand-ink hover:text-[#E11D48] hover:border-[#FDA4AF]'
           }`}
         >
-          <Heart className={`w-[18px] h-[18px] sm:w-4 sm:h-4 ${saved ? 'fill-current' : 'stroke-[2]'}`} />
+          <Heart className={`w-4 h-4 ${saved ? 'fill-current' : 'stroke-[2]'}`} />
         </motion.button>
       </div>
 
-      {/* Card Body — Title -> Price -> Condition pill */}
-      <div className="pt-2 pb-1 px-0.5 sm:p-3.5 flex-1 flex flex-col justify-between gap-1.5 sm:gap-2.5">
-        <div className="space-y-1 sm:space-y-1.5">
+      {/* Card Body — Title -> Price -> Specs -> Seller/Offer */}
+      <div className="p-2.5 sm:p-3.5 flex-1 flex flex-col justify-between gap-2">
+        <div className="space-y-1.5">
           <Link
             to={`/product/${product.id}`}
-            className="text-[13.5px] sm:text-sm font-bold text-brand-ink hover:text-brand-green transition-colors line-clamp-1 block leading-snug"
+            className="text-[13px] sm:text-sm font-semibold text-brand-ink hover:text-brand-green transition-colors line-clamp-2 sm:line-clamp-1 break-anywhere block leading-snug"
           >
             {product.title}
           </Link>
 
-          <div className="flex items-baseline justify-between gap-1">
+          <div className="flex items-baseline justify-between gap-1.5">
             <div className="flex items-baseline gap-1.5 min-w-0">
               <span
-                className={`font-sans font-bold text-[13.5px] sm:text-base tabular-nums ${
+                className={`font-sans font-bold text-sm sm:text-base tabular-nums ${
                   hasDiscount
                     ? 'text-[#E11D48] dark:text-[#FB7185]'
-                    : 'text-[#0B7D52] dark:text-[#34D399]'
+                    : 'text-brand-ink'
                 }`}
               >
                 {formatCedi(product.price)}
@@ -300,23 +302,21 @@ export function ProductCard({
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 flex-wrap pt-0.5 text-[11px] text-brand-muted">
+          <div className="flex items-center gap-1.5 flex-wrap text-[11px] text-brand-muted">
             <ConditionBadge grade={conditionGrade} size="xs" />
             {product.size && (
-              <span className="hidden sm:inline font-mono text-brand-muted">· {product.size}</span>
+              <span className="font-mono text-brand-muted">· {product.size}</span>
+            )}
+            {product.location && (
+              <span className="hidden sm:inline-flex items-center gap-0.5 truncate max-w-full">
+                · <span className="truncate">{product.location}</span>
+              </span>
             )}
           </div>
-
-          {product.location && (
-            <p className="hidden sm:inline-flex text-[11px] text-brand-muted items-center gap-1 truncate max-w-full">
-              <MapPin className="w-3 h-3 shrink-0 text-brand-muted/80" aria-hidden="true" />
-              <span className="truncate">{product.location}</span>
-            </p>
-          )}
         </div>
 
         {(offerControl || seller) && (
-          <div className="hidden sm:flex pt-2.5 border-t border-brand-border items-center justify-between gap-2 text-xs">
+          <div className="hidden sm:flex pt-2 border-t border-brand-border items-center justify-between gap-2 text-xs">
             {seller ? (
               <Link
                 to={`/seller-profile/${seller.id}`}

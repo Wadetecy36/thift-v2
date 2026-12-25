@@ -33,12 +33,18 @@ export function RealtimeDiagnosticsBadge() {
     realtimeDiagnostics.getSnapshot()
   );
 
-  useEffect(() => {
-    if (!import.meta.env.DEV) return;
-    return realtimeDiagnostics.subscribe(setSnapshot);
-  }, []);
+  const debugEnabled =
+    import.meta.env.DEV &&
+    typeof window !== 'undefined' &&
+    (window.location.search.includes('rtdebug=1') ||
+      window.localStorage.getItem('thrifted_rt_debug') === '1');
 
-  if (!import.meta.env.DEV) {
+  useEffect(() => {
+    if (!debugEnabled) return;
+    return realtimeDiagnostics.subscribe(setSnapshot);
+  }, [debugEnabled]);
+
+  if (!debugEnabled) {
     return null;
   }
 

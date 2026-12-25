@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, ImagePlus, Palette, Star, Upload, X } from 'lucide-react';
+import { AlertCircle, Check, ImagePlus, Lock, Palette, Search, Star, Upload, X } from 'lucide-react';
 import {
   CATEGORIES,
   GENDERS,
@@ -28,6 +28,7 @@ import {
 } from '../types/marketplace';
 import { ConditionGradePicker } from '../components/ConditionBadge';
 import { GarmentStudioSvg } from '../components/ProductMedia';
+import { EmptyStateCard, PageHeader, StatusTag } from '../components/ui/Primitives';
 
 const MAX_PHOTOS = 5;
 const MAX_DIMENSION = 1080;
@@ -287,7 +288,9 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
   ) {
     return (
       <div className="max-w-2xl mx-auto px-4 sm:px-6 py-16 text-center space-y-3">
-        <p className="text-sm font-medium text-brand-muted">Loading listing editor...</p>
+        <p role="status" className="text-sm font-medium text-brand-muted">
+          Loading listing editor...
+        </p>
       </div>
     );
   }
@@ -297,44 +300,28 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
       ? `/seller/edit/${encodeURIComponent(editingProductId)}`
       : '/seller/add';
     return (
-      <div className="max-w-xl mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
-        <h1 className="font-display font-bold text-2xl text-brand-ink">
-          Sign in to publish listings
-        </h1>
-        <p className="text-sm text-brand-muted">
-          Seller listings are linked to your verified account so you can edit stock, upload photos, and manage items across devices.
-        </p>
-        <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-          <Link
-            to={`/login?next=${encodeURIComponent(returnTarget)}`}
-            className="inline-flex items-center px-5 py-2.5 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-sm font-semibold transition-colors"
-          >
-            Sign in to continue
-          </Link>
-          <Link
-            to="/"
-            className="inline-flex items-center px-4 py-2.5 rounded-lg border border-brand-border bg-brand-surface text-sm font-semibold text-brand-ink hover:bg-brand-cream transition-colors"
-          >
-            Browse marketplace
-          </Link>
-        </div>
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-14">
+        <EmptyStateCard
+          icon={Lock}
+          title="Sign in to publish listings"
+          description="Seller listings are linked to your verified account so you can edit stock, upload photos, and manage items across devices."
+          primaryAction={{ label: 'Sign in to continue', to: `/login?next=${encodeURIComponent(returnTarget)}` }}
+          secondaryAction={{ label: 'Browse marketplace', to: '/shop' }}
+        />
       </div>
     );
   }
 
   if (isEditing && !existingProduct) {
     return (
-      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
-        <h1 className="font-display font-bold text-2xl text-brand-ink">Listing not found</h1>
-        <p className="text-sm text-brand-muted">
-          This listing could not be found or may have been deleted from your Seller Dashboard.
-        </p>
-        <Link
-          to="/seller/dashboard"
-          className="inline-flex items-center px-5 py-2.5 rounded-lg bg-brand-green text-white text-sm font-semibold"
-        >
-          Back to seller dashboard
-        </Link>
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-14">
+        <EmptyStateCard
+          icon={Search}
+          tone="neutral"
+          title="Listing not found"
+          description="This listing could not be found or may have been deleted from your Seller Dashboard."
+          primaryAction={{ label: 'Back to seller dashboard', to: '/seller/dashboard' }}
+        />
       </div>
     );
   }
@@ -347,17 +334,14 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
     existingProduct.sellerId !== firebaseUser.uid
   ) {
     return (
-      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
-        <h1 className="font-display font-bold text-2xl text-brand-ink">Access denied</h1>
-        <p className="text-sm text-brand-muted">
-          You can only edit listings published by your own seller account.
-        </p>
-        <Link
-          to="/seller/dashboard"
-          className="inline-flex items-center px-5 py-2.5 rounded-lg bg-brand-green text-white text-sm font-semibold"
-        >
-          Back to seller dashboard
-        </Link>
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-14">
+        <EmptyStateCard
+          icon={AlertCircle}
+          tone="danger"
+          title="Access denied"
+          description="You can only edit listings published by your own seller account."
+          primaryAction={{ label: 'Back to seller dashboard', to: '/seller/dashboard' }}
+        />
       </div>
     );
   }
@@ -576,142 +560,149 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
   const showingPhoto = Boolean(previewPhoto) && previewTab === 'photos';
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
-      <div className="mb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div>
-          <Link to="/seller/dashboard" className="text-xs font-semibold text-brand-green hover:underline">
-            ← Back to seller dashboard
-          </Link>
-          <h1 className="font-display font-bold text-2xl sm:text-3xl text-brand-ink mt-1">
-            {isEditing ? 'Edit listing' : 'List an item for sale'}
-          </h1>
-          <p className="text-sm text-brand-muted mt-1">
-            {isEditing
-              ? 'Update price, photos, stock, or aligned colour swatches — changes reflect immediately.'
-              : 'New listings appear immediately on the THRIFTED homepage and your Seller Dashboard.'}
-          </p>
-        </div>
-
-        {isEditing && existingProduct && (
-          <Link
-            to={`/product/${existingProduct.id}`}
-            className="text-xs font-semibold text-brand-green hover:underline whitespace-nowrap"
-          >
-            View live item page →
-          </Link>
-        )}
-      </div>
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      <PageHeader
+        backLink={{ to: '/seller/dashboard', label: '← Back to seller dashboard' }}
+        eyebrow={isEditing ? 'Edit Listing' : 'New Listing'}
+        title={isEditing ? 'Edit listing' : 'List an item for sale'}
+        subtitle={
+          isEditing
+            ? 'Update price, photos, stock, or colour swatches — changes reflect across the marketplace immediately.'
+            : 'Complete the four short sections below and upload photos to publish straight to the marketplace.'
+        }
+        actions={
+          isEditing && existingProduct ? (
+            <Link
+              to={`/product/${existingProduct.id}`}
+              className="ui-btn-secondary !px-3.5 !py-2 !text-xs"
+            >
+              View live item page →
+            </Link>
+          ) : undefined
+        }
+      />
 
       <form onSubmit={handleSubmit} noValidate className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-7 bg-brand-surface border border-brand-border rounded-xl p-5 sm:p-6 space-y-4">
-          <div>
-            <label htmlFor="prod-title" className="block text-xs font-semibold text-brand-ink mb-1">
-              Product title *
-            </label>
-            <input
-              id="prod-title"
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Vintage Forest Green Corduroy Overshirt"
-              className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2.5 text-base sm:text-sm text-brand-ink"
-            />
-            {errors.title && (
-              <p role="alert" className="text-xs font-medium text-brand-danger mt-1">
-                {errors.title}
-              </p>
-            )}
-          </div>
-
-          <div>
-            <label htmlFor="prod-desc" className="block text-xs font-semibold text-brand-ink mb-1">
-              Description *
-            </label>
-            <textarea
-              id="prod-desc"
-              rows={4}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Include fit notes, fabric, measurements, and styling details..."
-              className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2.5 text-base sm:text-sm text-brand-ink"
-            />
-            {errors.description && (
-              <p role="alert" className="text-xs font-medium text-brand-danger mt-1">
-                {errors.description}
-              </p>
-            )}
-          </div>
-
-          <div>
-            <label htmlFor="prod-defects" className="block text-xs font-semibold text-brand-ink mb-1">
-              Known defects or wear notes (optional)
-            </label>
-            <input
-              id="prod-defects"
-              type="text"
-              value={defects}
-              onChange={(e) => setDefects(e.target.value)}
-              placeholder="e.g. Slight cuff fade, tiny scuff on heel, missing spare button"
-              className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2.5 text-base sm:text-sm text-brand-ink"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label htmlFor="prod-cat" className="block text-xs font-semibold text-brand-ink mb-1">
-                Category *
-              </label>
-              <select
-                id="prod-cat"
-                value={category}
-                onChange={(e) => setCategory(e.target.value as Category)}
-                className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2.5 text-sm text-brand-ink"
-              >
-                {CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
+        <div className="lg:col-span-7 ui-card p-5 sm:p-6 space-y-6">
+          {/* Section 01: Item Details */}
+          <div className="space-y-4">
+            <div className="flex items-baseline justify-between gap-2 pb-2 border-b border-brand-border">
+              <h2 className="font-display font-bold text-base text-brand-ink">
+                01. Item details
+              </h2>
+              <span className="text-[11px] text-brand-muted">Required fields marked *</span>
             </div>
 
             <div>
-              <label htmlFor="prod-gender" className="block text-xs font-semibold text-brand-ink mb-1">
-                Gender *
-              </label>
-              <select
-                id="prod-gender"
-                value={gender}
-                onChange={(e) => setGender(e.target.value as Gender)}
-                className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2.5 text-sm text-brand-ink"
-              >
-                {GENDERS.map((g) => (
-                  <option key={g} value={g}>
-                    {g}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label htmlFor="prod-brand" className="block text-xs font-semibold text-brand-ink mb-1">
-                Brand (optional)
+              <label htmlFor="prod-title" className="ui-label">
+                Product title *
               </label>
               <input
-                id="prod-brand"
+                id="prod-title"
                 type="text"
-                value={brand}
-                onChange={(e) => setBrand(e.target.value)}
-                placeholder="e.g. Zara, Nike"
-                className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2.5 text-sm text-brand-ink"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="e.g. Vintage Forest Green Corduroy Overshirt"
+                className="ui-input break-anywhere"
               />
+              {errors.title && (
+                <p role="alert" className="text-xs font-medium text-brand-danger mt-1">
+                  {errors.title}
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label htmlFor="prod-desc" className="ui-label">
+                Description *
+              </label>
+              <textarea
+                id="prod-desc"
+                rows={4}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Include fit notes, fabric, measurements, and styling details..."
+                className="ui-input !min-h-[108px] break-anywhere"
+              />
+              {errors.description && (
+                <p role="alert" className="text-xs font-medium text-brand-danger mt-1">
+                  {errors.description}
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label htmlFor="prod-defects" className="ui-label">
+                Known defects or wear notes (optional)
+              </label>
+              <input
+                id="prod-defects"
+                type="text"
+                value={defects}
+                onChange={(e) => setDefects(e.target.value)}
+                placeholder="e.g. Slight cuff fade, tiny scuff on heel, missing spare button"
+                className="ui-input break-anywhere"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label htmlFor="prod-cat" className="ui-label">
+                  Category *
+                </label>
+                <select
+                  id="prod-cat"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value as Category)}
+                  className="ui-input"
+                >
+                  {CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="prod-gender" className="ui-label">
+                  Gender *
+                </label>
+                <select
+                  id="prod-gender"
+                  value={gender}
+                  onChange={(e) => setGender(e.target.value as Gender)}
+                  className="ui-input"
+                >
+                  {GENDERS.map((g) => (
+                    <option key={g} value={g}>
+                      {g}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="prod-brand" className="ui-label">
+                  Brand (optional)
+                </label>
+                <input
+                  id="prod-brand"
+                  type="text"
+                  value={brand}
+                  onChange={(e) => setBrand(e.target.value)}
+                  placeholder="e.g. Zara, Nike"
+                  className="ui-input"
+                />
+              </div>
             </div>
           </div>
 
-          <div className="space-y-2">
-            <span className="block text-xs font-mono font-bold uppercase tracking-wider text-brand-muted">
-              Cloth condition grade *
-            </span>
+          {/* Section 02: Cloth Condition Grade */}
+          <div className="pt-5 border-t border-brand-border space-y-3">
+            <h2 className="font-display font-bold text-base text-brand-ink">
+              02. Cloth condition grade *
+            </h2>
             <ConditionGradePicker
               value={conditionGrade}
               onChange={setConditionGrade}
@@ -719,196 +710,210 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label htmlFor="prod-price" className="block text-xs font-semibold text-brand-ink mb-1">
-                Price (GH₵) *
-              </label>
-              <input
-                id="prod-price"
-                type="number"
-                min="1"
-                value={price}
-                onChange={(e) => setPrice(e.target.value)}
-                placeholder="120"
-                className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2.5 text-sm text-brand-ink tabular-nums"
-              />
-              {errors.price && (
-                <p role="alert" className="text-xs font-medium text-brand-danger mt-1">
-                  {errors.price}
-                </p>
-              )}
+          {/* Section 03: Sizing & Pricing */}
+          <div className="pt-5 border-t border-brand-border space-y-4">
+            <h2 className="font-display font-bold text-base text-brand-ink">
+              03. Sizing &amp; pricing
+            </h2>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label htmlFor="prod-price" className="ui-label">
+                  Price (GH₵) *
+                </label>
+                <input
+                  id="prod-price"
+                  type="number"
+                  min="1"
+                  value={price}
+                  onChange={(e) => setPrice(e.target.value)}
+                  placeholder="120"
+                  className="ui-input tabular-nums"
+                />
+                {errors.price && (
+                  <p role="alert" className="text-xs font-medium text-brand-danger mt-1">
+                    {errors.price}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label htmlFor="prod-prev-price" className="ui-label">
+                  Old price (optional)
+                </label>
+                <input
+                  id="prod-prev-price"
+                  type="number"
+                  min="1"
+                  value={previousPrice}
+                  onChange={(e) => setPreviousPrice(e.target.value)}
+                  placeholder="160"
+                  className="ui-input tabular-nums"
+                />
+                {errors.previousPrice && (
+                  <p role="alert" className="text-xs font-medium text-brand-danger mt-1">
+                    {errors.previousPrice}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label htmlFor="prod-size" className="ui-label">
+                  Size *
+                </label>
+                <select
+                  id="prod-size"
+                  value={size}
+                  onChange={(e) => setSize(e.target.value)}
+                  className="ui-input"
+                >
+                  {SIZES.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             <div>
-              <label htmlFor="prod-prev-price" className="block text-xs font-semibold text-brand-ink mb-1">
-                Old price
+              <label htmlFor="prod-fabric" className="ui-label">
+                Material / fabric note (optional)
               </label>
               <input
-                id="prod-prev-price"
-                type="number"
-                min="1"
-                value={previousPrice}
-                onChange={(e) => setPreviousPrice(e.target.value)}
-                placeholder="160"
-                className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2.5 text-base sm:text-sm text-brand-ink tabular-nums"
+                id="prod-fabric"
+                type="text"
+                value={fabricNote}
+                onChange={(e) => setFabricNote(e.target.value)}
+                placeholder="e.g. 100% Cotton Denim, Linen Blend, Genuine Leather"
+                className="ui-input break-anywhere"
               />
-              {errors.previousPrice && (
-                <p role="alert" className="text-xs font-medium text-brand-danger mt-1">
-                  {errors.previousPrice}
-                </p>
-              )}
-            </div>
-
-            <div>
-              <label htmlFor="prod-size" className="block text-xs font-semibold text-brand-ink mb-1">
-                Size *
-              </label>
-              <select
-                id="prod-size"
-                value={size}
-                onChange={(e) => setSize(e.target.value)}
-                className="w-full rounded-lg border border-brand-border bg-brand-cream px-2.5 py-2.5 text-sm text-brand-ink"
-              >
-                {SIZES.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label htmlFor="prod-loc" className="block text-xs font-semibold text-brand-ink mb-1">
-                Location *
-              </label>
-              <select
-                id="prod-loc"
-                value={location}
-                onChange={(e) => setLocation(e.target.value as GhanaLocation)}
-                className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2.5 text-sm text-brand-ink"
-              >
-                {GHANA_LOCATIONS.map((loc) => (
-                  <option key={loc} value={loc}>
-                    {loc}
-                  </option>
-                ))}
-              </select>
+          {/* Section 04: Fulfillment & Negotiation */}
+          <div className="pt-5 border-t border-brand-border space-y-4">
+            <h2 className="font-display font-bold text-base text-brand-ink">
+              04. Fulfillment &amp; stock
+            </h2>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label htmlFor="prod-loc" className="ui-label">
+                  Location *
+                </label>
+                <select
+                  id="prod-loc"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value as GhanaLocation)}
+                  className="ui-input"
+                >
+                  {GHANA_LOCATIONS.map((loc) => (
+                    <option key={loc} value={loc}>
+                      {loc}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="prod-stock" className="ui-label">
+                  Quantity *
+                </label>
+                <input
+                  id="prod-stock"
+                  type="number"
+                  min="1"
+                  max="20"
+                  value={stock}
+                  onChange={(e) => setStock(e.target.value)}
+                  className="ui-input tabular-nums"
+                />
+                {errors.stock && (
+                  <p role="alert" className="text-xs font-medium text-brand-danger mt-1">
+                    {errors.stock}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label htmlFor="prod-delivery" className="ui-label">
+                  Fulfillment
+                </label>
+                <select
+                  id="prod-delivery"
+                  value={deliveryOption}
+                  onChange={(e) => setDeliveryOption(e.target.value as DeliveryOption)}
+                  className="ui-input"
+                >
+                  <option value="Pickup & Rider Delivery">Pickup &amp; Rider Delivery</option>
+                  <option value="Pickup only">Pickup only</option>
+                  <option value="Rider Delivery">Rider Delivery</option>
+                </select>
+              </div>
             </div>
 
-            <div>
-              <label htmlFor="prod-stock" className="block text-xs font-semibold text-brand-ink mb-1">
-                Quantity *
-              </label>
+            <label className="min-h-[44px] sm:min-h-0 flex items-center gap-2.5 pt-1 cursor-pointer">
               <input
-                id="prod-stock"
-                type="number"
-                min="1"
-                max="20"
-                value={stock}
-                onChange={(e) => setStock(e.target.value)}
-                className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2.5 text-sm text-brand-ink tabular-nums"
+                type="checkbox"
+                checked={negotiable}
+                onChange={(e) => setNegotiable(e.target.checked)}
+                className="accent-brand-green w-4 h-4 shrink-0"
               />
-              {errors.stock && (
-                <p role="alert" className="text-xs font-medium text-brand-danger mt-1">
-                  {errors.stock}
-                </p>
-              )}
-            </div>
-
-            <div>
-              <label htmlFor="prod-delivery" className="block text-xs font-semibold text-brand-ink mb-1">
-                Fulfillment
-              </label>
-              <select
-                id="prod-delivery"
-                value={deliveryOption}
-                onChange={(e) => setDeliveryOption(e.target.value as DeliveryOption)}
-                className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2.5 text-sm text-brand-ink"
-              >
-                <option value="Pickup & Rider Delivery">Pickup &amp; Rider Delivery</option>
-                <option value="Pickup only">Pickup only</option>
-                <option value="Rider Delivery">Rider Delivery</option>
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label htmlFor="prod-fabric" className="block text-xs font-semibold text-brand-ink mb-1">
-              Material / fabric note (optional)
+              <span className="text-xs font-semibold text-brand-ink">
+                Allow buyers to negotiate price (enable Make an Offer button)
+              </span>
             </label>
-            <input
-              id="prod-fabric"
-              type="text"
-              value={fabricNote}
-              onChange={(e) => setFabricNote(e.target.value)}
-              placeholder="e.g. 100% Cotton Denim, Linen Blend, Genuine Leather"
-              className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2.5 text-sm text-brand-ink"
-            />
-          </div>
 
-          <label className="flex items-center gap-2.5 pt-1 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={negotiable}
-              onChange={(e) => setNegotiable(e.target.checked)}
-              className="accent-brand-green w-4 h-4"
-            />
-            <span className="text-xs font-semibold text-brand-ink">
-              Allow buyers to negotiate price (enable Make an Offer button)
-            </span>
-          </label>
-
-          <p className="text-xs text-brand-muted leading-relaxed">
-            By publishing, you confirm your item follows our{' '}
-            <Link to="/seller-policy" className="font-semibold text-brand-green hover:underline">
-              Seller Policy
-            </Link>{' '}
-            and{' '}
-            <Link to="/prohibited-items" className="font-semibold text-brand-green hover:underline">
-              Prohibited Items Policy
-            </Link>
-            .
-          </p>
-
-          {submitError && (
-            <div
-              role="alert"
-              className="rounded-lg border border-brand-danger/40 bg-brand-danger/10 px-3.5 py-2.5 text-xs font-medium text-brand-danger"
-            >
-              {submitError}
-            </div>
-          )}
-
-          <div className="pt-1 flex flex-col sm:flex-row gap-2.5">
-            {isEditing && (
-              <Link
-                to="/seller/dashboard"
-                className="sm:w-36 py-3 rounded-lg border border-brand-border bg-brand-cream hover:bg-brand-stone text-center text-sm font-semibold text-brand-ink transition-colors"
-              >
-                Cancel
+            <p className="text-xs text-brand-muted leading-relaxed">
+              By publishing, you confirm your item follows our{' '}
+              <Link to="/seller-policy" className="font-semibold text-brand-green hover:underline">
+                Seller Policy
+              </Link>{' '}
+              and{' '}
+              <Link to="/prohibited-items" className="font-semibold text-brand-green hover:underline">
+                Prohibited Items Policy
               </Link>
+              .
+            </p>
+
+            {submitError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-brand-danger/40 bg-brand-danger/10 px-3.5 py-2.5 text-xs font-medium text-brand-danger"
+              >
+                {submitError}
+              </div>
             )}
-            <button
-              type="submit"
-              disabled={isSubmitting || isProcessingPhotos}
-              className="type-btn flex-1 py-3 rounded-lg bg-brand-green hover:bg-brand-green-dark disabled:opacity-60 text-white transition-colors cursor-pointer disabled:cursor-not-allowed"
-            >
-              {isSubmitting
-                ? isEditing
-                  ? 'Saving changes...'
-                  : 'Publishing listing...'
-                : isEditing
-                  ? 'Save listing changes'
-                  : 'Publish listing to marketplace'}
-            </button>
+
+            <div className="pt-1 flex flex-col sm:flex-row gap-2.5">
+              {isEditing && (
+                <Link
+                  to="/seller/dashboard"
+                  className="ui-btn-secondary sm:w-36"
+                >
+                  Cancel
+                </Link>
+              )}
+              <button
+                type="submit"
+                disabled={isSubmitting || isProcessingPhotos}
+                className="ui-btn-primary flex-1"
+              >
+                {isSubmitting
+                  ? isEditing
+                    ? 'Saving changes...'
+                    : 'Publishing listing...'
+                  : isEditing
+                    ? 'Save listing changes'
+                    : 'Publish listing to marketplace'}
+              </button>
+            </div>
           </div>
         </div>
 
         {/* Right: Multi-Photo Upload & Aligned Swatch Studio */}
-        <div className="lg:col-span-5 bg-brand-surface border border-brand-border rounded-xl p-5 sm:p-6 space-y-4">
+        <div className="lg:col-span-5 lg:sticky lg:top-20 ui-card p-5 sm:p-6 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-display font-bold text-base text-brand-ink">Photos &amp; Swatches</h2>
             {photos.length > 0 ? (
@@ -954,9 +959,9 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
                   className="w-full h-full object-cover"
                 />
                 {activePreviewIndex === 0 ? (
-                  <span className="absolute top-2 left-2 px-2 py-0.5 rounded bg-brand-green text-white text-[10px] font-bold">
-                    Cover photo
-                  </span>
+                  <div className="absolute top-2 left-2">
+                    <StatusTag tone="brand">Cover photo</StatusTag>
+                  </div>
                 ) : (
                   <button
                     type="button"

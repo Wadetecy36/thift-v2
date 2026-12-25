@@ -41,6 +41,7 @@ import { Link, useRouter } from '../lib/router';
 import { ProductMedia } from '../components/ProductMedia';
 import { ReportModal, ReportTarget } from '../components/ReportModal';
 import { SignedMessageAttachment } from '../components/SignedMessageAttachment';
+import { EmptyStateCard, StatusTag } from '../components/ui/Primitives';
 
 const QUICK_PROMPTS = [
   'Is this still available?',
@@ -237,9 +238,9 @@ function LocalDemoMessagesView() {
           <div className="flex items-center gap-2.5 flex-wrap">
             <h1 className="type-h1">Messages</h1>
             {unreadMessagesCount > 0 && (
-              <span className="px-2 py-0.5 rounded-full bg-brand-orange text-white text-xs font-bold tabular-nums">
+              <StatusTag tone="warning" className="tabular-nums">
                 {unreadMessagesCount} unread
-              </span>
+              </StatusTag>
             )}
           </div>
           <p className="type-support mt-1">
@@ -388,17 +389,11 @@ function LocalDemoMessagesView() {
                       >
                         {initials}
                       </div>
-                      {unread > 0 && (
-                        <span
-                          className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-brand-orange ring-2 ring-brand-surface"
-                          aria-hidden="true"
-                        />
-                      )}
                     </div>
 
                     <div className="flex-1 min-w-0 space-y-0.5">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="text-sm font-bold text-brand-ink truncate">
+                        <p className="text-sm font-bold text-brand-ink truncate break-anywhere">
                           {seller.shopName}
                         </p>
                         {lastMessage && (
@@ -409,14 +404,14 @@ function LocalDemoMessagesView() {
                       </div>
 
                       {contextProduct && (
-                        <p className="text-[11px] font-medium text-brand-green truncate">
+                        <p className="text-[11px] font-medium text-brand-green truncate break-anywhere">
                           Re: {contextProduct.title}
                         </p>
                       )}
 
                       <div className="flex items-center justify-between gap-2">
                         <p
-                          className={`text-xs truncate ${
+                          className={`text-xs truncate break-anywhere ${
                             unread > 0 ? 'font-semibold text-brand-ink' : 'text-brand-muted'
                           }`}
                         >
@@ -425,7 +420,7 @@ function LocalDemoMessagesView() {
                             : 'Start a new conversation'}
                         </p>
                         {unread > 0 && (
-                          <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-brand-orange text-white text-[10px] font-bold flex items-center justify-center shrink-0 tabular-nums">
+                          <span className="min-w-[20px] h-5 px-1.5 rounded-md bg-brand-orange text-white text-[10px] font-bold flex items-center justify-center shrink-0 tabular-nums">
                             {unread}
                           </span>
                         )}
@@ -627,7 +622,7 @@ function LocalDemoMessagesView() {
                         className={`flex flex-col ${isBuyer ? 'items-end' : 'items-start'}`}
                       >
                         <div
-                          className={`max-w-[85%] sm:max-w-[78%] rounded-xl px-3.5 py-2.5 text-sm leading-relaxed break-words ${
+                          className={`max-w-[85%] sm:max-w-[78%] rounded-xl px-3.5 py-2.5 text-sm leading-relaxed break-anywhere ${
                             isBuyer
                               ? 'bg-brand-green text-white'
                               : 'bg-brand-surface border border-brand-border text-brand-ink'
@@ -635,7 +630,7 @@ function LocalDemoMessagesView() {
                         >
                           {itemRef && (
                             <p
-                              className={`text-[10px] font-semibold mb-1 ${
+                              className={`text-[10px] font-semibold mb-1 break-anywhere ${
                                 isBuyer ? 'text-white/80' : 'text-brand-green'
                               }`}
                             >
@@ -1147,52 +1142,28 @@ function SupabaseMessagesView() {
 
   if (!firebaseUser) {
     return (
-      <div className="max-w-xl mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
-        <div className="w-12 h-12 rounded-xl bg-brand-green-soft text-brand-green flex items-center justify-center mx-auto">
-          <MessageSquare className="w-6 h-6" aria-hidden="true" />
-        </div>
-        <h1 className="font-display font-bold text-2xl text-brand-ink">Messages</h1>
-        <p className="text-sm text-brand-muted">
-          Sign in to chat with sellers, arrange Ghana pickup or rider delivery, and reply to buyer inquiries.
-        </p>
-        <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-          <Link
-            to={`/login?next=${encodeURIComponent(loginNext)}`}
-            className="inline-flex items-center px-5 py-2.5 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-sm font-semibold transition-colors"
-          >
-            Sign in to messages
-          </Link>
-          <Link
-            to="/shop"
-            className="inline-flex items-center px-4 py-2.5 rounded-lg border border-brand-border bg-brand-surface text-sm font-semibold text-brand-ink hover:bg-brand-cream transition-colors"
-          >
-            Browse listings
-          </Link>
-        </div>
+      <div className="max-w-xl mx-auto px-4 sm:px-6 py-16">
+        <EmptyStateCard
+          icon={MessageSquare}
+          title="Messages"
+          description="Sign in to chat with sellers, arrange Ghana pickup or rider delivery, and reply to buyer inquiries."
+          primaryAction={{ label: 'Sign in to messages', to: `/login?next=${encodeURIComponent(loginNext)}` }}
+          secondaryAction={{ label: 'Browse listings', to: '/shop' }}
+        />
       </div>
     );
   }
 
   if (sessionStatus === 'error' || !identity) {
     return (
-      <div className="max-w-xl mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
-        <div className="w-12 h-12 rounded-xl bg-brand-cream border border-brand-border text-brand-danger flex items-center justify-center mx-auto">
-          <AlertCircle className="w-6 h-6" aria-hidden="true" />
-        </div>
-        <h1 className="font-display font-bold text-xl text-brand-ink">
-          Unable to connect to messaging
-        </h1>
-        <p className="text-sm text-brand-muted">
-          {sessionError || 'We could not start your messaging session right now.'}
-        </p>
-        <button
-          type="button"
-          onClick={retrySession}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-sm font-semibold cursor-pointer"
-        >
-          <RefreshCw className="w-4 h-4" aria-hidden="true" />
-          Retry connection
-        </button>
+      <div className="max-w-xl mx-auto px-4 sm:px-6 py-16">
+        <EmptyStateCard
+          icon={AlertCircle}
+          title="Unable to connect to messaging"
+          description={sessionError || 'We could not start your messaging session right now.'}
+          primaryAction={{ label: 'Retry connection', onClick: retrySession }}
+          tone="danger"
+        />
       </div>
     );
   }
@@ -1235,9 +1206,9 @@ function SupabaseMessagesView() {
           <div className="flex items-center gap-2.5 flex-wrap">
             <h1 className="type-h1">Messages</h1>
             {unreadMessagesCount > 0 && (
-              <span className="px-2 py-0.5 rounded-full bg-brand-orange text-white text-xs font-bold tabular-nums">
+              <StatusTag tone="warning" className="tabular-nums">
                 {unreadMessagesCount} unread
-              </span>
+              </StatusTag>
             )}
           </div>
           <p className="type-support mt-1">
@@ -1412,17 +1383,11 @@ function SupabaseMessagesView() {
                       >
                         {thread.counterpartAvatarLabel}
                       </div>
-                      {unread > 0 && (
-                        <span
-                          className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-brand-orange ring-2 ring-brand-surface"
-                          aria-hidden="true"
-                        />
-                      )}
                     </div>
 
                     <div className="flex-1 min-w-0 space-y-0.5">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="text-sm font-bold text-brand-ink truncate">
+                        <p className="text-sm font-bold text-brand-ink truncate break-anywhere">
                           {counterpartTitle}
                         </p>
                         {timestamp && (
@@ -1432,14 +1397,14 @@ function SupabaseMessagesView() {
                         )}
                       </div>
 
-                      <p className="text-[11px] font-medium text-brand-green truncate">
+                      <p className="text-[11px] font-medium text-brand-green truncate break-anywhere">
                         {viewerRole === 'seller' ? 'Selling' : 'Buying'} · {listingContext.title}
                         {listingContext.price !== null ? ` · ${formatCedi(listingContext.price)}` : ''}
                       </p>
 
                       <div className="flex items-center justify-between gap-2">
                         <p
-                          className={`text-xs truncate ${
+                          className={`text-xs truncate break-anywhere ${
                             unread > 0 ? 'font-semibold text-brand-ink' : 'text-brand-muted'
                           }`}
                         >
@@ -1448,7 +1413,7 @@ function SupabaseMessagesView() {
                             : 'Start a new conversation'}
                         </p>
                         {unread > 0 && (
-                          <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-brand-orange text-white text-[10px] font-bold flex items-center justify-center shrink-0 tabular-nums">
+                          <span className="min-w-[20px] h-5 px-1.5 rounded-md bg-brand-orange text-white text-[10px] font-bold flex items-center justify-center shrink-0 tabular-nums">
                             {unread}
                           </span>
                         )}
@@ -1820,7 +1785,7 @@ function SupabaseMessagesView() {
                           className={`flex flex-col ${isOwn ? 'items-end' : 'items-start'}`}
                         >
                           <div
-                            className={`max-w-[85%] sm:max-w-[78%] rounded-xl px-3.5 py-2.5 text-sm leading-relaxed break-words space-y-2 ${
+                            className={`max-w-[85%] sm:max-w-[78%] rounded-xl px-3.5 py-2.5 text-sm leading-relaxed break-anywhere space-y-2 ${
                               isOwn
                                 ? 'bg-brand-green text-white'
                                 : 'bg-brand-surface border border-brand-border text-brand-ink'
@@ -2025,7 +1990,7 @@ function SupabaseMessagesView() {
               type="button"
               onClick={() => setLightboxImageUrl(null)}
               aria-label="Close image preview"
-              className="w-10 h-10 rounded-full bg-brand-surface text-brand-ink flex items-center justify-center shadow-lg hover:bg-brand-cream cursor-pointer"
+              className="w-10 h-10 rounded-xl bg-brand-surface text-brand-ink flex items-center justify-center shadow-lg hover:bg-brand-cream cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>

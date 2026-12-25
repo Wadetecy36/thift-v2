@@ -11,6 +11,7 @@ import { ProductCard } from '../components/ProductCard';
 import { ProductMedia } from '../components/ProductMedia';
 import { RecentlyViewedShelf } from '../components/RecentlyViewedShelf';
 import { EmptyCartIllustration } from '../components/ThriftedIllustrations';
+import { PageHeader } from '../components/ui/Primitives';
 
 export function CartPage() {
   const {
@@ -62,18 +63,15 @@ export function CartPage() {
   if (detailedItems.length === 0) {
     return (
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 space-y-12">
-        <div className="max-w-xl mx-auto rounded-3xl bg-brand-surface border border-brand-border px-6 py-10 sm:p-12 text-center space-y-4 shadow-xs">
+        <div className="ui-card max-w-xl mx-auto px-6 py-10 sm:p-12 text-center space-y-4">
           <EmptyCartIllustration className="w-32 h-26 mx-auto" />
           <h1 className="font-display font-extrabold text-2xl text-brand-ink">Your cart is empty</h1>
           <p className="text-sm text-brand-muted max-w-md mx-auto">
             Browse clothing, shoes, bags, and vintage pieces listed by sellers across Ghana.
           </p>
-          <Link
-            to="/"
-            className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-brand-green hover:bg-brand-green-dark text-white text-sm font-bold transition-colors"
-          >
+          <Link to="/" className="ui-btn-primary">
             Browse listings
-            <ArrowRight className="w-4 h-4" />
+            <ArrowRight className="w-4 h-4" aria-hidden="true" />
           </Link>
         </div>
 
@@ -91,11 +89,19 @@ export function CartPage() {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-10">
-      <div>
-        <h1 className="font-display font-bold text-2xl sm:text-3xl text-brand-ink mb-6">Shopping Cart</h1>
+      <div className="space-y-6">
+        <PageHeader
+          title="Shopping Cart"
+          subtitle={`${detailedItems.length} ${detailedItems.length === 1 ? 'item' : 'items'} ready for checkout`}
+          actions={
+            <Link to="/shop" className="ui-btn-secondary">
+              Continue shopping
+            </Link>
+          }
+        />
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
-          <div className="lg:col-span-8 bg-brand-surface border border-brand-border rounded-2xl divide-y divide-brand-border px-4 sm:px-6 shadow-xs">
+          <div className="lg:col-span-8 ui-card divide-y divide-brand-border px-4 sm:px-6">
             {detailedItems.map(({ product, quantity, agreedPrice, offerId }) => {
               const unitPrice = agreedPrice ?? product.price;
               return (
@@ -118,7 +124,7 @@ export function CartPage() {
                     <div className="flex items-start justify-between gap-3">
                       <Link
                         to={`/product/${product.id}`}
-                        className="font-display font-semibold text-base text-brand-ink hover:text-brand-green transition-colors line-clamp-2"
+                        className="font-display font-semibold text-base text-brand-ink hover:text-brand-green transition-colors line-clamp-2 break-anywhere"
                       >
                         {product.title}
                       </Link>
@@ -198,7 +204,7 @@ export function CartPage() {
             })}
           </div>
 
-          <aside className="lg:col-span-4 bg-brand-surface border border-brand-border rounded-2xl p-6 space-y-4 lg:sticky lg:top-24 shadow-xs">
+          <aside className="lg:col-span-4 ui-card p-5 sm:p-6 space-y-4 lg:sticky lg:top-24">
             <h2 className="font-display font-bold text-lg text-brand-ink">Order summary</h2>
 
             <div className="space-y-2.5 text-sm border-b border-brand-border pb-4">
@@ -207,14 +213,14 @@ export function CartPage() {
                 <span className="font-semibold text-brand-ink tabular-nums">{formatCedi(cartSubtotal)}</span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-brand-muted">Illustrative delivery fee</span>
+                <span className="text-brand-muted">Rider delivery</span>
                 <span className="font-semibold text-brand-ink tabular-nums">
                   {illustrativeDeliveryFee === 0 ? 'Free' : formatCedi(illustrativeDeliveryFee)}
                 </span>
               </div>
               {illustrativeDeliveryFee > 0 && (
                 <p className="text-xs text-brand-muted">
-                  Free rider delivery on demo orders over GH₵ 350, or choose local pickup at checkout.
+                  Free rider delivery on orders over GH₵ 350, or choose local pickup at checkout.
                 </p>
               )}
             </div>
@@ -226,10 +232,7 @@ export function CartPage() {
               </span>
             </div>
 
-            <Link
-              to="/checkout"
-              className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-sm font-semibold transition-colors"
-            >
+            <Link to="/checkout" className="ui-btn-primary w-full min-h-[48px]">
               Proceed to checkout
               <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </Link>

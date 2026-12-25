@@ -24,6 +24,7 @@ import {
   type DbCategory,
   type ListingStatus,
 } from '../../lib/supabase/inventory';
+import { StatusTag } from '../ui/Primitives';
 
 type SortMode = 'newest' | 'oldest' | 'price_asc' | 'price_desc';
 type AvailabilityFilter = 'all' | 'in_stock' | 'out_of_stock';
@@ -42,11 +43,11 @@ interface AdminInventoryPanelProps {
   onDelete: (item: AdminInventoryItem) => Promise<void>;
 }
 
-const STATUS_BADGE_CLASSES: Record<ListingStatus, string> = {
-  published: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-  draft: 'bg-amber-50 text-amber-800 border-amber-200',
-  paused: 'bg-slate-100 text-slate-700 border-slate-200',
-  removed: 'bg-rose-50 text-brand-danger border-rose-200',
+const STATUS_TONES: Record<ListingStatus, 'success' | 'warning' | 'neutral' | 'danger'> = {
+  published: 'success',
+  draft: 'warning',
+  paused: 'neutral',
+  removed: 'danger',
 };
 
 const STATUS_LABELS: Record<ListingStatus, string> = {
@@ -253,13 +254,13 @@ export function AdminInventoryPanel({
       {error && (
         <div
           role="alert"
-          className="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm text-brand-danger flex flex-wrap items-center justify-between gap-3"
+          className="rounded-2xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 px-5 py-4 text-sm text-brand-danger flex flex-wrap items-center justify-between gap-3"
         >
           <span>{error}</span>
           <button
             type="button"
             onClick={onRefresh}
-            className="px-3 py-1.5 rounded-lg bg-white border border-rose-200 text-xs font-semibold text-brand-danger hover:bg-rose-100 cursor-pointer"
+            className="px-3 py-1.5 rounded-lg bg-brand-surface border border-rose-200 dark:border-rose-500/30 text-xs font-semibold text-brand-danger hover:bg-rose-100 dark:hover:bg-rose-500/20 cursor-pointer"
           >
             Retry
           </button>
@@ -362,13 +363,9 @@ export function AdminInventoryPanel({
                       </td>
 
                       <td className="py-3 px-3 whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
-                            STATUS_BADGE_CLASSES[item.status]
-                          }`}
-                        >
+                        <StatusTag tone={STATUS_TONES[item.status]}>
                           {STATUS_LABELS[item.status]}
-                        </span>
+                        </StatusTag>
                       </td>
 
                       <td className="py-3 px-3 whitespace-nowrap">
@@ -419,7 +416,7 @@ export function AdminInventoryPanel({
                             fin.grossProfitPesewas < 0
                               ? 'text-brand-danger'
                               : fin.grossProfitPesewas > 0
-                                ? 'text-emerald-700'
+                                ? 'text-emerald-700 dark:text-emerald-400'
                                 : 'text-brand-ink'
                           }`}
                         >
@@ -480,7 +477,7 @@ export function AdminInventoryPanel({
                               }
                               title="Archive product"
                               aria-label={`Archive ${item.title}`}
-                              className="p-2 rounded-lg text-brand-muted hover:text-amber-700 hover:bg-amber-50 cursor-pointer disabled:opacity-40"
+                              className="p-2 rounded-lg text-brand-muted hover:text-amber-700 dark:hover:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-500/15 cursor-pointer disabled:opacity-40"
                             >
                               <Archive className="w-4 h-4" />
                             </button>
@@ -491,7 +488,7 @@ export function AdminInventoryPanel({
                             onClick={() => setConfirmDeleteItem(item)}
                             title="Delete permanently"
                             aria-label={`Delete ${item.title}`}
-                            className="p-2 rounded-lg text-brand-muted hover:text-brand-danger hover:bg-rose-50 cursor-pointer disabled:opacity-40"
+                            className="p-2 rounded-lg text-brand-muted hover:text-brand-danger hover:bg-rose-50 dark:hover:bg-rose-500/15 cursor-pointer disabled:opacity-40"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -520,21 +517,17 @@ export function AdminInventoryPanel({
             className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-brand-surface border border-brand-border rounded-2xl p-6 space-y-5 shadow-xl"
           >
             <div className="flex items-start justify-between gap-4">
-              <div>
-                <span
-                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
-                    STATUS_BADGE_CLASSES[inspectedItem.status]
-                  }`}
-                >
+              <div className="min-w-0">
+                <StatusTag tone={STATUS_TONES[inspectedItem.status]}>
                   {STATUS_LABELS[inspectedItem.status]}
-                </span>
+                </StatusTag>
                 <h3
                   id="inspect-product-title"
-                  className="font-display font-bold text-xl text-brand-ink mt-2"
+                  className="font-display font-bold text-xl text-brand-ink mt-2 break-anywhere"
                 >
                   {inspectedItem.title}
                 </h3>
-                <p className="text-xs text-brand-muted font-mono mt-0.5">{inspectedItem.id}</p>
+                <p className="text-xs text-brand-muted font-mono mt-0.5 break-all">{inspectedItem.id}</p>
               </div>
               <button
                 type="button"
@@ -569,7 +562,7 @@ export function AdminInventoryPanel({
               {inspectedItem.description}
             </p>
             {inspectedItem.defects && (
-              <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5">
+              <p className="text-xs text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 rounded-xl px-3.5 py-2.5 break-anywhere">
                 <strong>Wear / flaws note:</strong> {inspectedItem.defects}
               </p>
             )}
@@ -608,13 +601,13 @@ export function AdminInventoryPanel({
                   </div>
                   <div className="rounded-xl bg-brand-cream border border-brand-border p-3">
                     <dt className="text-brand-muted">Gross profit</dt>
-                    <dd className="font-mono font-semibold text-emerald-700 mt-1">
+                    <dd className="font-mono font-semibold text-emerald-700 dark:text-emerald-400 mt-1">
                       {formatPesewasAsGhs(fin.grossProfitPesewas)}
                     </dd>
                   </div>
                   <div className="rounded-xl bg-brand-cream border border-brand-border p-3">
                     <dt className="text-brand-muted">Gross margin</dt>
-                    <dd className="font-mono font-semibold text-brand-green-dark mt-1">
+                    <dd className="font-mono font-semibold text-brand-green-dark dark:text-emerald-400 mt-1">
                       {formatMarginPercent(fin.grossMarginPercent)}
                     </dd>
                   </div>
