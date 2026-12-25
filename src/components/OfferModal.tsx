@@ -171,7 +171,7 @@ export function OfferModal() {
                   />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="font-display font-semibold text-sm text-brand-ink truncate">
+                  <p className="font-display font-semibold text-sm text-brand-ink line-clamp-2 break-anywhere">
                     {product.title}
                   </p>
                   <p className="text-xs text-brand-muted mt-0.5">
@@ -289,7 +289,7 @@ export function OfferModal() {
                     <span>
                       {catalogSource === 'supabase'
                         ? 'Private negotiation between you and the seller. Offers and agreed prices are saved to your THRIFTED account for COD checkout.'
-                        : 'Private negotiation between you and the seller. This prototype stores offers locally in your browser and does not message real external users.'}
+                        : 'Private negotiation between you and the seller. Offers and agreed prices stay saved in this session for checkout.'}
                     </span>
                   </div>
 

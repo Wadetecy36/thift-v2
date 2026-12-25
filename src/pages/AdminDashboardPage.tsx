@@ -459,7 +459,7 @@ export function AdminDashboardPage() {
           className="w-full max-w-lg bg-brand-surface border border-brand-border rounded-2xl p-8 space-y-6 shadow-sm"
         >
           <div className="flex items-start gap-4">
-            <div className="w-12 h-12 rounded-xl bg-rose-50 border border-rose-200 text-brand-danger shrink-0 flex items-center justify-center">
+            <div className="w-12 h-12 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-brand-danger shrink-0 flex items-center justify-center">
               <ShieldAlert className="w-6 h-6" aria-hidden="true" />
             </div>
             <div className="space-y-1.5">
@@ -798,7 +798,7 @@ export function AdminDashboardPage() {
               {inventoryError && (
                 <div
                   role="alert"
-                  className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-brand-danger"
+                  className="rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 px-4 py-3 text-sm text-brand-danger"
                 >
                   {inventoryError}
                 </div>
@@ -806,7 +806,7 @@ export function AdminDashboardPage() {
 
               <section
                 aria-label="Live inventory metrics"
-                className="bg-brand-surface border border-brand-border rounded-xl overflow-hidden grid grid-cols-2 lg:grid-cols-6 divide-y lg:divide-y-0 divide-x divide-brand-border"
+                className="ui-card overflow-hidden grid grid-cols-2 lg:grid-cols-6 divide-y lg:divide-y-0 divide-x divide-brand-border"
               >
                 <div className="px-4 py-3.5 space-y-0.5">
                   <div className="text-xs text-brand-muted">Active listings</div>
@@ -820,7 +820,7 @@ export function AdminDashboardPage() {
 
                 <div className="px-4 py-3.5 space-y-0.5">
                   <div className="text-xs text-brand-muted">Published</div>
-                  <div className="font-display font-bold text-xl text-emerald-700 tabular-nums">
+                  <div className="font-display font-bold text-xl text-emerald-700 dark:text-emerald-400 tabular-nums">
                     {inventoryLoading ? '—' : metrics.publishedCount}
                   </div>
                   <div className="text-[11px] text-brand-muted">Live if stock &gt; 0</div>
@@ -828,7 +828,7 @@ export function AdminDashboardPage() {
 
                 <div className="px-4 py-3.5 space-y-0.5">
                   <div className="text-xs text-brand-muted">Draft / paused</div>
-                  <div className="font-display font-bold text-xl text-amber-700 tabular-nums">
+                  <div className="font-display font-bold text-xl text-amber-700 dark:text-amber-400 tabular-nums">
                     {inventoryLoading ? '—' : metrics.draftOrUnpublishedCount}
                   </div>
                   <div className="text-[11px] text-brand-muted">Hidden</div>
@@ -864,7 +864,7 @@ export function AdminDashboardPage() {
                     className={`font-display font-bold text-lg tabular-nums ${
                       metrics.totalPotentialGrossProfitPesewas < 0
                         ? 'text-brand-danger'
-                        : 'text-brand-green-dark'
+                        : 'text-brand-green-dark dark:text-emerald-400'
                     }`}
                   >
                     {inventoryLoading
@@ -940,9 +940,9 @@ export function AdminDashboardPage() {
                               <span
                                 className={
                                   item.status === 'published'
-                                    ? 'text-emerald-700 font-medium'
+                                    ? 'text-emerald-700 dark:text-emerald-400 font-medium'
                                     : item.status === 'draft'
-                                      ? 'text-amber-700 font-medium'
+                                      ? 'text-amber-700 dark:text-amber-400 font-medium'
                                       : 'text-brand-muted'
                                 }
                               >
@@ -1055,13 +1055,13 @@ export function AdminDashboardPage() {
                 >
                   Administrator session
                 </h3>
-                <span className="text-xs font-medium text-emerald-700">
+                <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
                   Verified · {roleLabel}
                 </span>
               </div>
               <dl className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-brand-border text-sm">
                 <div className="px-4 py-3">
-                  <dt className="text-xs text-brand-muted">Firebase UID</dt>
+                  <dt className="text-xs text-brand-muted">Account ID</dt>
                   <dd className="font-mono text-xs text-brand-ink mt-0.5 break-all select-all">
                     {user?.uid ?? '—'}
                   </dd>
@@ -1072,8 +1072,8 @@ export function AdminDashboardPage() {
                 </div>
                 <div className="px-4 py-3">
                   <dt className="text-xs text-brand-muted">Authorization source</dt>
-                  <dd className="font-mono text-xs text-brand-ink mt-0.5">
-                    public.is_thrifted_admin()
+                  <dd className="text-xs font-medium text-brand-ink mt-0.5">
+                    Database role policy
                   </dd>
                 </div>
               </dl>

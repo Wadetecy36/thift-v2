@@ -9,12 +9,10 @@ import {
   List,
   MapPin,
   MessageSquare,
-  Package,
   RotateCcw,
   Search,
   SlidersHorizontal,
   X,
-  Zap,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -58,7 +56,6 @@ import {
   CATEGORY_THEMES,
   CategoryIllustration,
   EmptyClosetIllustration,
-  QuickActionSvg,
   SearchEmptyIllustration,
   SellPromoIllustration,
 } from './ThriftedIllustrations';
@@ -85,14 +82,13 @@ function parseConditionsFromQuery(raw: string | null): ClothConditionGrade[] {
   return Array.from(new Set(parsed));
 }
 
-export function MarketplaceBrowser() {
+export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }) {
   const { hasConsentFor } = useConsent();
   const functionalConsent = hasConsentFor('functional');
 
   const {
     products,
     sellers,
-    orders,
     actionableBuyerOffersCount,
     pendingSellerOffersCount,
     catalogLoading,
@@ -268,33 +264,6 @@ export function MarketplaceBrowser() {
     () =>
       [...activeProducts]
         .filter((p) => p.stock > 0)
-        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-        .slice(0, 4),
-    [activeProducts]
-  );
-
-  const under150Finds = useMemo(
-    () =>
-      [...activeProducts]
-        .filter((p) => p.stock > 0 && p.price <= 150)
-        .sort((a, b) => a.price - b.price)
-        .slice(0, 4),
-    [activeProducts]
-  );
-
-  const vintageFinds = useMemo(
-    () =>
-      [...activeProducts]
-        .filter((p) => p.stock > 0 && p.category === 'Vintage')
-        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-        .slice(0, 4),
-    [activeProducts]
-  );
-
-  const negotiableFinds = useMemo(
-    () =>
-      [...activeProducts]
-        .filter((p) => p.stock > 0 && p.negotiable)
         .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
         .slice(0, 4),
     [activeProducts]
@@ -569,7 +538,7 @@ export function MarketplaceBrowser() {
     });
   }
 
-  const isUnfilteredHome = pathname === '/' && activeFilterChips.length === 0;
+  const isUnfilteredHome = mode === 'home' && activeFilterChips.length === 0;
   const headingText =
     selectedConditions.length === 1 && category === 'All' && !searchTerm.trim()
       ? `${selectedConditions[0]} rack`
@@ -583,14 +552,108 @@ export function MarketplaceBrowser() {
               ? 'Thrift rack under GH₵ 150'
               : negotiableOnly
                 ? 'Open to offers'
-                : 'Trending';
+                : mode === 'shop'
+                  ? 'All listings'
+                  : 'Curated finds';
 
   return (
     <div className="min-h-screen overflow-x-clip transition-colors duration-200">
-      {/* 1. Hero — Full-Bleed Image-Backed Search on Mobile, Split-Editorial on Desktop */}
+      {/* 1. Home Hero OR Focused Shop Catalog Search Bar */}
+      {mode === 'shop' ? (
+        <section className="bg-brand-surface border-b border-brand-border">
+          <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-3.5">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+              <div>
+                <h1 className="font-display font-bold text-2xl sm:text-3xl text-brand-ink tracking-tight">
+                  Browse Marketplace
+                </h1>
+                <p className="text-xs sm:text-sm text-brand-muted mt-0.5">
+                  Explore {inStockCount} available pre-loved and vintage pieces across{' '}
+                  <strong className="text-brand-ink">
+                    {location === 'All Ghana' ? 'Ghana' : location}
+                  </strong>
+                  .
+                </p>
+              </div>
+              <div className="hidden sm:flex items-center gap-1.5 flex-wrap">
+                {QUICK_SEARCH_CHIPS.slice(0, 4).map((chip) => (
+                  <button
+                    key={`shop-${chip.label}`}
+                    type="button"
+                    onClick={() => handleApplyShowcaseFilter(chip.patch)}
+                    className="px-2.5 py-1 rounded-md bg-brand-cream hover:border-brand-green border border-brand-border text-xs font-medium text-brand-ink transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div ref={searchBoxRef} className="relative max-w-3xl">
+              <form
+                onSubmit={handleSearchSubmit}
+                className="flex flex-row items-center h-11 rounded-xl bg-brand-cream border border-brand-border focus-within:border-brand-green transition-colors p-1"
+              >
+                <div className="relative w-32 sm:w-44 shrink-0">
+                  <MapPin
+                    className="w-3.5 h-3.5 text-brand-green absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <select
+                    value={location}
+                    onChange={(e) => {
+                      const next = e.target.value as GhanaLocation | 'All Ghana';
+                      setLocation(next);
+                      setSelectedLocation(next);
+                    }}
+                    aria-label="Filter by location"
+                    className="w-full h-9 pl-7 pr-6 rounded-lg bg-brand-surface text-brand-ink text-xs sm:text-sm font-medium border border-brand-border/70 focus:outline-none cursor-pointer appearance-none truncate"
+                  >
+                    <option value="All Ghana">All Ghana</option>
+                    {GHANA_LOCATIONS.map((loc) => (
+                      <option key={loc} value={loc}>
+                        {loc}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    className="w-3.5 h-3.5 text-brand-muted absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                </div>
+                <div className="relative flex-1 min-w-0 ml-1.5">
+                  <Search
+                    className="w-4 h-4 text-brand-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id="shop-search-input"
+                    type="search"
+                    value={searchTerm}
+                    onFocus={() => setSearchOpen(true)}
+                    onChange={(e) => {
+                      setSearchTerm(e.target.value);
+                      setSearchOpen(true);
+                    }}
+                    placeholder="Search garments, labels, sizes..."
+                    aria-label="Search marketplace listings"
+                    className="w-full h-9 pl-8 pr-2 bg-transparent text-brand-ink placeholder:text-brand-muted text-sm focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="h-9 px-4 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-xs sm:text-sm font-semibold cursor-pointer shrink-0 transition-colors"
+                >
+                  Search
+                </button>
+              </form>
+            </div>
+          </div>
+        </section>
+      ) : (
       <section className="max-w-7xl mx-auto px-0 lg:px-6 pt-0 lg:pt-5">
         <div className="relative rounded-none rounded-b-[24px] lg:rounded-3xl bg-[#16151C] lg:bg-brand-surface lg:dark:bg-[#19172A] border-0 lg:border lg:border-brand-border lg:dark:border-[#322E4D] overflow-visible shadow-[0_8px_24px_rgba(22,21,28,0.12)] lg:shadow-[0_8px_30px_rgba(22,21,28,0.06)] dark:shadow-[0_10px_30px_rgba(0,0,0,0.42)]">
-          {/* Mobile & Tablet Full-Bleed Background Photograph (bright rack on right, readable gradient on left) */}
+          {/* Mobile & Tablet Full-Bleed Background Photograph */}
           <div
             className="lg:hidden pointer-events-none absolute inset-0 rounded-b-[24px] overflow-hidden"
             aria-hidden="true"
@@ -608,7 +671,7 @@ export function MarketplaceBrowser() {
           <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
             {/* Left Content & Unified Search Column */}
             <div className="lg:col-span-7 px-4 pt-6 pb-5 sm:px-6 sm:pt-7 sm:pb-6 lg:p-8 flex flex-col justify-center space-y-4 lg:space-y-3.5 relative z-20">
-              {/* Left-aligned 2-line editorial mobile headline with curved yellow underline */}
+              {/* Left-aligned 2-line editorial mobile headline */}
               <h1 className="lg:hidden text-left font-display font-bold text-[1.72rem] sm:text-[2.2rem] tracking-tight leading-[1.08] text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.45)]">
                 Find your next
                 <br />
@@ -630,21 +693,20 @@ export function MarketplaceBrowser() {
                 </span>
               </h1>
 
-              {/* Richer desktop editorial headline */}
-              <h1 className="hidden lg:block font-display font-bold text-[2.7rem] tracking-tight leading-[1.08] text-brand-ink">
+              {/* Desktop editorial headline */}
+              <h1 className="hidden lg:block font-display font-bold text-[2.6rem] tracking-tight leading-[1.08] text-brand-ink">
                 Good clothes deserve{' '}
                 <span className="italic font-semibold text-[#0B7D52] dark:text-[#FACC15] underline decoration-[#FACC15] dark:decoration-[#34D399] decoration-[3px] underline-offset-4">
                   another life.
                 </span>
               </h1>
 
-              {/* Supporting copy — Desktop only to keep mobile hero crisp & compact */}
               <p className="hidden lg:block text-[15px] text-brand-muted max-w-xl leading-relaxed">
-                Find your next favourite piece from closets across{' '}
+                Shop verified closets across{' '}
                 <span className="font-semibold text-brand-ink">
                   {location === 'All Ghana' ? 'Ghana' : location}
                 </span>{' '}
-                — graded honestly from Thrift to Minted.
+                — graded honestly from Thrift to Minted, with direct GH₵ offers.
               </p>
 
               {/* Single Unified Pill Search Bar with vertical divider */}
@@ -704,7 +766,7 @@ export function MarketplaceBrowser() {
                           setSearchTerm(e.target.value);
                           setSearchOpen(true);
                         }}
-                        placeholder="Search clothes, shoes..."
+                        placeholder="Search items..."
                         aria-label="Search marketplace listings"
                         aria-expanded={searchOpen}
                         aria-autocomplete="list"
@@ -823,15 +885,15 @@ export function MarketplaceBrowser() {
 
               {/* Popular Search Shortcuts — Desktop only to keep mobile hero ultra-compact */}
               <div className="hidden lg:flex flex-wrap items-center gap-1.5 pt-0.5">
-                <span className="text-xs font-medium text-brand-muted mr-1">
+                <span className="text-xs font-medium text-brand-muted mr-0.5 shrink-0">
                   Popular:
                 </span>
-                {QUICK_SEARCH_CHIPS.map((chip) => (
+                {QUICK_SEARCH_CHIPS.slice(0, 5).map((chip) => (
                   <button
                     key={chip.label}
                     type="button"
                     onClick={() => handleApplyShowcaseFilter(chip.patch)}
-                    className="px-2.5 py-1 rounded-lg bg-brand-cream dark:bg-[#25223B] hover:bg-[#FEF08A] dark:hover:bg-[#3A2D0B] hover:text-[#16151C] dark:hover:text-[#FEF08A] border border-brand-border dark:border-[#3A355A] hover:border-[#FACC15] text-xs font-medium text-brand-ink transition-colors cursor-pointer whitespace-nowrap"
+                    className="px-2.5 py-1 rounded-lg bg-brand-cream dark:bg-[#25223B] hover:bg-[#FEF08A] dark:hover:bg-[#3A2D0B] hover:text-[#16151C] dark:hover:text-[#FEF08A] border border-brand-border dark:border-[#3A355A] hover:border-[#FACC15] text-xs font-medium text-brand-ink transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
                     {chip.label}
                   </button>
@@ -853,7 +915,7 @@ export function MarketplaceBrowser() {
               />
               {inStockCount > 0 && (
                 <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 text-xs text-white">
-                  <span className="font-mono font-bold tabular-nums px-2.5 py-1 rounded-lg bg-[#FACC15] text-[#16151C]">
+                  <span className="font-mono font-bold tabular-nums px-2.5 py-1 rounded-md bg-[#FACC15] text-[#16151C]">
                     {inStockCount} {inStockCount === 1 ? 'piece' : 'pieces'} in stock
                   </span>
                   <span className="font-medium text-white/95 drop-shadow-xs">
@@ -865,6 +927,7 @@ export function MarketplaceBrowser() {
           </div>
         </div>
       </section>
+      )}
 
       {/* 2. Main 2-Column Marketplace Workspace */}
       <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3 sm:py-6 lg:py-8">
@@ -1193,10 +1256,10 @@ export function MarketplaceBrowser() {
             </div>
           </aside>
 
-          {/* Right Main Marketplace Column — Mobile hierarchy: Category strip -> 1-row Shortcuts -> Fresh arrivals -> Live product grid */}
-          <div className="flex-1 min-w-0 flex flex-col gap-3.5 sm:gap-6">
-            {/* 1. Single Primary Mobile Category Strip (no duplication) */}
-            <div className="order-1 lg:hidden">
+          {/* Right Main Marketplace Workspace */}
+          <div className="flex-1 min-w-0 flex flex-col gap-4 sm:gap-5">
+            {/* Mobile Horizontal Category Strip */}
+            <div className="lg:hidden">
               <CategoryShortcutGrid
                 currentCategory={category}
                 categoryCounts={categoryCounts}
@@ -1205,179 +1268,95 @@ export function MarketplaceBrowser() {
               />
             </div>
 
-            {/* 2. Compact Single-Row 3-Column Shortcuts on Mobile / 4-Column Cards on Desktop */}
-            {isUnfilteredHome && (
-              <nav aria-label="Marketplace shortcuts" className="order-2 lg:order-1">
-                {/* Mobile: 3 soft-tinted shortcut cards with top-left icon, top-right badge, bottom label */}
-                <div className="grid grid-cols-3 gap-2.5 lg:hidden">
-                  <Link
-                    to="/offers"
-                    className="group rounded-2xl bg-[#FAF0EC] dark:bg-[#1B1929] p-3 flex flex-col justify-between gap-2.5 active:scale-[0.98] transition-transform min-w-0"
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <Zap
-                        className="w-5 h-5 text-[#16151C] fill-[#FACC15] dark:text-[#F5F4F9] dark:fill-transparent stroke-[1.9] shrink-0"
-                        aria-hidden="true"
-                      />
-                      {totalOfferAlerts > 0 && (
-                        <span className="min-w-[22px] h-[22px] px-1.5 rounded-lg bg-[#FACC15] text-[#16151C] text-[11px] font-sans font-bold inline-flex items-center justify-center tabular-nums leading-none">
-                          {totalOfferAlerts}
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-[12.5px] font-bold text-brand-ink truncate leading-tight">
-                      Offers
-                    </span>
-                  </Link>
+            {/* Mobile Quick Filter Row (replaces loud promo cards) */}
+            <div className="flex lg:hidden items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+              <button
+                type="button"
+                aria-pressed={maxPrice === '150'}
+                onClick={() =>
+                  handleApplyShowcaseFilter(
+                    maxPrice === '150'
+                      ? { resetFirst: true }
+                      : { resetFirst: true, maxPrice: '150', sortBy: 'lowest' }
+                  )
+                }
+                className={`min-h-[36px] px-3 py-1.5 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  maxPrice === '150'
+                    ? 'border-brand-green bg-brand-green-soft text-brand-green-dark dark:text-[#A9D5BE]'
+                    : 'border-brand-border bg-brand-surface text-brand-ink'
+                }`}
+              >
+                Under GH₵ 150
+              </button>
+              <button
+                type="button"
+                aria-pressed={negotiableOnly}
+                onClick={() =>
+                  handleApplyShowcaseFilter(
+                    negotiableOnly
+                      ? { resetFirst: true }
+                      : { resetFirst: true, negotiableOnly: true }
+                  )
+                }
+                className={`min-h-[36px] px-3 py-1.5 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  negotiableOnly
+                    ? 'border-brand-green bg-brand-green-soft text-brand-green-dark dark:text-[#A9D5BE]'
+                    : 'border-brand-border bg-brand-surface text-brand-ink'
+                }`}
+              >
+                Open to offers
+              </button>
+            </div>
 
-                  <Link
-                    to="/messages"
-                    className="group rounded-2xl bg-[#ECF3FC] dark:bg-[#191B2C] p-3 flex flex-col justify-between gap-2.5 active:scale-[0.98] transition-transform min-w-0"
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <MessageSquare
-                        className="w-5 h-5 text-[#16151C] fill-[#A7F3D0] dark:text-[#F5F4F9] dark:fill-[#0B7D52]/40 stroke-[1.9] shrink-0"
-                        aria-hidden="true"
-                      />
-                      {unreadMessagesCount > 0 && (
-                        <span className="min-w-[22px] h-[22px] px-1.5 rounded-lg bg-[#1D7FF2] text-white text-[11px] font-sans font-bold inline-flex items-center justify-center tabular-nums leading-none">
-                          {unreadMessagesCount}
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-[12.5px] font-bold text-brand-ink truncate leading-tight">
-                      Messages
-                    </span>
-                  </Link>
-
-                  <Link
-                    to="/orders"
-                    className="group rounded-2xl bg-[#F2F2ED] dark:bg-[#1B1A28] p-3 flex flex-col justify-between gap-2.5 active:scale-[0.98] transition-transform min-w-0"
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <Package
-                        className="w-5 h-5 text-[#16151C] dark:text-[#F5F4F9] stroke-[1.9] shrink-0"
-                        aria-hidden="true"
-                      />
-                      {orders.length > 0 && (
-                        <span className="min-w-[22px] h-[22px] px-1.5 rounded-lg bg-[#D1FAE5] dark:bg-[#0D3829] text-[#065F46] dark:text-[#6EE7B7] text-[11px] font-sans font-bold inline-flex items-center justify-center tabular-nums leading-none">
-                          {orders.length}
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-[12.5px] font-bold text-brand-ink truncate leading-tight">
-                      Orders
-                    </span>
-                  </Link>
-                </div>
-
-                {/* Desktop 4-column shortcut cards */}
-                <div className="hidden lg:grid grid-cols-4 gap-2.5">
-                  <Link
-                    to="/offers"
-                    className="group flex items-center gap-3 p-3 rounded-2xl bg-brand-surface border border-brand-border hover:border-[#F59E0B] hover:-translate-y-0.5 transition-all duration-150"
-                  >
-                    <QuickActionSvg kind="offers" className="w-10 h-10 shrink-0 transition-transform duration-150 group-hover:scale-105" />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span className="text-sm font-bold text-brand-ink group-hover:text-[#B45309] dark:group-hover:text-[#FCD34D] transition-colors truncate">
-                          My Offers
-                        </span>
-                        {totalOfferAlerts > 0 && (
-                          <span className="px-1.5 py-0.5 rounded-md bg-[#FACC15] text-[#16151C] text-[11px] font-mono font-bold tabular-nums shrink-0">
-                            {totalOfferAlerts}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-brand-muted truncate">Track bids &amp; replies</p>
-                    </div>
-                  </Link>
-
-                  <Link
-                    to="/messages"
-                    className="group flex items-center gap-3 p-3 rounded-2xl bg-brand-surface border border-brand-border hover:border-[#0284C7] hover:-translate-y-0.5 transition-all duration-150"
-                  >
-                    <QuickActionSvg kind="messages" className="w-10 h-10 shrink-0 transition-transform duration-150 group-hover:scale-105" />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span className="text-sm font-bold text-brand-ink group-hover:text-[#0284C7] dark:group-hover:text-[#38BDF8] transition-colors truncate">
-                          Messages
-                        </span>
-                        {unreadMessagesCount > 0 && (
-                          <span className="px-1.5 py-0.5 rounded-md bg-[#0284C7] text-white text-[11px] font-mono font-bold tabular-nums shrink-0">
-                            {unreadMessagesCount}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-brand-muted truncate">Chat with sellers</p>
-                    </div>
-                  </Link>
-
-                  <Link
-                    to="/orders"
-                    className="group flex items-center gap-3 p-3 rounded-2xl bg-brand-surface border border-brand-border hover:border-[#059669] hover:-translate-y-0.5 transition-all duration-150"
-                  >
-                    <QuickActionSvg kind="orders" className="w-10 h-10 shrink-0 transition-transform duration-150 group-hover:scale-105" />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span className="text-sm font-bold text-brand-ink group-hover:text-[#059669] dark:group-hover:text-[#34D399] transition-colors truncate">
-                          My Orders
-                        </span>
-                        {orders.length > 0 && (
-                          <span className="px-1.5 py-0.5 rounded-md bg-[#D1FAE5] dark:bg-[#0D3829] text-[#065F46] dark:text-[#6EE7B7] text-[11px] font-mono font-bold tabular-nums shrink-0">
-                            {orders.length}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-brand-muted truncate">Deliveries &amp; receipts</p>
-                    </div>
-                  </Link>
-
-                  <Link
-                    to="/seller/dashboard"
-                    className="group flex items-center gap-3 p-3 rounded-2xl bg-brand-surface border border-brand-border hover:border-[#E11D48] hover:-translate-y-0.5 transition-all duration-150"
-                  >
-                    <QuickActionSvg kind="seller" className="w-10 h-10 shrink-0 transition-transform duration-150 group-hover:scale-105" />
-                    <div className="min-w-0 flex-1">
-                      <span className="block text-sm font-bold text-brand-ink group-hover:text-[#E11D48] dark:group-hover:text-[#FB7185] transition-colors truncate">
-                        Seller Hub
+            {/* Contextual Unread Messages / Active Offers Bar (only shown when user has live alerts) */}
+            {(unreadMessagesCount > 0 || totalOfferAlerts > 0) && (
+              <div className="rounded-xl bg-brand-surface border border-brand-border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+                <div className="flex items-center gap-3 flex-wrap">
+                  {unreadMessagesCount > 0 && (
+                    <Link
+                      to="/messages"
+                      className="inline-flex items-center gap-1.5 font-semibold text-brand-green hover:underline"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>
+                        {unreadMessagesCount} unread {unreadMessagesCount === 1 ? 'message' : 'messages'}
                       </span>
-                      <p className="text-xs text-brand-muted truncate">Manage your closet</p>
-                    </div>
-                  </Link>
+                    </Link>
+                  )}
+                  {totalOfferAlerts > 0 && (
+                    <Link
+                      to="/offers"
+                      className="inline-flex items-center gap-1.5 font-semibold text-brand-ink hover:text-brand-green hover:underline"
+                    >
+                      <span>
+                        {totalOfferAlerts} {totalOfferAlerts === 1 ? 'offer' : 'offers'} awaiting response
+                      </span>
+                    </Link>
+                  )}
                 </div>
-              </nav>
+                <Link
+                  to={unreadMessagesCount > 0 ? '/messages' : '/offers'}
+                  className="font-semibold text-brand-green hover:underline"
+                >
+                  Review →
+                </Link>
+              </div>
             )}
 
-            {/* 3. Fresh Arrivals 2-Column Product Grid (ONLY rendered when real listings exist) */}
-            {isUnfilteredHome && newArrivals.length >= 2 && (
-              <section aria-label="Fresh arrivals" className="order-3 lg:order-2 space-y-2.5 sm:space-y-3">
+            {/* Fresh Arrivals (shown only when catalog is large enough to avoid duplicating main grid) */}
+            {isUnfilteredHome && activeProducts.length > 8 && newArrivals.length >= 2 && (
+              <section aria-label="Fresh arrivals" className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" aria-hidden="true">
-                      <defs>
-                        <linearGradient id="fresh-flame-g" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#FACC15" />
-                          <stop offset="55%" stopColor="#F97316" />
-                          <stop offset="100%" stopColor="#EF4444" />
-                        </linearGradient>
-                      </defs>
-                      <path
-                        d="M13.2 2.5c.5 4-3 5.7-3 8.8 0 1.2.8 2.1 1.7 2.3-.7-1.3.2-3.2 1.9-4.3 2.9 2.4 4.5 5.2 4.5 8 0 3.4-2.7 5.9-6.3 5.9s-6.3-2.5-6.3-6c0-2.9 1.7-5.5 3.8-7.4-.1 1.2.2 2.2.8 2.7-.5-3.3.9-7.2 2.9-10Z"
-                        fill="url(#fresh-flame-g)"
-                      />
-                    </svg>
-                    <h2 className="font-sans sm:font-display font-bold text-[17px] sm:text-2xl text-brand-ink tracking-tight">
-                      Fresh arrivals
-                    </h2>
-                  </div>
+                  <h2 className="font-display font-bold text-lg sm:text-xl text-brand-ink tracking-tight">
+                    Fresh arrivals
+                  </h2>
                   <button
                     type="button"
                     onClick={() => {
                       setSortBy('newest');
                       scrollToResults();
                     }}
-                    className="text-xs sm:text-[13px] font-bold text-brand-green hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    className="text-xs sm:text-[13px] font-semibold text-brand-green hover:underline inline-flex items-center gap-1 cursor-pointer"
                   >
                     See all
                     <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1392,8 +1371,8 @@ export function MarketplaceBrowser() {
               </section>
             )}
 
-            {/* 4. Interactive Cloth Condition Dial Selector (Below live grid on mobile so products appear first; above on desktop) */}
-            <section aria-label="Shop by cloth condition" className="order-5 lg:order-4">
+            {/* Interactive Cloth Condition Dial Selector */}
+            <section aria-label="Shop by cloth condition">
               <ConditionDialBar
                 selectedConditions={selectedConditions}
                 conditionCounts={conditionGradeCounts}
@@ -1402,89 +1381,8 @@ export function MarketplaceBrowser() {
               />
             </section>
 
-            {/* 6. Compact 2-Column Bento Promotional Cards */}
-            {isUnfilteredHome && (
-              <section
-                aria-label="Marketplace promotions"
-                className="order-6 lg:order-3 grid grid-cols-2 md:grid-cols-12 gap-2.5 sm:gap-3"
-              >
-                <Link
-                  to="/seller/add"
-                  className="col-span-2 md:col-span-6 group rounded-2xl bg-[#5B21B6] dark:bg-[#3B1775] text-white border border-[#4C1D95] dark:border-[#6D28D9]/60 p-4 sm:p-5 flex items-center justify-between gap-3 sm:gap-4 hover:bg-[#4C1D95] dark:hover:bg-[#481D8D] hover:-translate-y-0.5 transition-all duration-150"
-                >
-                  <div className="space-y-1.5 sm:space-y-2 min-w-0">
-                    <h2 className="font-display font-bold text-base sm:text-xl leading-snug text-white">
-                      Sell clothes you no longer wear
-                    </h2>
-                    <p className="text-xs sm:text-[13px] text-[#E9D5FF] leading-relaxed">
-                      Snap clear photos, pick a condition grade, and get paid in GH₵.
-                    </p>
-                    <span className="mt-1 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#FACC15] text-[#16151C] text-xs font-bold">
-                      List a piece
-                      <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" aria-hidden="true" />
-                    </span>
-                  </div>
-                  <SellPromoIllustration className="w-18 h-14 sm:w-28 sm:h-24 shrink-0 transition-transform duration-200 group-hover:scale-105" />
-                </Link>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleApplyShowcaseFilter({ resetFirst: true, maxPrice: '150', sortBy: 'lowest' })
-                  }
-                  className="col-span-1 md:col-span-3 group rounded-2xl bg-[#FEF08A] dark:bg-[#3A2C0A] border border-[#FACC15] dark:border-[#FACC15]/45 p-3 sm:p-4 text-left flex flex-col justify-between gap-2 sm:gap-3 hover:border-[#CA8A04] hover:-translate-y-0.5 transition-all duration-150 cursor-pointer"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <CategoryIllustration category="Deals" className="w-8 h-8 sm:w-10 sm:h-10 shrink-0 transition-transform duration-150 group-hover:-rotate-6" />
-                    <span className="text-xs font-mono font-bold tabular-nums text-[#713F12] dark:text-[#FDE047]">
-                      {under150Count}
-                    </span>
-                  </div>
-                  <div className="space-y-0.5 sm:space-y-1">
-                    <h2 className="font-display font-bold text-sm sm:text-base leading-snug text-[#16151C] dark:text-[#FEF9C3]">
-                      Under GH₵ 150
-                    </h2>
-                    <p className="text-[11px] sm:text-xs text-[#713F12] dark:text-[#FDE68A] leading-snug">
-                      Everyday thrift finds priced right.
-                    </p>
-                  </div>
-                  <span className="inline-flex items-center gap-1 text-xs font-bold text-[#422006] dark:text-[#FACC15]">
-                    Shop deals
-                    <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" aria-hidden="true" />
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleApplyShowcaseFilter({ resetFirst: true, negotiableOnly: true })
-                  }
-                  className="col-span-1 md:col-span-3 group rounded-2xl bg-[#FFE4E6] dark:bg-[#3C1422] border border-[#FDA4AF] dark:border-[#FB7185]/45 p-3 sm:p-4 text-left flex flex-col justify-between gap-2 sm:gap-3 hover:border-[#E11D48] hover:-translate-y-0.5 transition-all duration-150 cursor-pointer"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <CategoryIllustration category="Offers" className="w-8 h-8 sm:w-10 sm:h-10 shrink-0 transition-transform duration-150 group-hover:scale-105" />
-                    <span className="text-xs font-mono font-bold tabular-nums text-[#9F1239] dark:text-[#FDA4AF]">
-                      {negotiableCount}
-                    </span>
-                  </div>
-                  <div className="space-y-0.5 sm:space-y-1">
-                    <h2 className="font-display font-bold text-sm sm:text-base leading-snug text-[#4C0519] dark:text-[#FFE4E6]">
-                      Open to offers
-                    </h2>
-                    <p className="text-[11px] sm:text-xs text-[#881337] dark:text-[#FECDD3] leading-snug">
-                      Send your best GH₵ price directly.
-                    </p>
-                  </div>
-                  <span className="inline-flex items-center gap-1 text-xs font-bold text-[#9F1239] dark:text-[#FB7185]">
-                    Negotiate
-                    <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" aria-hidden="true" />
-                  </span>
-                </button>
-              </section>
-            )}
-
-            {/* 5. Main "Trending" Listings Feed (Prominent right below Fresh arrivals / shortcuts on mobile) */}
-            <section id="marketplace-results" className="order-4 lg:order-5 space-y-3 sm:space-y-4">
+            {/* Main Product Catalog Grid */}
+            <section id="marketplace-results" className="space-y-3 sm:space-y-4">
               <div role="status" aria-live="polite" className="sr-only">
                 Showing {filteredProducts.length}{' '}
                 {filteredProducts.length === 1 ? 'listing' : 'listings'}
@@ -1492,11 +1390,11 @@ export function MarketplaceBrowser() {
                 {location !== 'All Ghana' ? ` in ${location}` : ''}.
               </div>
 
-              {/* Toolbar — Trending heading + mobile grid/list toggle matching Jiji */}
-              <div className="pt-2 pb-3 border-t sm:border-t-0 border-b border-brand-border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+              {/* Toolbar */}
+              <div className="pt-1 pb-3 border-b border-brand-border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
                 <div className="flex items-center justify-between gap-2.5 min-w-0">
                   <div className="flex items-baseline gap-2.5 min-w-0">
-                    <h2 className="font-sans sm:font-display font-bold text-lg sm:text-2xl text-brand-ink truncate">
+                    <h2 className="font-display font-bold text-lg sm:text-xl text-brand-ink truncate">
                       {headingText}
                     </h2>
                     <span className="text-xs font-mono text-brand-muted tabular-nums shrink-0">
@@ -1505,7 +1403,7 @@ export function MarketplaceBrowser() {
                     </span>
                   </div>
 
-                  {/* Mobile single-tap Grid/List toggle button (Jiji-style) */}
+                  {/* Mobile single-tap Grid/List toggle */}
                   <button
                     type="button"
                     onClick={() => setViewMode((m) => (m === 'grid' ? 'list' : 'grid'))}
@@ -1648,7 +1546,7 @@ export function MarketplaceBrowser() {
                   </button>
                 </div>
               ) : catalogSource === 'supabase' && products.length === 0 ? (
-                <div className="rounded-3xl bg-[#F5F3FF] dark:bg-[#1D1535] border border-[#DDD6FE] dark:border-[#6D28D9]/40 p-8 sm:p-12 text-center space-y-3">
+                <div className="rounded-2xl bg-brand-surface border border-brand-border p-8 sm:p-12 text-center space-y-3">
                   <EmptyClosetIllustration className="w-28 h-24 mx-auto" />
                   <p className="font-display font-bold text-xl text-brand-ink">
                     No listings published yet
@@ -1667,7 +1565,7 @@ export function MarketplaceBrowser() {
                   </div>
                 </div>
               ) : filteredProducts.length === 0 ? (
-                <div className="rounded-3xl bg-brand-surface border border-brand-border p-8 sm:p-12 text-center space-y-3">
+                <div className="rounded-2xl bg-brand-surface border border-brand-border p-8 sm:p-12 text-center space-y-3">
                   <SearchEmptyIllustration className="w-22 h-22 mx-auto" />
                   <p className="font-display font-bold text-lg text-brand-ink">
                     No matching pieces found
@@ -1713,163 +1611,49 @@ export function MarketplaceBrowser() {
               )}
             </section>
 
-            {/* Curated Colour-Varied Discovery Bands (Only rendered when real listings exist) */}
-            {isUnfilteredHome && under150Finds.length >= 2 && (
-              <section
-                aria-label="Under GH₵ 150 picks"
-                className="order-7 rounded-3xl bg-[#FEFCE8] dark:bg-[#231C0A] border border-[#FDE047]/80 dark:border-[#FACC15]/25 p-3.5 sm:p-5 space-y-3 sm:space-y-3.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <span className="w-9 h-9 rounded-xl bg-[#FEF08A] dark:bg-[#47360D] flex items-center justify-center shrink-0">
-                      <CategoryIllustration category="Deals" className="w-6 h-6" />
-                    </span>
-                    <div>
-                      <h2 className="font-display font-bold text-lg sm:text-xl text-[#16151C] dark:text-[#FEF9C3] leading-tight">
-                        Under GH₵ 150
-                      </h2>
-                      <p className="text-xs text-[#713F12] dark:text-[#FDE68A]">
-                        Affordable finds across Ghana
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleApplyShowcaseFilter({ resetFirst: true, maxPrice: '150', sortBy: 'lowest' })
-                    }
-                    className="text-xs font-bold text-[#713F12] dark:text-[#FACC15] hover:underline inline-flex items-center gap-1 cursor-pointer shrink-0"
-                  >
-                    See all
-                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-4">
-                  {under150Finds.map((product) => (
-                    <ProductCard key={`u150-${product.id}`} product={product} layout="grid" />
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {isUnfilteredHome && vintageFinds.length >= 2 && (
-              <section
-                aria-label="Vintage finds"
-                className="order-8 rounded-3xl bg-[#ECFDF5] dark:bg-[#0D261E] border border-[#6EE7B7]/70 dark:border-[#34D399]/25 p-3.5 sm:p-5 space-y-3 sm:space-y-3.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <span className="w-9 h-9 rounded-xl bg-[#D1FAE5] dark:bg-[#134232] flex items-center justify-center shrink-0">
-                      <CategoryIllustration category="Vintage" className="w-6 h-6" />
-                    </span>
-                    <div>
-                      <h2 className="font-display font-bold text-lg sm:text-xl text-[#064E3B] dark:text-[#D1FAE5] leading-tight">
-                        Vintage finds
-                      </h2>
-                      <p className="text-xs text-[#047857] dark:text-[#6EE7B7]">
-                        One-of-one retro &amp; throwback pieces
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleApplyShowcaseFilter({ resetFirst: true, category: 'Vintage' })
-                    }
-                    className="text-xs font-bold text-[#047857] dark:text-[#34D399] hover:underline inline-flex items-center gap-1 cursor-pointer shrink-0"
-                  >
-                    See all
-                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-4">
-                  {vintageFinds.map((product) => (
-                    <ProductCard key={`vint-${product.id}`} product={product} layout="grid" />
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {isUnfilteredHome && negotiableFinds.length >= 2 && (
-              <section
-                aria-label="Open to offers picks"
-                className="order-9 rounded-3xl bg-[#F5F3FF] dark:bg-[#1D1535] border border-[#C4B5FD]/70 dark:border-[#A78BFA]/25 p-3.5 sm:p-5 space-y-3 sm:space-y-3.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <span className="w-9 h-9 rounded-xl bg-[#EDE9FE] dark:bg-[#311E5E] flex items-center justify-center shrink-0">
-                      <CategoryIllustration category="Offers" className="w-6 h-6" />
-                    </span>
-                    <div>
-                      <h2 className="font-display font-bold text-lg sm:text-xl text-[#3B0764] dark:text-[#EDE9FE] leading-tight">
-                        Open to offers
-                      </h2>
-                      <p className="text-xs text-[#5B21B6] dark:text-[#C4B5FD]">
-                        Sellers ready to negotiate in GH₵
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleApplyShowcaseFilter({ resetFirst: true, negotiableOnly: true })
-                    }
-                    className="text-xs font-bold text-[#5B21B6] dark:text-[#C4B5FD] hover:underline inline-flex items-center gap-1 cursor-pointer shrink-0"
-                  >
-                    See all
-                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-4">
-                  {negotiableFinds.map((product) => (
-                    <ProductCard key={`neg-${product.id}`} product={product} layout="grid" />
-                  ))}
-                </div>
-              </section>
-            )}
-
             {/* Recently Viewed Shelf */}
             {recentlyViewedProducts.length > 0 && (
               <RecentlyViewedShelf
                 items={recentlyViewedProducts}
                 onClear={clearRecentlyViewed}
-                className="order-10"
               />
             )}
           </div>
         </div>
       </div>
 
-      {/* 3. Expressive Bottom Seller Callout */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 sm:pt-8">
-        <div className="rounded-3xl bg-[#065F46] dark:bg-[#0D3128] text-white px-6 py-8 sm:px-10 sm:py-10 flex flex-col md:flex-row md:items-center justify-between gap-6 border border-[#047857] dark:border-[#34D399]/25">
-          <div className="flex items-center gap-5 max-w-2xl">
-            <SellPromoIllustration className="hidden sm:block w-24 h-20 shrink-0" />
-            <div className="space-y-1.5">
-              <h2 className="font-display font-bold text-xl sm:text-2xl text-white">
-                Turn unworn pieces into extra cash
-              </h2>
-              <p className="text-sm text-[#D1FAE5] leading-relaxed">
-                Grade your garment (Minted, Slight use, Worn, or Thrift), price it in GH₵, and connect with buyers across Ghana via Mobile Money.
-              </p>
+      {/* Bottom Seller Callout (Home mode only) */}
+      {mode === 'home' && (
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-4 sm:pt-8">
+          <div className="rounded-2xl bg-[#065F46] dark:bg-[#0D3128] text-white px-6 py-7 sm:px-10 sm:py-9 flex flex-col md:flex-row md:items-center justify-between gap-6 border border-[#047857] dark:border-[#34D399]/25">
+            <div className="flex items-center gap-5 max-w-2xl">
+              <SellPromoIllustration className="hidden sm:block w-24 h-20 shrink-0" />
+              <div className="space-y-1.5">
+                <h2 className="font-display font-bold text-xl sm:text-2xl text-white">
+                  Turn unworn pieces into extra cash
+                </h2>
+                <p className="text-sm text-[#D1FAE5] leading-relaxed">
+                  Grade your garment (Minted, Slight use, Worn, or Thrift), price it in GH₵, and connect with buyers across Ghana via Mobile Money.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 shrink-0">
+              <Link
+                to="/seller/add"
+                className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#FACC15] hover:bg-[#EAB308] text-[#16151C] font-bold text-sm inline-flex items-center justify-center transition-colors"
+              >
+                Start selling
+              </Link>
+              <Link
+                to="/sell"
+                className="min-h-[44px] px-4 py-2.5 rounded-xl border border-white/30 hover:bg-white/12 text-white text-sm font-semibold inline-flex items-center justify-center transition-colors"
+              >
+                How it works
+              </Link>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
-            <Link
-              to="/seller/add"
-              className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#FACC15] hover:bg-[#EAB308] text-[#16151C] font-bold text-sm inline-flex items-center justify-center transition-colors"
-            >
-              Start selling
-            </Link>
-            <Link
-              to="/sell"
-              className="min-h-[44px] px-4 py-2.5 rounded-xl border border-white/30 hover:bg-white/12 text-white text-sm font-semibold inline-flex items-center justify-center transition-colors"
-            >
-              How it works
-            </Link>
-          </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* Slide-Over Mobile/Tablet Filter Drawer */}
       <AnimatePresence>

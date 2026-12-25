@@ -87,21 +87,26 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   };
 
   return (
-    <div className="max-w-md mx-auto px-4 sm:px-6 py-12">
-      <div className="bg-brand-surface border border-brand-border rounded-2xl p-6 sm:p-8 space-y-5">
-        <div>
-          <h1 className="font-display font-bold text-2xl text-brand-ink">
+    <div className="max-w-md mx-auto px-4 sm:px-6 py-10 sm:py-14">
+      <div className="ui-card p-6 sm:p-8 space-y-6">
+        <div className="space-y-1.5">
+          <p className="text-xs font-semibold uppercase tracking-wider text-brand-green">
+            THRIFTED Ghana
+          </p>
+          <h1 className="type-h1 !text-2xl sm:!text-[1.75rem]">
             {mode === 'login' ? 'Sign in to THRIFTED' : 'Create an account'}
           </h1>
-          <p className="text-xs text-brand-muted mt-1 leading-relaxed">
-            Sign in securely with Firebase email/password or Google.
+          <p className="type-support">
+            {mode === 'login'
+              ? 'Sign in with your email and password or continue with Google.'
+              : 'Create your buyer and seller account to shop, message, and list items.'}
           </p>
         </div>
 
         <form onSubmit={handleSubmit} noValidate className="space-y-4">
           {mode === 'register' && (
             <div>
-              <label htmlFor="auth-name" className="block text-xs font-semibold text-brand-ink mb-1">
+              <label htmlFor="auth-name" className="ui-label">
                 Full name
               </label>
               <input
@@ -110,13 +115,13 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g. Ama Kwarteng"
-                className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2.5 text-base sm:text-sm text-brand-ink"
+                className="ui-input"
               />
             </div>
           )}
 
           <div>
-            <label htmlFor="auth-email" className="block text-xs font-semibold text-brand-ink mb-1">
+            <label htmlFor="auth-email" className="ui-label">
               Email address
             </label>
             <input
@@ -125,12 +130,12 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
-              className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2.5 text-base sm:text-sm text-brand-ink"
+              className="ui-input"
             />
           </div>
 
           <div>
-            <label htmlFor="auth-password" className="block text-xs font-semibold text-brand-ink mb-1">
+            <label htmlFor="auth-password" className="ui-label">
               Password
             </label>
             <input
@@ -139,14 +144,14 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-              className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2.5 text-base sm:text-sm text-brand-ink"
+              className="ui-input"
             />
           </div>
 
           {mode === 'register' && (
-            <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label htmlFor="auth-phone" className="block text-xs font-semibold text-brand-ink mb-1">
+                <label htmlFor="auth-phone" className="ui-label">
                   Mobile number (optional)
                 </label>
                 <input
@@ -154,20 +159,20 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
                   type="tel"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  placeholder="e.g. 024 123 4567"
-                  className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2.5 text-base sm:text-sm text-brand-ink tabular-nums"
+                  placeholder="024 123 4567"
+                  className="ui-input tabular-nums"
                 />
               </div>
 
               <div>
-                <label htmlFor="auth-loc" className="block text-xs font-semibold text-brand-ink mb-1">
-                  Default location
+                <label htmlFor="auth-loc" className="ui-label">
+                  Default neighbourhood
                 </label>
                 <select
                   id="auth-loc"
                   value={location}
                   onChange={(e) => setLocation(e.target.value as GhanaLocation)}
-                  className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2.5 text-base sm:text-sm text-brand-ink"
+                  className="ui-input"
                 >
                   {GHANA_LOCATIONS.map((loc) => (
                     <option key={loc} value={loc}>
@@ -176,19 +181,22 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
                   ))}
                 </select>
               </div>
-            </>
+            </div>
           )}
 
           {error && (
-            <p role="alert" className="text-xs font-medium text-brand-orange">
+            <div
+              role="alert"
+              className="rounded-lg border border-brand-danger/35 bg-brand-danger/10 px-3.5 py-2.5 text-xs font-medium text-brand-danger"
+            >
               {error}
-            </p>
+            </div>
           )}
 
           <button
             type="submit"
             disabled={submitting}
-            className="w-full min-h-[44px] py-2.5 rounded-lg bg-brand-green hover:bg-brand-green-dark disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed"
+            className="ui-btn-primary w-full"
           >
             {submitting
               ? mode === 'login'
@@ -199,21 +207,27 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
                 : 'Create account'}
           </button>
 
+          <div className="relative flex items-center py-1" aria-hidden="true">
+            <div className="flex-grow border-t border-brand-border" />
+            <span className="shrink mx-3 text-[11px] font-medium text-brand-muted">or</span>
+            <div className="flex-grow border-t border-brand-border" />
+          </div>
+
           <button
             type="button"
             disabled={submitting}
             onClick={handleGoogle}
-            className="w-full min-h-[44px] py-2.5 rounded-lg border border-brand-border bg-brand-cream hover:border-brand-green disabled:opacity-60 text-xs font-semibold text-brand-ink transition-colors cursor-pointer disabled:cursor-not-allowed"
+            className="ui-btn-secondary w-full"
           >
             Continue with Google
           </button>
         </form>
 
-        <div className="pt-3 border-t border-brand-border text-xs text-brand-muted flex items-center justify-between">
+        <div className="pt-4 border-t border-brand-border text-xs text-brand-muted flex items-center justify-between gap-2">
           <span>{mode === 'login' ? 'New to THRIFTED?' : 'Already have an account?'}</span>
           <Link
             to={`${mode === 'login' ? '/register' : '/login'}${toggleQuery}`}
-            className="font-semibold text-brand-green hover:underline"
+            className="font-semibold text-brand-green hover:underline whitespace-nowrap"
           >
             {mode === 'login' ? 'Create account' : 'Sign in'}
           </Link>

@@ -3,6 +3,7 @@ import { useMarketplace } from '../context/MarketplaceContext';
 import { formatCedi } from '../lib/format';
 import { Link } from '../lib/router';
 import { ProductMedia } from '../components/ProductMedia';
+import { EmptyStateCard, StatusTag } from '../components/ui/Primitives';
 import { SupabaseOrderConfirmationPage } from './SupabaseOrdersPages';
 
 export function OrderConfirmationPage({ reference }: { reference: string }) {
@@ -14,26 +15,26 @@ export function OrderConfirmationPage({ reference }: { reference: string }) {
 
   if (!order) {
     return (
-      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
-        <h1 className="font-display font-bold text-2xl text-brand-ink">Order not found</h1>
-        <Link
-          to="/shop"
-          className="inline-flex items-center px-5 py-2.5 rounded-lg bg-brand-green text-white text-sm font-semibold"
-        >
-          Return to shop
-        </Link>
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-16">
+        <EmptyStateCard
+          icon={ShoppingBag}
+          title="Order not found"
+          description="This order reference is not in your current browser session."
+          primaryAction={{ label: 'Return to shop', to: '/shop' }}
+          secondaryAction={{ label: 'My orders', to: '/orders' }}
+        />
       </div>
     );
   }
 
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 space-y-6">
-      <div className="bg-brand-surface border border-brand-border rounded-2xl p-6 sm:p-8 space-y-5">
+      <div className="ui-card p-6 sm:p-8 space-y-5">
         <div className="flex items-start gap-3.5">
-          <CheckCircle2 className="w-8 h-8 text-brand-green shrink-0" />
-          <div>
-            <p className="text-xs font-semibold text-brand-green">Demo Order Confirmed</p>
-            <h1 className="font-display font-bold text-2xl sm:text-3xl text-brand-ink mt-0.5">
+          <CheckCircle2 className="w-8 h-8 text-brand-green shrink-0" aria-hidden="true" />
+          <div className="min-w-0">
+            <StatusTag tone="success">Demo Order Confirmed</StatusTag>
+            <h1 className="font-display font-bold text-2xl sm:text-3xl text-brand-ink mt-1.5 break-anywhere">
               Thank you, {order.customerName}
             </h1>
             <p className="text-sm text-brand-muted mt-1">
@@ -42,7 +43,7 @@ export function OrderConfirmationPage({ reference }: { reference: string }) {
           </div>
         </div>
 
-        <div className="rounded-lg bg-brand-stone border border-brand-border p-3.5 text-xs sm:text-sm text-brand-ink">
+        <div className="ui-card-muted p-3.5 text-xs sm:text-sm text-brand-ink">
           <strong>Simulation reminder:</strong> No actual mobile money transaction or charge was processed. This receipt is stored in your browser for demo testing.
         </div>
 
@@ -66,9 +67,11 @@ export function OrderConfirmationPage({ reference }: { reference: string }) {
 
         <div className="text-sm space-y-1">
           <p className="text-xs text-brand-muted">Delivery address / pickup note</p>
-          <p className="font-medium text-brand-ink">{order.deliveryAddress}</p>
+          <p className="font-medium text-brand-ink break-anywhere">{order.deliveryAddress}</p>
           {order.deliveryInstructions && (
-            <p className="text-xs text-brand-muted">Instructions: {order.deliveryInstructions}</p>
+            <p className="text-xs text-brand-muted break-anywhere">
+              Instructions: {order.deliveryInstructions}
+            </p>
           )}
         </div>
 
@@ -85,7 +88,7 @@ export function OrderConfirmationPage({ reference }: { reference: string }) {
                   />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-semibold text-brand-ink truncate">{item.title}</p>
+                  <p className="text-sm font-semibold text-brand-ink break-anywhere line-clamp-2">{item.title}</p>
                   <p className="text-xs text-brand-muted">
                     Size {item.size} · Qty {item.quantity} · {item.location}
                   </p>
@@ -119,17 +122,11 @@ export function OrderConfirmationPage({ reference }: { reference: string }) {
         </div>
 
         <div className="flex flex-wrap gap-3 pt-2">
-          <Link
-            to="/orders"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-sm font-semibold transition-colors"
-          >
+          <Link to="/orders" className="ui-btn-primary">
             View all my orders
           </Link>
-          <Link
-            to="/"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg border border-brand-border text-brand-ink text-sm font-semibold hover:bg-brand-cream transition-colors"
-          >
-            <ShoppingBag className="w-4 h-4" />
+          <Link to="/" className="ui-btn-secondary">
+            <ShoppingBag className="w-4 h-4" aria-hidden="true" />
             Keep shopping
           </Link>
         </div>

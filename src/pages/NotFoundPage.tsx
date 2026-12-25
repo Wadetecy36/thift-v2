@@ -26,9 +26,9 @@ export function NotFoundPage() {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 sm:py-14 space-y-12">
-      <section className="max-w-2xl mx-auto bg-brand-surface border border-brand-border rounded-2xl p-6 sm:p-10 text-center space-y-5">
+      <section className="max-w-2xl mx-auto ui-card p-6 sm:p-10 text-center space-y-5">
         <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-brand-green-soft text-brand-green mx-auto">
-          <Compass className="w-7 h-7" />
+          <Compass className="w-7 h-7" aria-hidden="true" />
         </div>
 
         <div className="space-y-2">
@@ -40,51 +40,39 @@ export function NotFoundPage() {
           </h1>
           <p className="text-sm text-brand-muted max-w-md mx-auto leading-relaxed">
             The link{' '}
-            <span className="font-mono text-xs text-brand-ink break-all">{pathname || '/'}</span>{' '}
+            <span className="font-mono text-xs text-brand-ink break-anywhere">{pathname || '/'}</span>{' '}
             doesn’t match any page on THRIFTED. The piece may have sold or the URL was mistyped.
           </p>
         </div>
 
         <form onSubmit={handleSearch} className="max-w-md mx-auto flex items-center gap-2 pt-1">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-brand-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-4 h-4 text-brand-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search dresses, sneakers, Levi’s..."
               aria-label="Search marketplace"
-              className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-brand-border bg-brand-cream text-sm text-brand-ink placeholder:text-brand-muted focus:outline-none focus:border-brand-green"
+              className="ui-input pl-9"
             />
           </div>
-          <button
-            type="submit"
-            className="px-4 py-2.5 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-sm font-semibold transition-colors cursor-pointer shrink-0"
-          >
+          <button type="submit" className="ui-btn-primary shrink-0">
             Search
           </button>
         </form>
 
         <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
-          <Link
-            to="/"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-sm font-semibold transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
+          <Link to="/" className="ui-btn-primary">
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             Back to marketplace
           </Link>
-          <Link
-            to="/orders"
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-brand-border bg-brand-cream hover:border-brand-green text-sm font-semibold text-brand-ink transition-colors"
-          >
-            <ShoppingBag className="w-4 h-4 text-brand-green" />
+          <Link to="/orders" className="ui-btn-secondary">
+            <ShoppingBag className="w-4 h-4 text-brand-green" aria-hidden="true" />
             My Orders
           </Link>
-          <Link
-            to="/seller/dashboard"
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-brand-border bg-brand-cream hover:border-brand-green text-sm font-semibold text-brand-ink transition-colors"
-          >
-            <Store className="w-4 h-4 text-brand-green" />
+          <Link to="/seller/dashboard" className="ui-btn-secondary">
+            <Store className="w-4 h-4 text-brand-green" aria-hidden="true" />
             Seller Hub
           </Link>
         </div>

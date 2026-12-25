@@ -6,6 +6,7 @@ import { formatCedi, formatRelativeDate } from '../lib/format';
 import { getOfferTurnDescriptor } from '../lib/marketplaceRules';
 import { Link, useRouter } from '../lib/router';
 import { ProductMedia } from '../components/ProductMedia';
+import { EmptyStateCard, PageHeader, StatusTag } from '../components/ui/Primitives';
 
 export function OffersPage() {
   const {
@@ -42,28 +43,14 @@ export function OffersPage() {
 
   if (catalogSource === 'supabase' && !firebaseUser) {
     return (
-      <div className="max-w-xl mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
-        <div className="w-12 h-12 rounded-xl bg-brand-green-soft text-brand-green flex items-center justify-center mx-auto">
-          <Handshake className="w-6 h-6" />
-        </div>
-        <h1 className="font-display font-bold text-2xl text-brand-ink">My Offers &amp; Negotiations</h1>
-        <p className="text-sm text-brand-muted">
-          Sign in to view your offers, reply to seller counteroffers, and check out at your agreed prices.
-        </p>
-        <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-          <Link
-            to="/login?next=%2Foffers"
-            className="inline-flex items-center px-5 py-2.5 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-sm font-semibold transition-colors"
-          >
-            Sign in to view offers
-          </Link>
-          <Link
-            to="/shop"
-            className="inline-flex items-center px-4 py-2.5 rounded-lg border border-brand-border bg-brand-surface text-sm font-semibold text-brand-ink hover:bg-brand-cream transition-colors"
-          >
-            Browse listings
-          </Link>
-        </div>
+      <div className="max-w-xl mx-auto px-4 sm:px-6 py-16">
+        <EmptyStateCard
+          icon={Handshake}
+          title="My Offers & Negotiations"
+          description="Sign in to view your offers, reply to seller counteroffers, and check out at your agreed prices."
+          primaryAction={{ label: 'Sign in to view offers', to: '/login?next=%2Foffers' }}
+          secondaryAction={{ label: 'Browse listings', to: '/shop' }}
+        />
       </div>
     );
   }
@@ -100,60 +87,57 @@ export function OffersPage() {
     }
   };
 
-  const statusTone = (status: string) => {
+  const offerStatusTone = (status: string): 'success' | 'warning' | 'neutral' => {
     switch (status) {
       case 'Accepted':
-        return 'bg-brand-green-soft text-brand-green-dark';
+        return 'success';
       case 'Countered':
-        return 'bg-brand-orange/15 text-brand-ink';
-      case 'Pending':
-        return 'bg-brand-stone text-brand-ink';
+        return 'warning';
       default:
-        return 'bg-brand-stone text-brand-muted';
+        return 'neutral';
     }
   };
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-brand-border">
-        <div>
-          <h1 className="font-display font-bold text-2xl sm:text-3xl text-brand-ink">My Offers &amp; Negotiations</h1>
-          <p className="text-sm text-brand-muted mt-1">
-            {catalogSource === 'supabase'
-              ? 'Private buyer-to-seller price negotiations saved to your THRIFTED account.'
-              : 'Private buyer-to-seller price negotiations stored locally in your browser.'}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-          {catalogSource === 'supabase' && (
-            <button
-              type="button"
-              onClick={() => void refreshOffers()}
-              disabled={offersLoading}
-              aria-label="Refresh offers"
-              className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-brand-border bg-brand-surface text-xs font-semibold text-brand-ink hover:border-brand-green cursor-pointer disabled:opacity-50"
-            >
-              <RefreshCw
-                className={`w-3.5 h-3.5 text-brand-green ${offersLoading ? 'animate-spin' : ''}`}
-                aria-hidden="true"
-              />
-              Sync
-            </button>
-          )}
-          <Link
-            to="/seller/dashboard"
-            className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-brand-border bg-brand-surface text-xs font-semibold text-brand-ink hover:border-brand-green whitespace-nowrap"
-          >
-            Switch to Seller Incoming Offers
-            {pendingSellerOffersCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded bg-brand-green text-white tabular-nums">
-                {pendingSellerOffersCount}
-              </span>
+      <PageHeader
+        title="My Offers & Negotiations"
+        subtitle={
+          catalogSource === 'supabase'
+            ? 'Private buyer-to-seller price negotiations saved to your THRIFTED account.'
+            : 'Private buyer-to-seller price negotiations stored locally in your browser.'
+        }
+        actions={
+          <>
+            {catalogSource === 'supabase' && (
+              <button
+                type="button"
+                onClick={() => void refreshOffers()}
+                disabled={offersLoading}
+                aria-label="Refresh offers"
+                className="ui-btn-secondary min-h-[40px] px-3 py-2 text-xs"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 text-brand-green ${offersLoading ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                Sync
+              </button>
             )}
-          </Link>
-        </div>
-      </div>
+            <Link
+              to="/seller/dashboard"
+              className="ui-btn-secondary min-h-[40px] px-3.5 py-2 text-xs"
+            >
+              <span>Seller Incoming Offers</span>
+              {pendingSellerOffersCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-brand-green text-white text-[11px] tabular-nums">
+                  {pendingSellerOffersCount}
+                </span>
+              )}
+            </Link>
+          </>
+        }
+      />
 
       {catalogSource === 'supabase' && offersError && (
         <div className="rounded-xl border border-brand-danger/30 bg-brand-danger/5 p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-brand-danger">
@@ -169,26 +153,16 @@ export function OffersPage() {
       )}
 
       {catalogSource === 'supabase' && offersLoading && buyerOffers.length === 0 ? (
-        <div className="bg-brand-surface border border-brand-border rounded-xl p-10 text-center text-sm text-brand-muted">
+        <div className="ui-card p-10 text-center text-sm text-brand-muted">
           Loading your negotiations…
         </div>
       ) : buyerOffers.length === 0 ? (
-        <div className="bg-brand-surface border border-brand-border rounded-xl p-10 text-center space-y-3">
-          <div className="w-12 h-12 rounded-xl bg-brand-green-soft text-brand-green flex items-center justify-center mx-auto">
-            <Handshake className="w-6 h-6" />
-          </div>
-          <h2 className="font-display font-bold text-lg text-brand-ink">No active offers yet</h2>
-          <p className="text-sm text-brand-muted max-w-md mx-auto">
-            Click “Make an Offer” on any negotiable listing to propose your price directly to the seller.
-          </p>
-          <Link
-            to="/"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-brand-green text-white text-sm font-semibold"
-          >
-            Browse listings
-            <ArrowRight className="w-4 h-4" />
-          </Link>
-        </div>
+        <EmptyStateCard
+          icon={Handshake}
+          title="No active offers yet"
+          description="Click “Make an Offer” on any negotiable listing to propose your price directly to the seller."
+          primaryAction={{ label: 'Browse listings', to: '/' }}
+        />
       ) : (
         <div className="space-y-4">
           {buyerOffers.map((offer) => {
@@ -209,7 +183,7 @@ export function OffersPage() {
             return (
               <article
                 key={offer.id}
-                className="bg-brand-surface border border-brand-border rounded-xl p-4 sm:p-5 space-y-4"
+                className="ui-card p-4 sm:p-5 space-y-4"
               >
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                   <div className="flex items-start gap-3.5 min-w-0">
@@ -228,13 +202,11 @@ export function OffersPage() {
 
                     <div className="min-w-0 space-y-1">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className={`px-2 py-0.5 rounded text-xs font-bold ${statusTone(offer.status)}`}>
+                        <StatusTag tone={offerStatusTone(offer.status)}>
                           {offer.status}
-                        </span>
+                        </StatusTag>
                         {turn.buyerCanAct && turn.isOpen && (
-                          <span className="px-2 py-0.5 rounded bg-brand-green-soft text-brand-green-dark text-[11px] font-bold">
-                            Your turn to act
-                          </span>
+                          <StatusTag tone="brand">Your turn to act</StatusTag>
                         )}
                         {offer.optimistic && (
                           <span className="text-[11px] font-semibold text-brand-muted">
@@ -248,7 +220,7 @@ export function OffersPage() {
 
                       <Link
                         to={product ? `/product/${product.id}` : '/'}
-                        className="font-display font-bold text-base text-brand-ink hover:text-brand-green block truncate"
+                        className="font-display font-bold text-base text-brand-ink hover:text-brand-green block break-anywhere line-clamp-2"
                       >
                         {product?.title || offer.productTitle || 'Listing unavailable'}
                       </Link>
@@ -443,7 +415,7 @@ export function OffersPage() {
                   <div className="space-y-1.5">
                     {offer.history.map((ev) => (
                       <div key={ev.id} className="text-xs flex items-start justify-between gap-3">
-                        <div className="text-brand-ink">
+                        <div className="text-brand-ink min-w-0 break-anywhere">
                           <span className="font-semibold capitalize">{ev.actor}</span>{' '}
                           <span>{ev.action}</span>{' '}
                           <span className="font-semibold tabular-nums">{formatCedi(ev.amount)}</span>

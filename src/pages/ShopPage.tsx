@@ -1,5 +1,5 @@
 import { MarketplaceBrowser } from '../components/MarketplaceBrowser';
 
 export function ShopPage() {
-  return <MarketplaceBrowser />;
+  return <MarketplaceBrowser mode="shop" />;
 }

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { ProductMedia } from '../components/ProductMedia';
 import { ReviewModal } from '../components/ReviewModal';
+import { EmptyStateCard, PageHeader, StatusTag } from '../components/ui/Primitives';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { formatCedi, formatRelativeDate } from '../lib/format';
 import { Link } from '../lib/router';
@@ -67,35 +68,24 @@ export function OrdersPage() {
       });
   }, [orders, filter, searchTerm]);
 
-  const statusBadgeClass = (status: Order['status']) => {
-    if (status === 'Delivered (Demo)') {
-      return 'bg-brand-green-soft text-brand-green-dark';
-    }
-    if (status === 'Preparing Rider (Demo)') {
-      return 'bg-brand-yellow/35 text-brand-ink';
-    }
-    return 'bg-brand-stone text-brand-ink';
+  const statusTone = (status: Order['status']): 'success' | 'warning' | 'neutral' => {
+    if (status === 'Delivered (Demo)') return 'success';
+    if (status === 'Preparing Rider (Demo)') return 'warning';
+    return 'neutral';
   };
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-brand-border">
-        <div>
-          <h1 className="font-display font-bold text-2xl sm:text-3xl text-brand-ink">My Orders</h1>
-          <p className="text-sm text-brand-muted mt-1">
-            Track your simulated Ghana MoMo &amp; local pickup orders saved in your browser.
-          </p>
-        </div>
-
-        <Link
-          to="/"
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-brand-border bg-brand-surface text-xs font-semibold text-brand-ink hover:border-brand-green whitespace-nowrap self-start sm:self-auto"
-        >
-          Browse more finds
-          <ArrowRight className="w-3.5 h-3.5" />
-        </Link>
-      </div>
+      <PageHeader
+        title="My Orders"
+        subtitle="Track your simulated Ghana MoMo & local pickup orders saved in your browser."
+        actions={
+          <Link to="/" className="ui-btn-secondary">
+            Browse more finds
+            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+          </Link>
+        }
+      />
 
       {/* Filter Tabs + Search */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -145,39 +135,27 @@ export function OrdersPage() {
 
       {/* Order Cards */}
       {orders.length === 0 ? (
-        <div className="bg-brand-surface border border-brand-border rounded-xl p-10 text-center space-y-3">
-          <div className="w-12 h-12 rounded-xl bg-brand-green-soft text-brand-green flex items-center justify-center mx-auto">
-            <Package className="w-6 h-6" />
-          </div>
-          <h2 className="font-display font-bold text-lg text-brand-ink">No orders placed yet</h2>
-          <p className="text-sm text-brand-muted max-w-md mx-auto">
-            Add thrift pieces to your cart and complete the simulated MoMo checkout to see your orders here.
-          </p>
-          <Link
-            to="/"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-brand-green text-white text-sm font-semibold"
-          >
-            Start shopping
-            <ArrowRight className="w-4 h-4" />
-          </Link>
-        </div>
+        <EmptyStateCard
+          icon={Package}
+          title="No orders placed yet"
+          description="Add thrift pieces to your cart and complete checkout to see your orders here."
+          primaryAction={{ label: 'Start shopping', to: '/' }}
+        />
       ) : filteredOrders.length === 0 ? (
-        <div className="bg-brand-surface border border-brand-border rounded-xl p-8 text-center space-y-2">
-          <p className="font-display font-bold text-base text-brand-ink">No matching orders</p>
-          <p className="text-xs text-brand-muted">
-            Try switching the status tab or clearing your search query.
-          </p>
-          <button
-            type="button"
-            onClick={() => {
+        <EmptyStateCard
+          icon={Search}
+          title="No matching orders"
+          description="Try switching the status tab or clearing your search query."
+          primaryAction={{
+            label: 'Show all orders',
+            onClick: () => {
               setFilter('all');
               setSearchTerm('');
-            }}
-            className="mt-1 min-h-[44px] sm:min-h-0 px-4 py-2 rounded-lg border border-brand-border text-xs font-semibold text-brand-ink hover:border-brand-green cursor-pointer"
-          >
-            Show all orders
-          </button>
-        </div>
+            },
+          }}
+          tone="neutral"
+          compact
+        />
       ) : (
         <div className="space-y-4">
           {filteredOrders.map((order) => {
@@ -191,7 +169,7 @@ export function OrdersPage() {
             return (
               <article
                 key={order.reference}
-                className="bg-brand-surface border border-brand-border rounded-xl overflow-hidden"
+                className="ui-card overflow-hidden"
               >
                 {/* Order Summary Top Bar */}
                 <div className="px-4 sm:px-5 py-3.5 bg-brand-cream/60 border-b border-brand-border flex flex-wrap items-center justify-between gap-3">
@@ -215,11 +193,7 @@ export function OrdersPage() {
                   </div>
 
                   <div className="flex items-center gap-3">
-                    <span
-                      className={`px-2.5 py-1 rounded-md text-xs font-bold ${statusBadgeClass(order.status)}`}
-                    >
-                      {order.status}
-                    </span>
+                    <StatusTag tone={statusTone(order.status)}>{order.status}</StatusTag>
                     <div className="text-right">
                       <span className="text-[11px] text-brand-muted block">Total</span>
                       <span className="font-display font-extrabold text-base text-brand-ink tabular-nums">
@@ -242,7 +216,7 @@ export function OrdersPage() {
                           key={step.status}
                           className={`rounded-lg border px-2.5 py-2 flex items-center gap-2 text-xs ${
                             reached
-                              ? 'border-brand-green/40 bg-brand-green-soft/60 text-brand-green-dark font-semibold'
+                              ? 'border-brand-green/40 bg-brand-green-soft/60 text-brand-green-dark dark:text-[#6EE7B7] font-semibold'
                               : 'border-brand-border bg-brand-cream/40 text-brand-muted'
                           }`}
                         >
@@ -282,7 +256,7 @@ export function OrdersPage() {
                             <div className="flex-1 min-w-0">
                               <Link
                                 to={`/product/${item.productId}`}
-                                className="font-display font-semibold text-sm text-brand-ink hover:text-brand-green truncate block"
+                                className="font-display font-semibold text-sm text-brand-ink hover:text-brand-green break-anywhere line-clamp-2 block"
                               >
                                 {item.title}
                               </Link>
@@ -378,9 +352,9 @@ export function OrdersPage() {
 
                   {/* Delivery Info & Actions */}
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1 text-xs">
-                    <div className="flex items-start gap-2 text-brand-muted">
+                    <div className="flex items-start gap-2 text-brand-muted min-w-0">
                       <MapPin className="w-3.5 h-3.5 text-brand-green shrink-0 mt-0.5" />
-                      <span>
+                      <span className="break-anywhere">
                         <strong className="text-brand-ink">{order.deliveryLocation}:</strong>{' '}
                         {order.deliveryAddress}
                       </span>
@@ -391,7 +365,7 @@ export function OrdersPage() {
                         <button
                           type="button"
                           onClick={() => advanceOrderStatus(order.reference)}
-                          className="min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1.5 rounded-lg border border-brand-green bg-brand-green-soft/60 hover:bg-brand-green-soft text-brand-green-dark font-semibold cursor-pointer transition-colors"
+                          className="min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1.5 rounded-lg border border-brand-green bg-brand-green-soft/60 hover:bg-brand-green-soft text-brand-green-dark dark:text-[#6EE7B7] font-semibold cursor-pointer transition-colors"
                         >
                           {nextActionLabel}
                         </button>

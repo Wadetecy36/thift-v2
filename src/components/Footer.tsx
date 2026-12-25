@@ -59,7 +59,7 @@ const FOOTER_SECTIONS: FooterSection[] = [
     title: 'Locations',
     links: GHANA_LOCATIONS.map((loc) => ({
       label: loc,
-      to: `/?location=${encodeURIComponent(loc)}`,
+      to: `/shop?location=${encodeURIComponent(loc)}`,
     })),
   },
 ];

@@ -18,6 +18,7 @@ import {
   STORAGE_INVENTORY,
 } from '../data/policiesContent';
 import { Link } from '../lib/router';
+import { EmptyStateCard } from '../components/ui/Primitives';
 
 export function PolicyPage({ slug }: { slug: PolicySlug }) {
   const doc = POLICY_DOCUMENTS[slug];
@@ -28,7 +29,7 @@ export function PolicyPage({ slug }: { slug: PolicySlug }) {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Sidebar: Policy Navigation */}
         <aside className="lg:col-span-3 space-y-4 lg:sticky lg:top-20">
-          <div className="bg-brand-surface border border-brand-border rounded-xl p-4 space-y-3">
+          <div className="ui-card p-4 space-y-3">
             <div className="flex items-center gap-2">
               <FileText className="w-4 h-4 text-brand-green shrink-0" aria-hidden="true" />
               <h2 className="type-label font-semibold text-brand-ink">Policies &amp; Support</h2>
@@ -62,17 +63,17 @@ export function PolicyPage({ slug }: { slug: PolicySlug }) {
         </aside>
 
         {/* Main Policy Document */}
-        <article className="lg:col-span-9 bg-brand-surface border border-brand-border rounded-2xl p-6 sm:p-8 space-y-6">
+        <article className="lg:col-span-9 ui-card p-6 sm:p-8 space-y-6">
           <header className="space-y-3 pb-5 border-b border-brand-border">
             <p className="text-xs font-semibold text-brand-green">
               THRIFTED Policy · Updated {doc.lastUpdated}
             </p>
-            <h1 className="type-h1">{doc.title}</h1>
+            <h1 className="type-h1 break-anywhere">{doc.title}</h1>
             <p className="type-body text-brand-muted">{doc.summary}</p>
           </header>
 
-          {/* Honest Legal / Prototype Notice */}
-          <div className="rounded-xl bg-brand-stone border border-brand-border p-4 flex items-start gap-3 text-xs sm:text-sm">
+          {/* Honest Legal / Transparency Notice */}
+          <div className="ui-card-muted p-4 flex items-start gap-3 text-xs sm:text-sm">
             <AlertCircle className="w-4 h-4 text-brand-orange shrink-0 mt-0.5" aria-hidden="true" />
             <div className="space-y-1">
               <p className="font-semibold text-brand-ink">Transparency &amp; Pre-Launch Legal Review</p>
@@ -237,7 +238,7 @@ export function HelpCentrePage() {
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 md:py-10 space-y-8">
-      <div className="bg-brand-surface border border-brand-border rounded-2xl p-6 sm:p-8 space-y-4">
+      <div className="ui-card p-6 sm:p-8 space-y-4">
         <div className="flex items-center gap-2 text-xs font-semibold text-brand-green">
           <HelpCircle className="w-4 h-4" aria-hidden="true" />
           <span>THRIFTED Help Centre</span>
@@ -258,7 +259,7 @@ export function HelpCentrePage() {
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search help topics (e.g. offers, MoMo, conditions, returns)..."
             aria-label="Search help topics"
-            className="w-full min-h-[44px] rounded-xl border border-brand-border bg-brand-cream pl-10 pr-4 py-2.5 text-sm text-brand-ink"
+            className="ui-input pl-10"
           />
         </div>
 
@@ -285,18 +286,27 @@ export function HelpCentrePage() {
       <section className="space-y-4">
         <h2 className="type-h2">Frequently Asked Questions ({filteredFaqs.length})</h2>
         {filteredFaqs.length === 0 ? (
-          <div className="bg-brand-surface border border-brand-border rounded-xl p-8 text-center space-y-2">
-            <p className="font-semibold text-brand-ink">No matching help topics found</p>
-            <p className="type-support">
-              Try a broader search term or contact our support page directly.
-            </p>
-          </div>
+          <EmptyStateCard
+            icon={Search}
+            title="No matching help topics found"
+            description="Try a broader search term or contact our support page directly."
+            primaryAction={{
+              label: 'Reset search',
+              onClick: () => {
+                setSearchQuery('');
+                setSelectedCategory('All');
+              },
+            }}
+            secondaryAction={{ label: 'Contact support', to: '/contact' }}
+            tone="neutral"
+            compact
+          />
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {filteredFaqs.map((faq) => (
               <article
                 key={faq.id}
-                className="bg-brand-surface border border-brand-border rounded-xl p-5 flex flex-col justify-between gap-3"
+                className="ui-card p-5 flex flex-col justify-between gap-3"
               >
                 <div className="space-y-2">
                   <span className="text-[11px] font-semibold text-brand-green">{faq.category}</span>
@@ -318,7 +328,7 @@ export function HelpCentrePage() {
       </section>
 
       {/* Policy Quick Index */}
-      <section className="bg-brand-surface border border-brand-border rounded-2xl p-6 space-y-4">
+      <section className="ui-card p-6 space-y-4">
         <div className="flex items-center gap-2">
           <BookOpen className="w-5 h-5 text-brand-green" aria-hidden="true" />
           <h2 className="type-h2">Marketplace Policies</h2>
@@ -338,7 +348,7 @@ export function HelpCentrePage() {
       </section>
 
       {/* Need More Help */}
-      <div className="bg-brand-stone border border-brand-border rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="ui-card-muted p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-start gap-3">
           <ShieldCheck className="w-5 h-5 text-brand-green shrink-0 mt-0.5" aria-hidden="true" />
           <div>
@@ -351,16 +361,10 @@ export function HelpCentrePage() {
           </div>
         </div>
         <div className="flex flex-wrap gap-2.5">
-          <Link
-            to="/dispute-resolution"
-            className="min-h-[44px] sm:min-h-0 inline-flex items-center px-4 py-2 rounded-lg border border-brand-border bg-brand-surface text-xs font-semibold text-brand-ink hover:border-brand-green"
-          >
+          <Link to="/dispute-resolution" className="ui-btn-secondary">
             Dispute Resolution
           </Link>
-          <Link
-            to="/contact"
-            className="min-h-[44px] sm:min-h-0 inline-flex items-center px-4 py-2 rounded-lg bg-brand-green text-white text-xs font-semibold hover:bg-brand-green-dark"
-          >
+          <Link to="/contact" className="ui-btn-primary">
             Contact Support
           </Link>
         </div>

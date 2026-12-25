@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Flag, MapPin, MessageSquare, Send, ShieldCheck, Star } from 'lucide-react';
+import { Flag, MapPin, MessageSquare, Send, ShieldCheck, Star, Store } from 'lucide-react';
 import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { useMessaging } from '../context/MessagingContext';
@@ -10,6 +10,7 @@ import { ProductCard } from '../components/ProductCard';
 import { ProductMedia } from '../components/ProductMedia';
 import { ReportModal, ReportTarget } from '../components/ReportModal';
 import { SignedMessageAttachment } from '../components/SignedMessageAttachment';
+import { EmptyStateCard } from '../components/ui/Primitives';
 
 export function SellerProfilePage({ sellerId }: { sellerId: string }) {
   const {
@@ -106,11 +107,14 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
 
   if (!seller) {
     return (
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
-        <h1 className="font-display font-bold text-2xl text-brand-ink">Seller not found</h1>
-        <Link to="/" className="inline-flex px-5 py-2.5 rounded-lg bg-brand-green text-white text-sm font-semibold">
-          Back to marketplace
-        </Link>
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-14">
+        <EmptyStateCard
+          icon={Store}
+          tone="neutral"
+          title="Seller not found"
+          description="This shop profile is unavailable or no longer active."
+          primaryAction={{ label: 'Back to marketplace', to: '/' }}
+        />
       </div>
     );
   }
@@ -197,9 +201,9 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
 
       {/* Seller Header + Conversation Split */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-7 bg-brand-surface border border-brand-border rounded-xl p-6 space-y-4">
+        <div className="lg:col-span-7 ui-card p-6 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="flex items-start gap-4">
+            <div className="flex items-start gap-4 min-w-0 flex-1">
               <div
                 className="w-16 h-16 rounded-xl text-white font-display font-extrabold text-xl flex items-center justify-center shrink-0"
                 style={{ backgroundColor: seller.avatarColor }}
@@ -207,8 +211,10 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
               >
                 {initials}
               </div>
-              <div className="space-y-1">
-                <h1 className="font-display font-bold text-2xl text-brand-ink">{seller.shopName}</h1>
+              <div className="space-y-1 min-w-0">
+                <h1 className="font-display font-bold text-2xl text-brand-ink break-anywhere">
+                  {seller.shopName}
+                </h1>
                 <p className="text-sm text-brand-muted flex items-center gap-2 flex-wrap">
                   <span className="font-medium text-brand-ink">{seller.name}</span>
                   <span aria-hidden="true">·</span>
@@ -240,7 +246,7 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
             )}
           </div>
 
-          <p className="text-sm text-brand-ink leading-relaxed">{seller.bio}</p>
+          <p className="text-sm text-brand-ink leading-relaxed break-anywhere">{seller.bio}</p>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-4 border-t border-brand-border text-sm">
             <div>
@@ -282,11 +288,11 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
         </div>
 
         {/* Contact Seller Chat */}
-        <div className="lg:col-span-5 bg-brand-surface border border-brand-border rounded-xl overflow-hidden flex flex-col">
+        <div className="lg:col-span-5 ui-card overflow-hidden flex flex-col">
           <div className="px-4 py-3 border-b border-brand-border flex items-center justify-between gap-2 bg-brand-cream/60">
-            <div className="flex items-center gap-2">
-              <MessageSquare className="w-4 h-4 text-brand-green" />
-              <h2 className="font-display font-bold text-sm text-brand-ink">
+            <div className="flex items-center gap-2 min-w-0">
+              <MessageSquare className="w-4 h-4 text-brand-green shrink-0" />
+              <h2 className="font-display font-bold text-sm text-brand-ink truncate">
                 {isOwnShop ? 'Your Seller Inbox' : `Message ${seller.name}`}
               </h2>
             </div>
@@ -418,7 +424,7 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
                         className={`flex flex-col ${isOwn ? 'items-end' : 'items-start'}`}
                       >
                         <div
-                          className={`max-w-[85%] rounded-xl px-3 py-2 text-sm sm:text-xs leading-relaxed break-words space-y-1.5 ${
+                          className={`max-w-[85%] rounded-xl px-3 py-2 text-sm sm:text-xs leading-relaxed break-anywhere space-y-1.5 ${
                             isOwn
                               ? 'bg-brand-green text-white'
                               : 'bg-brand-surface border border-brand-border text-brand-ink'
@@ -501,7 +507,7 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
                       className={`flex flex-col ${msg.sender === 'buyer' ? 'items-end' : 'items-start'}`}
                     >
                       <div
-                        className={`max-w-[85%] rounded-xl px-3 py-2 text-sm sm:text-xs leading-relaxed break-words ${
+                        className={`max-w-[85%] rounded-xl px-3 py-2 text-sm sm:text-xs leading-relaxed break-anywhere ${
                           msg.sender === 'buyer'
                             ? 'bg-brand-green text-white'
                             : 'bg-brand-surface border border-brand-border text-brand-ink'

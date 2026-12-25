@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Handshake, Lock, MapPin, Plus, ShieldAlert, Smartphone } from 'lucide-react';
+import { Check, Handshake, Lock, MapPin, Plus, ShieldAlert, ShoppingBag, Smartphone } from 'lucide-react';
 import { GHANA_LOCATIONS } from '../data/mockData';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { formatCedi, isValidGhanaPhone } from '../lib/format';
@@ -16,6 +16,7 @@ import {
   saveNewCheckoutAttempt,
 } from '../lib/checkoutAttempt';
 import { parseGhsToPesewas } from '../lib/inventoryMath';
+import { EmptyStateCard, PageHeader, StatusTag } from '../components/ui/Primitives';
 
 const PAYMENT_OPTIONS: { method: PaymentMethod; note: string; accent: string }[] = [
   { method: 'MTN Mobile Money', note: 'Simulated MoMo prompt confirmation', accent: 'bg-brand-yellow text-brand-ink' },
@@ -147,15 +148,13 @@ export function CheckoutPage() {
 
   if (detailedItems.length === 0) {
     return (
-      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-16 text-center space-y-4">
-        <h1 className="font-display font-bold text-2xl text-brand-ink">No items to check out</h1>
-        <p className="text-sm text-brand-muted">Add at least one thrift item to your cart before checking out.</p>
-        <Link
-          to="/"
-          className="inline-flex items-center px-5 py-2.5 rounded-lg bg-brand-green text-white text-sm font-semibold"
-        >
-          Browse marketplace
-        </Link>
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-16">
+        <EmptyStateCard
+          icon={ShoppingBag}
+          title="No items to check out"
+          description="Add at least one thrift item to your cart before checking out."
+          primaryAction={{ label: 'Browse marketplace', to: '/' }}
+        />
       </div>
     );
   }
@@ -300,17 +299,18 @@ export function CheckoutPage() {
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
-      <div className="mb-6">
-        <Link to="/cart" className="text-xs font-semibold text-brand-green hover:underline">
-          ← Back to cart
-        </Link>
-        <h1 className="font-display font-bold text-2xl sm:text-3xl text-brand-ink mt-1">
-          {isSupabaseCheckout ? 'Checkout' : 'Checkout (Demo Simulation)'}
-        </h1>
-      </div>
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 pb-28 md:pb-8 space-y-6">
+      <PageHeader
+        backLink={{ to: '/cart', label: '← Back to cart' }}
+        title={isSupabaseCheckout ? 'Checkout' : 'Checkout (Demo Mode)'}
+        subtitle={
+          isSupabaseCheckout
+            ? 'Review your delivery details and confirm your cash-on-delivery total.'
+            : 'Complete your simulated local checkout—no real payment is collected.'
+        }
+      />
 
-      <div className="mb-7 rounded-xl bg-brand-cream px-4 py-3.5 flex items-start gap-3">
+      <div className="ui-card-muted px-4 py-3.5 flex items-start gap-3">
         <ShieldAlert className="w-4 h-4 text-brand-muted shrink-0 mt-0.5" aria-hidden="true" />
         <div className="text-xs sm:text-sm text-brand-ink space-y-0.5">
           {isSupabaseCheckout ? (
@@ -331,9 +331,14 @@ export function CheckoutPage() {
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} noValidate className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <form
+        id="checkout-form"
+        onSubmit={handleSubmit}
+        noValidate
+        className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start"
+      >
         <div className="lg:col-span-7 space-y-6">
-          <section className="bg-brand-surface border border-brand-border rounded-xl p-5 sm:p-6 space-y-4">
+          <section className="ui-card p-5 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display font-bold text-lg text-brand-ink">1. Contact &amp; delivery</h2>
               <Link to="/profile" className="text-xs font-semibold text-brand-green hover:underline">
@@ -343,7 +348,7 @@ export function CheckoutPage() {
 
             {savedAddresses.length > 0 && (
               <div className="space-y-2">
-                <span className="block text-xs font-semibold text-brand-ink">Saved addresses</span>
+                <span className="ui-label">Saved addresses</span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {savedAddresses.map((addr) => {
                     const active = selectedAddressId === addr.id;
@@ -359,16 +364,12 @@ export function CheckoutPage() {
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-brand-ink">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-brand-ink break-anywhere">
                             <MapPin className="w-3.5 h-3.5 text-brand-green shrink-0" />
                             {addr.label}
                           </span>
-                          <div className="flex items-center gap-1.5">
-                            {addr.isDefault && (
-                              <span className="px-1.5 py-0.5 rounded bg-brand-yellow text-brand-ink text-[10px] font-bold">
-                                Default
-                              </span>
-                            )}
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {addr.isDefault && <StatusTag tone="warning">Default</StatusTag>}
                             {active && <Check className="w-3.5 h-3.5 text-brand-green shrink-0" />}
                           </div>
                         </div>
@@ -455,7 +456,7 @@ export function CheckoutPage() {
                 >
                   <p className="text-sm font-semibold text-brand-ink">Rider Delivery</p>
                   <p className="text-xs text-brand-muted mt-0.5 tabular-nums">
-                    {checkoutSubtotal >= 350 ? 'Free over GH₵ 350' : isSupabaseCheckout ? 'GH₵ 25 delivery fee' : 'GH₵ 25 illustrative fee'}
+                    {checkoutSubtotal >= 350 ? 'Free over GH₵ 350' : 'GH₵ 25 delivery fee'}
                   </p>
                 </button>
                 {!isSupabaseCheckout && (
@@ -566,12 +567,12 @@ export function CheckoutPage() {
             )}
           </section>
 
-          <section className="bg-brand-surface border border-brand-border rounded-xl p-5 sm:p-6 space-y-4">
+          <section className="ui-card p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display font-bold text-lg text-brand-ink">
                 {isSupabaseCheckout ? '2. Payment method' : '2. Mobile Money option (Demo)'}
               </h2>
-              <Smartphone className="w-4 h-4 text-brand-green" />
+              <Smartphone className="w-4 h-4 text-brand-green" aria-hidden="true" />
             </div>
 
             {isSupabaseCheckout ? (
@@ -623,7 +624,7 @@ export function CheckoutPage() {
           </section>
         </div>
 
-        <aside className="lg:col-span-5 bg-brand-surface border border-brand-border rounded-xl p-5 sm:p-6 space-y-4 lg:sticky lg:top-20">
+        <aside className="lg:col-span-5 ui-card p-5 sm:p-6 space-y-4 lg:sticky lg:top-20">
           <h2 className="font-display font-bold text-lg text-brand-ink">Order review</h2>
 
           <div className="divide-y divide-brand-border max-h-72 overflow-y-auto pr-1">
@@ -632,7 +633,7 @@ export function CheckoutPage() {
               return (
                 <div key={product.id} className="py-3 flex items-start justify-between gap-3 text-sm">
                   <div className="min-w-0">
-                    <p className="font-medium text-brand-ink truncate">{product.title}</p>
+                    <p className="font-medium text-brand-ink break-anywhere line-clamp-2">{product.title}</p>
                     <p className="text-xs text-brand-muted">
                       Size {product.size} · Qty {quantity} · {product.location}
                     </p>
@@ -665,7 +666,7 @@ export function CheckoutPage() {
             </div>
             <div className="flex justify-between">
               <span className="text-brand-muted">
-                {fulfillmentMode === 'pickup' ? 'Local pickup' : isSupabaseCheckout ? 'Rider delivery' : 'Illustrative rider delivery'}
+                {fulfillmentMode === 'pickup' ? 'Local pickup' : 'Rider delivery'}
               </span>
               <span className="font-semibold tabular-nums">
                 {deliveryFee === 0 ? 'Free' : formatCedi(deliveryFee)}
@@ -698,40 +699,40 @@ export function CheckoutPage() {
           )}
           {errors.offer && <p role="alert" className="text-xs text-brand-danger">{errors.offer}</p>}
           {errors.items && <p role="alert" className="text-xs text-brand-danger">{errors.items}</p>}
-              {checkoutAttemptMismatch && firebaseUser && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!window.confirm(
-                      'A previous order attempt may already have succeeded. Starting a new attempt can create a second order if so. Continue?'
-                    )) {
-                      return;
-                    }
-                    saveNewCheckoutAttempt(
-                      window.localStorage,
-                      firebaseUser.uid,
-                      checkoutRequestFingerprint,
-                      {
-                        customerName,
-                        phone,
-                        deliveryLocation,
-                        deliveryAddress,
-                        deliveryInstructions,
-                      }
-                    );
-                    setCheckoutAttemptMismatch(false);
-                    setErrors({});
-                  }}
-                  className="text-xs font-semibold text-brand-danger underline"
-                >
-                  Start a new checkout attempt
-                </button>
-              )}
+          {checkoutAttemptMismatch && firebaseUser && (
+            <button
+              type="button"
+              onClick={() => {
+                if (!window.confirm(
+                  'A previous order attempt may already have succeeded. Starting a new attempt can create a second order if so. Continue?'
+                )) {
+                  return;
+                }
+                saveNewCheckoutAttempt(
+                  window.localStorage,
+                  firebaseUser.uid,
+                  checkoutRequestFingerprint,
+                  {
+                    customerName,
+                    phone,
+                    deliveryLocation,
+                    deliveryAddress,
+                    deliveryInstructions,
+                  }
+                );
+                setCheckoutAttemptMismatch(false);
+                setErrors({});
+              }}
+              className="text-xs font-semibold text-brand-danger underline cursor-pointer"
+            >
+              Start a new checkout attempt
+            </button>
+          )}
           {errors.submit && <p role="alert" className="text-xs text-brand-danger">{errors.submit}</p>}
           <button
             type="submit"
             disabled={isSubmitting || (isSupabaseCheckout && authLoading)}
-            className="w-full min-h-[48px] py-3 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white type-btn transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            className="ui-btn-primary w-full min-h-[48px]"
           >
             {isSubmitting
               ? 'Placing order…'
@@ -752,6 +753,29 @@ export function CheckoutPage() {
           </p>
         </aside>
       </form>
+
+      <div className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-brand-surface/95 backdrop-blur border-t border-brand-border px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <span className="text-[11px] text-brand-muted block leading-tight">
+            {isSupabaseCheckout ? 'Due on delivery' : 'Order total'}
+          </span>
+          <span className="font-display font-bold text-base text-brand-green tabular-nums">
+            {formatCedi(total)}
+          </span>
+        </div>
+        <button
+          type="submit"
+          form="checkout-form"
+          disabled={isSubmitting || (isSupabaseCheckout && authLoading)}
+          className="ui-btn-primary px-5 min-h-[44px] shrink-0"
+        >
+          {isSubmitting
+            ? 'Placing…'
+            : isSupabaseCheckout
+              ? 'Place COD order'
+              : 'Confirm order'}
+        </button>
+      </div>
     </div>
   );
 }
