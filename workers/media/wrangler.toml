@@ -1,7 +1,8 @@
-name = "thrifted-media-worker"
+name = "thrifted-media"
 main = "src/index.ts"
 compatibility_date = "2025-03-01"
 workers_dev = true
+keep_vars = true
 
 [vars]
 FIREBASE_PROJECT_ID = "thrifted-173b8"
@@ -9,8 +10,6 @@ ALLOWED_ORIGINS = "https://thift-v2.vercel.app"
 MAX_UPLOAD_BYTES = "5242880"
 SIGNED_URL_TTL_SECONDS = "300"
 # Public Supabase project URL & publishable/anon key (NEVER a service_role key):
-SUPABASE_URL = ""
-SUPABASE_PUBLISHABLE_KEY = ""
 
 [[r2_buckets]]
 binding = "MEDIA_BUCKET"
