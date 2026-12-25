@@ -34,10 +34,8 @@ import {
   type ListingStatus,
   type SaveAdminProductInput,
 } from '../../lib/supabase/inventory';
-import {
-  MAX_IMAGES_PER_LISTING,
-  validateImageFile,
-} from '../../lib/supabase/storage';
+import { validateMediaFile } from '../../lib/media/client';
+import { MAX_IMAGES_PER_LISTING } from '../../lib/supabase/storage';
 import type {
   ClothConditionGrade,
   DeliveryOption,
@@ -188,7 +186,7 @@ export function AdminProductForm({
         errors.push(`Only ${MAX_IMAGES_PER_LISTING} images can be uploaded per product.`);
         break;
       }
-      const err = validateImageFile(file);
+      const err = validateMediaFile(file);
       if (err) {
         errors.push(err);
         continue;
@@ -221,7 +219,7 @@ export function AdminProductForm({
     setImageError(null);
 
     const file = files[0];
-    const err = validateImageFile(file);
+    const err = validateMediaFile(file);
     if (err) {
       setImageError(err);
       return;
@@ -784,9 +782,8 @@ export function AdminProductForm({
               Product images ({imageSlots.length}/{MAX_IMAGES_PER_LISTING})
             </h2>
             <p className="text-xs text-brand-muted mt-0.5">
-              Upload JPEG, PNG, or WebP photos (automatically converted to optimized WebP under 5
-              MB and stored in the private <code className="font-mono">product-images</code> bucket).
-              The first image is the primary storefront thumbnail.
+              Upload JPEG, PNG, or WebP photos (up to 5 MiB each). The first image is the primary
+              storefront thumbnail.
             </p>
           </div>
           {canUploadNewImages && imageSlots.length < MAX_IMAGES_PER_LISTING && (

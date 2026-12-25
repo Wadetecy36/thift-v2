@@ -1,0 +1,30 @@
+name = "thrifted-media"
+main = "src/index.ts"
+compatibility_date = "2025-03-01"
+workers_dev = true
+keep_vars = true
+
+[vars]
+FIREBASE_PROJECT_ID = "thrifted-173b8"
+ALLOWED_ORIGINS = "https://thift-v2.vercel.app"
+MAX_UPLOAD_BYTES = "5242880"
+SIGNED_URL_TTL_SECONDS = "300"
+# Public Supabase project URL & publishable/anon key (NEVER a service_role key):
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "thrifted-media"
+preview_bucket_name = "thrifted-media-preview"
+
+# Configure Cloudflare Worker Secrets via CLI before deploying:
+#   npx wrangler secret put MEDIA_SIGNING_SECRET
+# Generate a strong secret with:
+#   openssl rand -base64 32
+#
+# Optional: Native Cloudflare Rate Limiting binding (requires Workers Paid plan
+# or dashboard WAF rate-limiting rules on the free plan; Worker enforces an
+# isolate-level sliding window fallback automatically):
+# [[ratelimits]]
+# name = "MEDIA_RATE_LIMITER"
+# namespace_id = "1001"
+# simple = { limit = 60, period = 60 }

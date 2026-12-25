@@ -19,12 +19,13 @@ import type {
   RealtimeSubscriptionStatus,
 } from './notifications';
 import { synchronizeCurrentProfile } from './profile';
+import { getMediaClient, isValidR2MediaKey } from '../media/client';
 import {
   buildProductImagePath,
-  isValidProductImagePath,
+  isValidListingStoragePath,
   MAX_IMAGES_PER_LISTING,
-  removeProductImageObjects,
-  signProductImageUrls,
+  removeListingMediaObjects,
+  resolveProductImageUrls,
   uploadProductImageObject,
 } from './storage';
 
@@ -338,6 +339,11 @@ export interface InventoryBackend<TFile = File> {
     file: TFile,
     imageId: string
   ): Promise<{ id: string; storagePath: string }>;
+  uploadR2Image?: (
+    ownerUid: string,
+    listingId: string,
+    file: TFile
+  ) => Promise<{ id: string; storagePath: string }>;
   removeStorageObjects(storagePaths: readonly string[]): Promise<void>;
   deleteImageRows(imageIds: readonly string[]): Promise<void>;
   upsertImageRows(rows: TablesInsert<'listing_images'>[]): Promise<void>;
@@ -363,7 +369,8 @@ export function createInventoryService<TFile = File>(deps: {
     ownerUid: string,
     listingId: string,
     mutation: InventoryImageMutation<TFile>,
-    previousImages: readonly AdminListingImage[] = []
+    previousImages: readonly AdminListingImage[] = [],
+    actorUid: string = ownerUid
   ): Promise<void> {
     if (mutation.ordered.length > MAX_IMAGES_PER_LISTING) {
       throw new Error(`You can attach up to ${MAX_IMAGES_PER_LISTING} images per product.`);
@@ -373,7 +380,12 @@ export function createInventoryService<TFile = File>(deps: {
     const referencedFileIndexes = new Set<number>();
     for (const entry of mutation.ordered) {
       if (entry.kind === 'existing') {
-        if (!entry.id || !entry.storagePath || !isValidProductImagePath(entry.storagePath, ownerUid, listingId)) {
+        if (
+          !entry.id ||
+          !entry.storagePath ||
+          (!isValidListingStoragePath(entry.storagePath, ownerUid, listingId) &&
+            !isValidR2MediaKey(entry.storagePath, 'listings', actorUid))
+        ) {
           throw new Error('Existing image record failed ownership or path validation.');
         }
       } else {
@@ -392,19 +404,124 @@ export function createInventoryService<TFile = File>(deps: {
       throw new Error('Every new image file must be included exactly once in the photo order.');
     }
 
-    // Reserve all new paths before uploading objects so Storage RLS can verify the link.
+    if (typeof deps.backend.uploadR2Image === 'function') {
+      const uploadedItems: { id: string; storagePath: string }[] = [];
+      let rowsPersisted = false;
+      try {
+        for (const file of mutation.newFiles) {
+          const uploaded = await deps.backend.uploadR2Image(actorUid, listingId, file);
+          if (!isValidR2MediaKey(uploaded.storagePath, 'listings', actorUid)) {
+            throw new Error('Uploaded R2 object key failed ownership or path validation.');
+          }
+          uploadedItems.push(uploaded);
+        }
+
+        const removedIds = mutation.removed.map((r) => r.id).filter(Boolean);
+        if (removedIds.length > 0) {
+          await deps.backend.deleteImageRows(removedIds);
+        }
+
+        const upsertRows: TablesInsert<'listing_images'>[] = mutation.ordered.map(
+          (entry, position) => {
+            if (entry.kind === 'existing') {
+              return {
+                id: entry.id!,
+                listing_id: listingId,
+                storage_path: entry.storagePath!,
+                position,
+              };
+            }
+            const uploaded = uploadedItems[entry.newFileIndex ?? -1];
+            if (!uploaded) {
+              throw new Error('Image order references a missing uploaded file.');
+            }
+            return {
+              id: uploaded.id,
+              listing_id: listingId,
+              storage_path: uploaded.storagePath,
+              position,
+            };
+          }
+        );
+
+        if (upsertRows.length > 0) {
+          await deps.backend.upsertImageRows(upsertRows);
+          rowsPersisted = true;
+        }
+      } catch (err) {
+        const cleanupErrors: string[] = [];
+        if (uploadedItems.length > 0) {
+          try {
+            await deps.backend.removeStorageObjects(uploadedItems.map((item) => item.storagePath));
+          } catch (cleanupError) {
+            cleanupErrors.push(
+              cleanupError instanceof Error ? cleanupError.message : 'Storage cleanup failed.'
+            );
+          }
+          if (rowsPersisted) {
+            try {
+              await deps.backend.deleteImageRows(uploadedItems.map((item) => item.id));
+            } catch (cleanupError) {
+              cleanupErrors.push(
+                cleanupError instanceof Error
+                  ? cleanupError.message
+                  : 'Image row rollback failed.'
+              );
+            }
+          }
+        }
+        if (previousImages.length > 0) {
+          try {
+            await deps.backend.upsertImageRows(
+              previousImages.map((image) => ({
+                id: image.id,
+                listing_id: listingId,
+                storage_path: image.storagePath,
+                position: image.position,
+              }))
+            );
+          } catch (cleanupError) {
+            cleanupErrors.push(
+              cleanupError instanceof Error
+                ? cleanupError.message
+                : 'Image metadata restore failed.'
+            );
+          }
+        }
+        if (cleanupErrors.length > 0) {
+          const originalMessage =
+            err instanceof Error ? err.message : 'Unknown image upload failure.';
+          throw new Error(
+            `${originalMessage} Cleanup was incomplete: ${cleanupErrors.join('; ')}`
+          );
+        }
+        throw err;
+      }
+
+      const removedPaths = mutation.removed
+        .map((r) => r.storagePath)
+        .filter(
+          (p) =>
+            isValidListingStoragePath(p, ownerUid, listingId) ||
+            isValidR2MediaKey(p, 'listings', actorUid)
+        );
+      if (removedPaths.length > 0) {
+        await deps.backend.removeStorageObjects(removedPaths);
+      }
+      return;
+    }
+
+    // Legacy reservation flow for pre-R2 backends
     const reservations = mutation.newFiles.map(() => {
       const id = crypto.randomUUID();
       return { id, storagePath: buildProductImagePath(ownerUid, listingId, id) };
     });
     try {
-      // Remove old reservations first to make room when replacing a full set.
       const removedIds = mutation.removed.map((r) => r.id).filter(Boolean);
       if (removedIds.length > 0) {
         await deps.backend.deleteImageRows(removedIds);
       }
 
-      // Upsert final rows, including reservations for all new image objects.
       const upsertRows: TablesInsert<'listing_images'>[] = mutation.ordered.map((entry, position) => {
         if (entry.kind === 'existing') {
           return {
@@ -441,7 +558,7 @@ export function createInventoryService<TFile = File>(deps: {
         if (
           uploaded.id !== reservation.id ||
           uploaded.storagePath !== reservation.storagePath ||
-          !isValidProductImagePath(uploaded.storagePath, ownerUid, listingId)
+          !isValidListingStoragePath(uploaded.storagePath, ownerUid, listingId)
         ) {
           throw new Error('Uploaded image path failed reservation or ownership validation.');
         }
@@ -489,10 +606,9 @@ export function createInventoryService<TFile = File>(deps: {
       throw err;
     }
 
-    // 5. Clean up Storage objects for explicitly removed images after DB succeeded
     const removedPaths = mutation.removed
       .map((r) => r.storagePath)
-      .filter((p) => isValidProductImagePath(p, ownerUid, listingId));
+      .filter((p) => isValidListingStoragePath(p, ownerUid, listingId));
     if (removedPaths.length > 0) {
       await deps.backend.removeStorageObjects(removedPaths);
     }
@@ -621,7 +737,13 @@ export function createInventoryService<TFile = File>(deps: {
       });
 
       if (imageMutation) {
-        await syncListingImages(existing.sellerId, listingId, imageMutation, existing.images);
+        await syncListingImages(
+          existing.sellerId,
+          listingId,
+          imageMutation,
+          existing.images,
+          user.uid
+        );
       }
 
       const updated = await deps.backend.getAdminListingById(listingId);
@@ -790,7 +912,7 @@ const supabaseInventoryService = createInventoryService<File>({
       if (error) throw error;
       const rows = (data ?? []) as unknown as JoinedAdminListingRow[];
       const allPaths = rows.flatMap((r) => (r.listing_images ?? []).map((img) => img.storage_path));
-      const signedMap = await signProductImageUrls(allPaths);
+      const signedMap = await resolveProductImageUrls(allPaths);
       return hydrateAdminRows(rows, signedMap);
     },
 
@@ -804,7 +926,7 @@ const supabaseInventoryService = createInventoryService<File>({
       if (!data) return null;
       const row = data as unknown as JoinedAdminListingRow;
       const paths = (row.listing_images ?? []).map((img) => img.storage_path);
-      const signedMap = await signProductImageUrls(paths);
+      const signedMap = await resolveProductImageUrls(paths);
       return hydrateAdminRows([row], signedMap)[0] ?? null;
     },
 
@@ -846,7 +968,11 @@ const supabaseInventoryService = createInventoryService<File>({
 
     uploadImage: async (ownerUid, listingId, file, imageId) =>
       uploadProductImageObject(ownerUid, listingId, file, imageId),
-    removeStorageObjects: removeProductImageObjects,
+    uploadR2Image: async (_ownerUid, _listingId, file) => {
+      const uploaded = await getMediaClient().uploadListingImage(file);
+      return { id: crypto.randomUUID(), storagePath: uploaded.key };
+    },
+    removeStorageObjects: removeListingMediaObjects,
 
     async deleteImageRows(imageIds) {
       const { error } = await getSupabaseClient()
@@ -922,7 +1048,7 @@ export async function fetchPublicStorefrontCatalog(): Promise<PublicStorefrontCa
 
   const rows = (data ?? []) as unknown as JoinedPublicListingRow[];
   const allPaths = rows.flatMap((r) => (r.listing_images ?? []).map((img) => img.storage_path));
-  const signedMap = await signProductImageUrls(allPaths);
+  const signedMap = await resolveProductImageUrls(allPaths);
 
   const sellersMap = new Map<string, Seller>();
   const products: Product[] = [];
@@ -1007,7 +1133,7 @@ export async function fetchPublicListingById(
   if (!isListingPubliclyVisible(row)) return null;
 
   const paths = (row.listing_images ?? []).map((img) => img.storage_path);
-  const signedMap = await signProductImageUrls(paths);
+  const signedMap = await resolveProductImageUrls(paths);
   const sortedUrls = [...(row.listing_images ?? [])]
     .sort((a, b) => a.position - b.position)
     .map((img) => signedMap.get(img.storage_path))

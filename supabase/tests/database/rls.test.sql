@@ -943,12 +943,19 @@ select set_config(
   true
 );
 
+reset role;
 insert into public.listing_images (id, listing_id, storage_path, position)
 values (
   '60000000-0000-0000-0000-000000000001',
   '20000000-0000-0000-0000-000000000001',
   'firebase-seller-a/20000000-0000-0000-0000-000000000001/60000000-0000-0000-0000-000000000001.webp',
   1
+);
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"firebase-seller-a","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
 );
 select is(
   (select count(*)::integer
@@ -1030,41 +1037,43 @@ values
   (
     '60000000-0000-0000-0000-000000000003',
     '20000000-0000-0000-0000-000000000001',
-    'firebase-seller-a/20000000-0000-0000-0000-000000000001/60000000-0000-0000-0000-000000000003.webp',
+    'firebase-seller-a/listings/60000000-0000-0000-0000-000000000003.webp',
     2
   ),
   (
     '60000000-0000-0000-0000-000000000004',
     '20000000-0000-0000-0000-000000000001',
-    'firebase-seller-a/20000000-0000-0000-0000-000000000001/60000000-0000-0000-0000-000000000004.webp',
+    'firebase-seller-a/listings/60000000-0000-0000-0000-000000000004.webp',
     3
   ),
   (
     '60000000-0000-0000-0000-000000000005',
     '20000000-0000-0000-0000-000000000001',
-    'firebase-seller-a/20000000-0000-0000-0000-000000000001/60000000-0000-0000-0000-000000000005.webp',
+    'firebase-seller-a/listings/60000000-0000-0000-0000-000000000005.webp',
     4
   );
 select is(
   pg_temp.try_listing_image_insert(
     '20000000-0000-0000-0000-000000000001',
-    'firebase-seller-a/20000000-0000-0000-0000-000000000001/60000000-0000-0000-0000-000000000006.webp'
+    'firebase-seller-a/listings/60000000-0000-0000-0000-000000000006.webp'
   ),
   0,
   'database rejects a sixth image reservation for one listing'
 );
 
-select set_config(
-  'request.jwt.claims',
-  '{"sub":"DXKaXE98rVNVhAgPApxIZDdNgNJ2","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
-  true
-);
+reset role;
 insert into public.listing_images (id, listing_id, storage_path, position)
 values (
   '70000000-0000-0000-0000-000000000001',
   '20000000-0000-0000-0000-000000000002',
   'firebase-seller-b/20000000-0000-0000-0000-000000000002/70000000-0000-0000-0000-000000000001.webp',
   1
+);
+set local role anon;
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"DXKaXE98rVNVhAgPApxIZDdNgNJ2","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  true
 );
 select is(
   (select count(*)::integer

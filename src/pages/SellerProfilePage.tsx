@@ -9,6 +9,7 @@ import { Link } from '../lib/router';
 import { ProductCard } from '../components/ProductCard';
 import { ProductMedia } from '../components/ProductMedia';
 import { ReportModal, ReportTarget } from '../components/ReportModal';
+import { SignedMessageAttachment } from '../components/SignedMessageAttachment';
 
 export function SellerProfilePage({ sellerId }: { sellerId: string }) {
   const {
@@ -417,13 +418,22 @@ export function SellerProfilePage({ sellerId }: { sellerId: string }) {
                         className={`flex flex-col ${isOwn ? 'items-end' : 'items-start'}`}
                       >
                         <div
-                          className={`max-w-[85%] rounded-xl px-3 py-2 text-sm sm:text-xs leading-relaxed break-words ${
+                          className={`max-w-[85%] rounded-xl px-3 py-2 text-sm sm:text-xs leading-relaxed break-words space-y-1.5 ${
                             isOwn
                               ? 'bg-brand-green text-white'
                               : 'bg-brand-surface border border-brand-border text-brand-ink'
                           }`}
                         >
-                          {msg.body}
+                          {(msg.attachmentKey || msg.localPreviewUrl) && (
+                            <SignedMessageAttachment
+                              attachmentKey={msg.attachmentKey}
+                              conversationId={msg.conversationId}
+                              localPreviewUrl={msg.localPreviewUrl}
+                              isSending={msg.deliveryState === 'sending'}
+                              isOwn={isOwn}
+                            />
+                          )}
+                          {msg.body ? <span>{msg.body}</span> : null}
                         </div>
                         <span className="text-[10px] text-brand-muted mt-0.5 inline-flex items-center gap-1">
                           {isOwn ? 'You' : seller.name} ·{' '}

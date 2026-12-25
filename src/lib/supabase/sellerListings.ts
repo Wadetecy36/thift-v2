@@ -27,15 +27,15 @@ import {
   type InventoryImageMutation,
   type ListingStatus,
 } from './inventory';
+import { getMediaClient, isValidR2MediaKey, validateMediaFile } from '../media/client';
 import { synchronizeCurrentProfile } from './profile';
 import {
   buildProductImagePath,
-  isValidProductImagePath,
+  isValidListingStoragePath,
   MAX_IMAGES_PER_LISTING,
-  removeProductImageObjects,
-  signProductImageUrls,
+  removeListingMediaObjects,
+  resolveProductImageUrls,
   uploadProductImageObject,
-  validateImageFile,
 } from './storage';
 
 const UUID_REGEX = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
@@ -100,6 +100,11 @@ export interface SellerListingBackend<TFile = File> {
     file: TFile,
     imageId: string
   ): Promise<{ id: string; storagePath: string }>;
+  uploadR2Image?: (
+    ownerUid: string,
+    listingId: string,
+    file: TFile
+  ) => Promise<{ id: string; storagePath: string }>;
   removeStorageObjects(storagePaths: readonly string[]): Promise<void>;
   deleteImageRows(imageIds: readonly string[]): Promise<void>;
   upsertImageRows(rows: TablesInsert<'listing_images'>[]): Promise<void>;
@@ -213,7 +218,7 @@ function validateMutationShape<TFile>(
         !listingId ||
         !entry.id ||
         !entry.storagePath ||
-        !isValidProductImagePath(entry.storagePath, ownerUid, listingId)
+        !isValidListingStoragePath(entry.storagePath, ownerUid, listingId)
       ) {
         throw new Error('Existing image record failed ownership or path validation.');
       }
@@ -243,7 +248,7 @@ function validateMutationShape<TFile>(
       typeof (file as { size: unknown }).size === 'number' &&
       typeof (file as { name: unknown }).name === 'string'
     ) {
-      const err = validateImageFile(file as { type: string; size: number; name: string });
+      const err = validateMediaFile(file as { type: string; size: number; name: string });
       if (err) {
         throw new Error(err);
       }
@@ -282,6 +287,118 @@ export function createSellerListingService<TFile = File>(deps: {
     previousImages: readonly SellerListingImage[] = []
   ): Promise<void> {
     validateMutationShape(ownerUid, listingId, mutation);
+
+    if (typeof deps.backend.uploadR2Image === 'function') {
+      const uploadedItems: { id: string; storagePath: string }[] = [];
+      let rowsPersisted = false;
+      try {
+        for (const file of mutation.newFiles) {
+          const uploaded = await deps.backend.uploadR2Image(ownerUid, listingId, file);
+          if (!isValidR2MediaKey(uploaded.storagePath, 'listings', ownerUid)) {
+            throw new Error('Uploaded R2 object key failed ownership or path validation.');
+          }
+          uploadedItems.push(uploaded);
+        }
+
+        const removedIds = mutation.removed.map((r) => r.id).filter(Boolean);
+        if (removedIds.length > 0) {
+          await deps.backend.deleteImageRows(removedIds);
+        }
+
+        const upsertRows: TablesInsert<'listing_images'>[] = mutation.ordered.map(
+          (entry, position) => {
+            if (entry.kind === 'existing') {
+              return {
+                id: entry.id!,
+                listing_id: listingId,
+                storage_path: entry.storagePath!,
+                position,
+              };
+            }
+            const uploaded = uploadedItems[entry.newFileIndex ?? -1];
+            if (!uploaded) {
+              throw new Error('Photo order references a missing uploaded file.');
+            }
+            return {
+              id: uploaded.id,
+              listing_id: listingId,
+              storage_path: uploaded.storagePath,
+              position,
+            };
+          }
+        );
+
+        if (upsertRows.length > 0) {
+          await deps.backend.upsertImageRows(upsertRows);
+          rowsPersisted = true;
+        }
+      } catch (err) {
+        const cleanupErrors: string[] = [];
+        if (uploadedItems.length > 0) {
+          try {
+            await deps.backend.removeStorageObjects(uploadedItems.map((item) => item.storagePath));
+          } catch (cleanupError) {
+            cleanupErrors.push(
+              cleanupError instanceof Error ? cleanupError.message : 'Storage cleanup failed.'
+            );
+          }
+          if (rowsPersisted) {
+            try {
+              await deps.backend.deleteImageRows(uploadedItems.map((item) => item.id));
+            } catch (cleanupError) {
+              cleanupErrors.push(
+                cleanupError instanceof Error
+                  ? cleanupError.message
+                  : 'Image row rollback failed.'
+              );
+            }
+          }
+        }
+        if (previousImages.length > 0) {
+          try {
+            await deps.backend.upsertImageRows(
+              previousImages.map((image) => ({
+                id: image.id,
+                listing_id: listingId,
+                storage_path: image.storagePath,
+                position: image.position,
+              }))
+            );
+          } catch (cleanupError) {
+            cleanupErrors.push(
+              cleanupError instanceof Error
+                ? cleanupError.message
+                : 'Image metadata restore failed.'
+            );
+          }
+        }
+        if (rollbackListingOnError) {
+          try {
+            await deps.backend.deleteListing(listingId, ownerUid);
+          } catch (cleanupError) {
+            cleanupErrors.push(
+              cleanupError instanceof Error ? cleanupError.message : 'Listing rollback failed.'
+            );
+          }
+        }
+        if (cleanupErrors.length > 0) {
+          const originalMessage =
+            err instanceof Error ? err.message : 'Unknown image upload failure.';
+          throw new Error(
+            `${originalMessage} Cleanup was incomplete: ${cleanupErrors.join('; ')}`
+          );
+        }
+        throw err;
+      }
+
+      const removedPaths = mutation.removed
+        .map((r) => r.storagePath)
+        .filter((p) => isValidListingStoragePath(p, ownerUid, listingId));
+      if (removedPaths.length > 0) {
+        await deps.backend.removeStorageObjects(removedPaths);
+      }
+      return;
+    }
 
     const reservations = mutation.newFiles.map(() => {
       const id = crypto.randomUUID();
@@ -331,7 +448,7 @@ export function createSellerListingService<TFile = File>(deps: {
         if (
           uploaded.id !== reservation.id ||
           uploaded.storagePath !== reservation.storagePath ||
-          !isValidProductImagePath(uploaded.storagePath, ownerUid, listingId)
+          !isValidListingStoragePath(uploaded.storagePath, ownerUid, listingId)
         ) {
           throw new Error('Uploaded image path failed reservation or ownership validation.');
         }
@@ -390,7 +507,7 @@ export function createSellerListingService<TFile = File>(deps: {
 
     const removedPaths = mutation.removed
       .map((r) => r.storagePath)
-      .filter((p) => isValidProductImagePath(p, ownerUid, listingId));
+      .filter((p) => isValidListingStoragePath(p, ownerUid, listingId));
     if (removedPaths.length > 0) {
       await deps.backend.removeStorageObjects(removedPaths);
     }
@@ -714,7 +831,7 @@ const supabaseSellerListingService = createSellerListingService<File>({
       const allPaths = rows.flatMap((r) =>
         (r.listing_images ?? []).map((img) => img.storage_path)
       );
-      const signedMap = await signProductImageUrls(allPaths);
+      const signedMap = await resolveProductImageUrls(allPaths);
       return hydrateSellerListingRows(rows, signedMap);
     },
 
@@ -729,7 +846,7 @@ const supabaseSellerListingService = createSellerListingService<File>({
 
       const row = data as unknown as JoinedSellerListingRow;
       const paths = (row.listing_images ?? []).map((img) => img.storage_path);
-      const signedMap = await signProductImageUrls(paths);
+      const signedMap = await resolveProductImageUrls(paths);
       return hydrateSellerListingRows([row], signedMap)[0] ?? null;
     },
 
@@ -766,7 +883,11 @@ const supabaseSellerListingService = createSellerListingService<File>({
 
     uploadImage: async (ownerUid, listingId, file, imageId) =>
       uploadProductImageObject(ownerUid, listingId, file, imageId),
-    removeStorageObjects: removeProductImageObjects,
+    uploadR2Image: async (_ownerUid, _listingId, file) => {
+      const uploaded = await getMediaClient().uploadListingImage(file);
+      return { id: crypto.randomUUID(), storagePath: uploaded.key };
+    },
+    removeStorageObjects: removeListingMediaObjects,
 
     async deleteImageRows(imageIds) {
       const { error } = await getSupabaseClient()

@@ -14,6 +14,13 @@ import {
   nextMessagingRequestId,
 } from '../diagnostics/messaging';
 import { measureRealtimeMutation, realtimeDiagnostics } from '../realtime/diagnostics';
+import {
+  extractConversationIdFromMessageKey,
+  isValidR2MediaKey,
+  MAX_MEDIA_UPLOAD_BYTES,
+  normalizeMediaMime,
+  type MediaImageMimeType,
+} from '../media/client';
 import { getSupabaseClient } from './client';
 import { mapPublicListingToProduct } from './inventory';
 import type {
@@ -21,7 +28,7 @@ import type {
   RealtimeClientLike,
   RealtimeSubscriptionStatus,
 } from './notifications';
-import { signProductImageUrls } from './storage';
+import { resolveProductImageUrls, signProductImageUrls } from './storage';
 
 export type DbMarketplaceConversationRow = Tables<'marketplace_conversations'>;
 export type DbMarketplaceMessageRow = Tables<'marketplace_messages'>;
@@ -71,6 +78,7 @@ export interface ClientMarketplaceMessage
   deliveryState: MessageDeliveryState;
   optimistic?: boolean;
   sendError?: string | null;
+  localPreviewUrl?: string | null;
 }
 
 export interface MessageHistoryCursor {
@@ -935,6 +943,9 @@ export interface SupabaseMessagingBackend {
     senderUid: string;
     body: string;
     clientMessageId: string;
+    attachmentKey?: string | null;
+    attachmentMime?: string | null;
+    attachmentSizeBytes?: number | null;
   }): Promise<DbMarketplaceMessageRow>;
   findMessageByClientId(
     conversationId: string,
@@ -1099,6 +1110,11 @@ export function createSupabaseMessagingService(
       conversationId: string;
       body: string;
       clientMessageId?: string;
+      attachment?: {
+        key: string;
+        mime: MediaImageMimeType;
+        sizeBytes: number;
+      } | null;
     }): Promise<SendMarketplaceMessageResult> {
       const user = await requireAuthenticatedSession();
       const conversationId = params.conversationId.trim();
@@ -1107,8 +1123,14 @@ export function createSupabaseMessagingService(
       }
 
       const trimmedBody = params.body.trim();
-      if (!trimmedBody) {
-        throw new MessagingClientError(400, 'empty_message', 'Type a message before sending.');
+      const attachment = params.attachment ?? null;
+
+      if (!trimmedBody && !attachment) {
+        throw new MessagingClientError(
+          400,
+          'empty_message',
+          'Type a message or attach an image before sending.'
+        );
       }
       if (trimmedBody.length > MAX_MESSAGE_BODY_LENGTH) {
         throw new MessagingClientError(
@@ -1116,6 +1138,54 @@ export function createSupabaseMessagingService(
           'message_too_long',
           `Messages must be ${MAX_MESSAGE_BODY_LENGTH} characters or fewer.`
         );
+      }
+
+      let normalizedAttachment: {
+        key: string;
+        mime: MediaImageMimeType;
+        sizeBytes: number;
+      } | null = null;
+      if (attachment) {
+        const cleanKey = attachment.key.trim();
+        if (!isValidR2MediaKey(cleanKey, 'messages', user.uid)) {
+          throw new MessagingClientError(
+            400,
+            'invalid_attachment_key',
+            'Attachment key failed ownership or path validation.'
+          );
+        }
+        const keyConversationId = extractConversationIdFromMessageKey(cleanKey);
+        if (!keyConversationId || keyConversationId !== conversationId.toLowerCase()) {
+          throw new MessagingClientError(
+            403,
+            'cross_conversation_access_denied',
+            'Attachment does not belong to this conversation.'
+          );
+        }
+        const normalizedMime = normalizeMediaMime(attachment.mime);
+        if (!normalizedMime) {
+          throw new MessagingClientError(
+            400,
+            'unsupported_attachment_type',
+            'Chat attachments must be JPEG, PNG, or WebP images.'
+          );
+        }
+        if (
+          !Number.isInteger(attachment.sizeBytes) ||
+          attachment.sizeBytes <= 0 ||
+          attachment.sizeBytes > MAX_MEDIA_UPLOAD_BYTES
+        ) {
+          throw new MessagingClientError(
+            400,
+            'invalid_attachment_size',
+            'Chat attachments must be under 5 MiB.'
+          );
+        }
+        normalizedAttachment = {
+          key: cleanKey,
+          mime: normalizedMime,
+          sizeBytes: attachment.sizeBytes,
+        };
       }
 
       const clientMessageId =
@@ -1128,6 +1198,9 @@ export function createSupabaseMessagingService(
             senderUid: user.uid,
             body: trimmedBody,
             clientMessageId,
+            attachmentKey: normalizedAttachment?.key ?? null,
+            attachmentMime: normalizedAttachment?.mime ?? null,
+            attachmentSizeBytes: normalizedAttachment?.sizeBytes ?? null,
           })
         );
         return {
@@ -1258,7 +1331,15 @@ export function getSupabaseMessagingService() {
         return row as DbMarketplaceConversationRow;
       },
 
-      async insertMessage({ conversationId, senderUid, body, clientMessageId }) {
+      async insertMessage({
+        conversationId,
+        senderUid,
+        body,
+        clientMessageId,
+        attachmentKey,
+        attachmentMime,
+        attachmentSizeBytes,
+      }) {
         const { data, error } = await getSupabaseClient()
           .from('marketplace_messages')
           .insert({
@@ -1266,6 +1347,10 @@ export function getSupabaseMessagingService() {
             sender_uid: senderUid,
             body,
             client_message_id: clientMessageId,
+            attachment_key: attachmentKey ?? null,
+            attachment_url: null,
+            attachment_mime: attachmentMime ?? null,
+            attachment_size_bytes: attachmentSizeBytes ?? null,
           })
           .select('*')
           .single();
@@ -1611,9 +1696,10 @@ export async function fetchPublicListingsByIds(
     const allPaths = rows.flatMap((r) =>
       (r.listing_images ?? []).map((img) => img.storage_path)
     );
-    const signedMap = deps?.signUrls
-      ? await deps.signUrls(allPaths)
-      : await signProductImageUrls(allPaths);
+    const signedMap = await resolveProductImageUrls(
+      allPaths,
+      deps?.signUrls ?? signProductImageUrls
+    );
 
     for (const row of rows) {
       const sortedUrls = [...(row.listing_images ?? [])]

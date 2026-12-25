@@ -15,7 +15,7 @@ import {
 import { Link, useRouter } from '../lib/router';
 import type { InventoryImageMutation } from '../lib/supabase/inventory';
 import { ghsAmountToPesewas } from '../lib/supabase/sellerListings';
-import { validateImageFile } from '../lib/supabase/storage';
+import { validateMediaFile } from '../lib/media/client';
 import { findClosestSwatch, GARMENT_SWATCHES, isLightSwatch } from '../lib/swatches';
 import {
   Category,
@@ -381,7 +381,7 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
     const validImages: File[] = [];
     let firstRejection: string | null = null;
     for (const file of files) {
-      const validationError = validateImageFile(file);
+      const validationError = validateMediaFile(file);
       if (validationError) {
         if (!firstRejection) firstRejection = validationError;
       } else {
@@ -1068,7 +1068,7 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
               </span>
             </div>
             <span className="text-[11px] font-normal text-brand-muted">
-              Click to browse or drag &amp; drop · Automatically resized for fast loading
+              Click to browse or drag &amp; drop · Max 5 MiB per photo
             </span>
             <input
               type="file"

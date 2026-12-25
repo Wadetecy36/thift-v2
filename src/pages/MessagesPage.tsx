@@ -7,6 +7,7 @@ import {
   Clock,
   Flag,
   Handshake,
+  ImagePlus,
   Loader2,
   MapPin,
   MessageSquare,
@@ -21,6 +22,7 @@ import {
 import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { useMessaging } from '../context/MessagingContext';
+import { validateMediaFile } from '../lib/media/client';
 import {
   deriveConversationMessageStreamState,
   getUnreadCountForViewer,
@@ -38,6 +40,7 @@ import { formatCedi, formatRelativeDate } from '../lib/format';
 import { Link, useRouter } from '../lib/router';
 import { ProductMedia } from '../components/ProductMedia';
 import { ReportModal, ReportTarget } from '../components/ReportModal';
+import { SignedMessageAttachment } from '../components/SignedMessageAttachment';
 
 const QUICK_PROMPTS = [
   'Is this still available?',
@@ -760,6 +763,7 @@ function SupabaseMessagesView() {
     setVisibleConversationId,
     openConversationForListing,
     sendConversationMessage,
+    discardFailedMessage,
     markAllConversationsRead,
     unreadMessagesCount,
     getSellerMetadata,
@@ -779,6 +783,13 @@ function SupabaseMessagesView() {
   const [filterMode, setFilterMode] = useState<'all' | 'unread'>('all');
   const [threadSearch, setThreadSearch] = useState('');
   const [draft, setDraft] = useState('');
+  const [selectedAttachmentFile, setSelectedAttachmentFile] = useState<File | null>(null);
+  const [selectedAttachmentPreviewUrl, setSelectedAttachmentPreviewUrl] = useState<string | null>(
+    null
+  );
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const [sendingMessage, setSendingMessage] = useState(false);
+  const [lightboxImageUrl, setLightboxImageUrl] = useState<string | null>(null);
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(
     () => queryConversationId
   );
@@ -800,6 +811,34 @@ function SupabaseMessagesView() {
   });
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const composerInputRef = useRef<HTMLInputElement>(null);
+  const attachmentInputRef = useRef<HTMLInputElement>(null);
+  const attachmentPreviewUrlRef = useRef<string | null>(null);
+
+  const clearSelectedAttachment = () => {
+    if (
+      attachmentPreviewUrlRef.current &&
+      typeof URL !== 'undefined' &&
+      typeof URL.revokeObjectURL === 'function'
+    ) {
+      URL.revokeObjectURL(attachmentPreviewUrlRef.current);
+    }
+    attachmentPreviewUrlRef.current = null;
+    setSelectedAttachmentFile(null);
+    setSelectedAttachmentPreviewUrl(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (
+        attachmentPreviewUrlRef.current &&
+        typeof URL !== 'undefined' &&
+        typeof URL.revokeObjectURL === 'function'
+      ) {
+        URL.revokeObjectURL(attachmentPreviewUrlRef.current);
+        attachmentPreviewUrlRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
@@ -1028,6 +1067,8 @@ function SupabaseMessagesView() {
   }, [querySellerId, queryProductId, activeThread, products]);
 
   const handleSelectThread = (conversationId: string) => {
+    clearSelectedAttachment();
+    setAttachmentError(null);
     setSelectedConversationId(conversationId);
     setMobileShowThread(true);
     setOpenConversationError(null);
@@ -1042,13 +1083,50 @@ function SupabaseMessagesView() {
     }
   };
 
+  const handleAttachmentSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const validationError = validateMediaFile(file);
+    if (validationError) {
+      setAttachmentError(validationError);
+      return;
+    }
+
+    clearSelectedAttachment();
+    setAttachmentError(null);
+    const previewUrl = URL.createObjectURL(file);
+    attachmentPreviewUrlRef.current = previewUrl;
+    setSelectedAttachmentFile(file);
+    setSelectedAttachmentPreviewUrl(previewUrl);
+  };
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeThread || !draft.trim()) return;
+    if (!activeThread || sendingMessage) return;
     const text = draft.trim();
+    const file = selectedAttachmentFile;
+    if (!text && !file) return;
+
+    setAttachmentError(null);
     setDraft('');
+    clearSelectedAttachment();
     composerInputRef.current?.focus();
-    await sendConversationMessage(activeThread.conversation.id, text);
+    setSendingMessage(true);
+    try {
+      await sendConversationMessage(activeThread.conversation.id, text, {
+        attachmentFile: file,
+      });
+    } catch (err) {
+      setAttachmentError(
+        err instanceof Error && err.message.trim()
+          ? err.message.trim()
+          : 'Could not send message.'
+      );
+    } finally {
+      setSendingMessage(false);
+    }
   };
 
   const handleQuickPrompt = (prompt: string) => {
@@ -1742,15 +1820,25 @@ function SupabaseMessagesView() {
                           className={`flex flex-col ${isOwn ? 'items-end' : 'items-start'}`}
                         >
                           <div
-                            className={`max-w-[85%] sm:max-w-[78%] rounded-xl px-3.5 py-2.5 text-sm leading-relaxed break-words ${
+                            className={`max-w-[85%] sm:max-w-[78%] rounded-xl px-3.5 py-2.5 text-sm leading-relaxed break-words space-y-2 ${
                               isOwn
                                 ? 'bg-brand-green text-white'
                                 : 'bg-brand-surface border border-brand-border text-brand-ink'
                             }`}
                           >
-                            <p className="whitespace-pre-wrap">{msg.body || ''}</p>
+                            {(msg.attachmentKey || msg.localPreviewUrl) && (
+                              <SignedMessageAttachment
+                                attachmentKey={msg.attachmentKey}
+                                conversationId={msg.conversationId}
+                                localPreviewUrl={msg.localPreviewUrl}
+                                isSending={msg.deliveryState === 'sending'}
+                                isOwn={isOwn}
+                                onOpenPreview={(url) => setLightboxImageUrl(url)}
+                              />
+                            )}
+                            {msg.body ? <p className="whitespace-pre-wrap">{msg.body}</p> : null}
                           </div>
-                          <span className="text-[10px] text-brand-muted mt-1 px-1 inline-flex items-center gap-1">
+                          <span className="text-[10px] text-brand-muted mt-1 px-1 inline-flex items-center gap-1 flex-wrap">
                             {isOwn ? 'You' : activeThread.counterpartTitle} ·{' '}
                             {formatRelativeDate(timestamp)}
                             {isOwn && msg.deliveryState === 'sending' && (
@@ -1776,6 +1864,9 @@ function SupabaseMessagesView() {
                                   className="w-3 h-3 text-brand-danger"
                                   aria-label="Failed to send"
                                 />
+                                {msg.sendError && (
+                                  <span className="text-brand-danger">{msg.sendError}</span>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -1788,6 +1879,18 @@ function SupabaseMessagesView() {
                                   className="text-brand-danger font-semibold hover:underline cursor-pointer"
                                 >
                                   Retry
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void discardFailedMessage(
+                                      activeThread.conversation.id,
+                                      msg.clientMessageId ?? msg.id
+                                    )
+                                  }
+                                  className="text-brand-muted font-semibold hover:underline cursor-pointer"
+                                >
+                                  Discard
                                 </button>
                               </>
                             )}
@@ -1821,7 +1924,58 @@ function SupabaseMessagesView() {
                   </div>
                 )}
 
+                {attachmentError && (
+                  <p role="alert" className="text-xs font-medium text-brand-danger px-1">
+                    {attachmentError}
+                  </p>
+                )}
+
+                {selectedAttachmentFile && selectedAttachmentPreviewUrl && (
+                  <div className="flex items-center justify-between gap-2.5 rounded-xl border border-brand-border bg-brand-cream px-2.5 py-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <img
+                        src={selectedAttachmentPreviewUrl}
+                        alt="Selected attachment preview"
+                        className="w-11 h-11 rounded-lg object-cover border border-brand-border shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-brand-ink truncate">
+                          {selectedAttachmentFile.name}
+                        </p>
+                        <p className="text-[11px] text-brand-muted tabular-nums">
+                          {Math.max(1, Math.round(selectedAttachmentFile.size / 1024))} KB
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={clearSelectedAttachment}
+                      aria-label="Remove attached image"
+                      className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-brand-muted hover:text-brand-danger hover:bg-brand-surface cursor-pointer shrink-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+
                 <form onSubmit={handleSend} className="flex items-center gap-2">
+                  <input
+                    ref={attachmentInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handleAttachmentSelected}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={sendingMessage}
+                    onClick={() => attachmentInputRef.current?.click()}
+                    aria-label="Attach photo"
+                    title="Attach photo (JPEG, PNG, WebP up to 5 MiB)"
+                    className="min-w-[44px] min-h-[44px] rounded-lg border border-brand-border bg-brand-cream hover:border-brand-green text-brand-muted hover:text-brand-green inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-45 shrink-0"
+                  >
+                    <ImagePlus className="w-[18px] h-[18px]" aria-hidden="true" />
+                  </button>
                   <input
                     ref={composerInputRef}
                     type="text"
@@ -1835,11 +1989,15 @@ function SupabaseMessagesView() {
                   />
                   <button
                     type="submit"
-                    disabled={!draft.trim()}
+                    disabled={(!draft.trim() && !selectedAttachmentFile) || sendingMessage}
                     aria-label="Send message"
                     className="min-w-[44px] min-h-[44px] px-3.5 sm:px-4 py-2.5 rounded-lg bg-brand-green hover:bg-brand-green-dark disabled:opacity-45 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:cursor-not-allowed shrink-0"
                   >
-                    <Send className="w-4 h-4" aria-hidden="true" />
+                    {sendingMessage ? (
+                      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Send className="w-4 h-4" aria-hidden="true" />
+                    )}
                     <span className="hidden sm:inline">Send</span>
                   </button>
                 </form>
@@ -1850,6 +2008,35 @@ function SupabaseMessagesView() {
       </div>
 
       <ReportModal target={reportTarget} onClose={() => setReportTarget(null)} />
+
+      {lightboxImageUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Full size photo attachment"
+          onClick={() => setLightboxImageUrl(null)}
+          className="fixed inset-0 z-50 bg-black/80 p-4 flex items-center justify-center"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative max-w-3xl max-h-[85vh] flex flex-col items-end gap-2"
+          >
+            <button
+              type="button"
+              onClick={() => setLightboxImageUrl(null)}
+              aria-label="Close image preview"
+              className="w-10 h-10 rounded-full bg-brand-surface text-brand-ink flex items-center justify-center shadow-lg hover:bg-brand-cream cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <img
+              src={lightboxImageUrl}
+              alt="Full size chat attachment"
+              className="max-w-full max-h-[78vh] rounded-xl object-contain bg-black"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
