@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import type { TablesInsert, TablesUpdate } from '../src/types/database.types';
 import {
@@ -876,3 +878,55 @@ test('deduplicates concurrent uploads of the same file, surfaces rate-limit erro
     }
   );
 });
+
+test('20261225062000 migration hardens listing_images RLS for R2 keys and listing_images_r2_rls.test.sql matches pgTAP plan', () => {
+  const migrationPath = path.resolve(
+    import.meta.dirname,
+    '../supabase/migrations/20261225062000_r2_listing_images_rls.sql'
+  );
+  const testSqlPath = path.resolve(
+    import.meta.dirname,
+    '../supabase/tests/database/listing_images_r2_rls.test.sql'
+  );
+
+  const rawSql = fs.readFileSync(migrationPath, 'utf8');
+  const sql = rawSql.replace(/--.*$/gm, '');
+
+  assert.match(sql, /^\s*begin;/i);
+  assert.match(sql, /commit;\s*$/i);
+
+  // Issuer-only policies must be recreated strictly AS RESTRICTIVE
+  for (const name of [
+    'firebase issuer is required for listing image inserts',
+    'firebase issuer is required for listing image updates',
+    'firebase issuer is required for listing image deletes',
+  ]) {
+    assert.match(
+      sql,
+      new RegExp(
+        `create policy "${name}"\\s+on public\\.listing_images as restrictive\\s+for (insert|update|delete) to anon, authenticated`,
+        'i'
+      ),
+      `${name} must be created AS RESTRICTIVE`
+    );
+  }
+
+  // Seller INSERT and UPDATE checks validate R2 format and ownership
+  assert.match(sql, /split_part\(storage_path, '\/', 2\) = 'listings'/i);
+  assert.match(sql, /\\\.\(jpg\|png\|webp\)\$/i);
+  assert.match(sql, /strpos\(storage_path, chr\(92\)\) = 0/i);
+  assert.match(sql, /listing\.seller_id = \(select auth\.jwt\(\)->>'sub'\)/i);
+
+  // Admin and public read policies preserved
+  assert.match(sql, /create policy "published listing images or own images are readable"/i);
+  assert.match(sql, /create policy "admins read all listing images"/i);
+  assert.match(sql, /create policy "admins manage any listing images"/i);
+
+  // pgTAP plan count matches assertions
+  const r2TestSql = fs.readFileSync(testSqlPath, 'utf8');
+  const planMatch = r2TestSql.match(/select plan\((\d+)\);/);
+  assert.ok(planMatch, 'listing_images_r2_rls.test.sql must declare select plan(N)');
+  const assertions = r2TestSql.match(/^\s*select (is|ok)\(/gm) ?? [];
+  assert.equal(assertions.length, Number(planMatch[1]));
+});
+
