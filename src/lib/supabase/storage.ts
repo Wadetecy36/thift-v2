@@ -1,3 +1,8 @@
+import {
+  buildPublicMediaUrl,
+  getMediaClient,
+  isValidR2MediaKey,
+} from '../media/client';
 import { getSupabaseClient } from './client';
 
 export const PRODUCT_IMAGES_BUCKET = 'product-images';
@@ -201,3 +206,103 @@ export async function signProductImageUrls(
 
   return result;
 }
+
+/**
+ * Validates either a Cloudflare R2 listing key (`<uid>/listings/<uuid>.(jpg|png|webp)`)
+ * or a legacy Supabase Storage listing path (`<uid>/<listingUuid>/<imageUuid>.webp`).
+ */
+export function isValidListingStoragePath(
+  storagePath: string,
+  expectedOwnerUid?: string,
+  expectedListingId?: string
+): boolean {
+  if (!storagePath) return false;
+  if (isValidR2MediaKey(storagePath, 'listings', expectedOwnerUid)) {
+    return true;
+  }
+  return isValidProductImagePath(storagePath, expectedOwnerUid, expectedListingId);
+}
+
+/**
+ * Resolves storefront/admin image URLs for mixed R2 object keys (via public Worker URLs)
+ * and legacy Supabase Storage paths (via signed URLs).
+ */
+export async function resolveProductImageUrls(
+  storagePaths: readonly string[],
+  legacySigner: (paths: readonly string[]) => Promise<Map<string, string>> = signProductImageUrls,
+  workerBaseUrl?: string
+): Promise<Map<string, string>> {
+  const uniquePaths = Array.from(new Set(storagePaths.map((p) => p.trim()).filter(Boolean)));
+  const result = new Map<string, string>();
+  if (uniquePaths.length === 0) return result;
+
+  const legacyPaths: string[] = [];
+  for (const path of uniquePaths) {
+    if (path.startsWith('https://')) {
+      result.set(path, path);
+      continue;
+    }
+    const r2Url = buildPublicMediaUrl(path, workerBaseUrl);
+    if (r2Url) {
+      result.set(path, r2Url);
+      continue;
+    }
+    legacyPaths.push(path);
+  }
+
+  if (legacyPaths.length > 0) {
+    const legacyUrls = await legacySigner(legacyPaths);
+    for (const [path, url] of legacyUrls.entries()) {
+      result.set(path, url);
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Deletes listing image objects from Cloudflare R2 (via Worker) and/or legacy Supabase Storage.
+ */
+export async function removeListingMediaObjects(
+  storagePaths: readonly string[],
+  deleteR2Object: (key: string) => Promise<boolean> = (key) =>
+    getMediaClient().deleteMedia(key, { ignoreNotFound: true })
+): Promise<void> {
+  const r2Keys: string[] = [];
+  const legacyPaths: string[] = [];
+
+  for (const raw of storagePaths) {
+    const path = raw.trim();
+    if (!path) continue;
+    if (isValidR2MediaKey(path, 'listings')) {
+      r2Keys.push(path);
+    } else if (isValidProductImagePath(path)) {
+      legacyPaths.push(path);
+    }
+  }
+
+  const errors: string[] = [];
+  if (r2Keys.length > 0) {
+    const results = await Promise.allSettled(r2Keys.map((key) => deleteR2Object(key)));
+    for (const res of results) {
+      if (res.status === 'rejected') {
+        errors.push(
+          res.reason instanceof Error ? res.reason.message : 'Cloudflare R2 cleanup failed.'
+        );
+      }
+    }
+  }
+
+  if (legacyPaths.length > 0) {
+    try {
+      await removeProductImageObjects(legacyPaths);
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : 'Legacy Storage cleanup failed.');
+    }
+  }
+
+  if (errors.length > 0) {
+    throw new Error(`Storage cleanup failed: ${errors.join('; ')}`);
+  }
+}
+

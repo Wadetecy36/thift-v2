@@ -14,6 +14,12 @@ import {
   maskUserId,
   nextMessagingRequestId,
 } from '../lib/diagnostics/messaging';
+import {
+  getMediaClient,
+  isValidR2MediaKey,
+  validateMediaFile,
+  type MediaImageMimeType,
+} from '../lib/media/client';
 import { createRealtimePollingController } from '../lib/realtime/backoff';
 import { isSupabaseConfigured } from '../lib/supabase/client';
 import {
@@ -85,8 +91,9 @@ export interface MessagingContextValue {
   sendConversationMessage: (
     conversationId: string,
     body: string,
-    options?: { retryClientMessageId?: string }
+    options?: { retryClientMessageId?: string; attachmentFile?: File | null }
   ) => Promise<boolean>;
+  discardFailedMessage: (conversationId: string, clientMessageId: string) => Promise<void>;
   markConversationAsRead: (conversationId: string) => Promise<void>;
   markAllConversationsRead: () => Promise<void>;
   unreadMessagesCount: number;
@@ -175,6 +182,24 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
   const messageLoadRunnerRef = useRef<ReturnType<typeof createConversationMessageLoadRunner> | null>(
     null
   );
+  const localPreviewUrlsRef = useRef<Map<string, string>>(new Map());
+  const pendingAttachmentFilesRef = useRef<Map<string, File>>(new Map());
+
+  const revokeLocalPreviewUrl = useCallback((clientMessageId: string) => {
+    const existingUrl = localPreviewUrlsRef.current.get(clientMessageId);
+    if (existingUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      URL.revokeObjectURL(existingUrl);
+    }
+    localPreviewUrlsRef.current.delete(clientMessageId);
+  }, []);
+
+  const revokeAllLocalPreviews = useCallback(() => {
+    if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      localPreviewUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+    }
+    localPreviewUrlsRef.current.clear();
+    pendingAttachmentFilesRef.current.clear();
+  }, []);
 
   identityRef.current = identity;
   conversationsRef.current = conversations;
@@ -190,6 +215,7 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
 
   const resetMessagingState = useCallback(() => {
     clearScheduledTimers();
+    revokeAllLocalPreviews();
     messageLoadRunnerRef.current?.reset();
     visibleConversationIdRef.current = null;
     messagesLoadedRef.current = {};
@@ -219,7 +245,7 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
     setPendingUnreadMessages([]);
     setExtraSellersByUid({});
     setExtraListingsById({});
-  }, [clearScheduledTimers]);
+  }, [clearScheduledTimers, revokeAllLocalPreviews]);
 
   const handleAuthRecovery = useCallback(
     async (reason: string): Promise<boolean> => {
@@ -774,7 +800,7 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
     async (
       conversationId: string,
       body: string,
-      options?: { retryClientMessageId?: string }
+      options?: { retryClientMessageId?: string; attachmentFile?: File | null }
     ): Promise<boolean> => {
       const activeIdentity = identityRef.current;
       const gen = authGenerationRef.current;
@@ -783,7 +809,54 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
       }
 
       const trimmed = body.trim();
-      if (!trimmed) return false;
+      const clientMessageId = options?.retryClientMessageId || generateClientMessageId();
+      const existingFailed = options?.retryClientMessageId
+        ? (messagesRef.current[conversationId] ?? []).find(
+            (m) =>
+              m.clientMessageId === options.retryClientMessageId ||
+              m.id === options.retryClientMessageId
+          )
+        : undefined;
+
+      const existingUploadedAttachment =
+        existingFailed?.attachmentKey &&
+        existingFailed.attachmentMime &&
+        existingFailed.attachmentSizeBytes
+          ? {
+              key: existingFailed.attachmentKey,
+              mime: existingFailed.attachmentMime as MediaImageMimeType,
+              sizeBytes: existingFailed.attachmentSizeBytes,
+            }
+          : null;
+
+      const attachmentFile =
+        options?.attachmentFile ??
+        (options?.retryClientMessageId
+          ? pendingAttachmentFilesRef.current.get(options.retryClientMessageId) ?? null
+          : null);
+
+      if (attachmentFile && !existingUploadedAttachment) {
+        const validationErr = validateMediaFile(attachmentFile);
+        if (validationErr) {
+          throw new Error(validationErr);
+        }
+      }
+
+      if (!trimmed && !attachmentFile && !existingUploadedAttachment) {
+        return false;
+      }
+
+      let previewUrl =
+        localPreviewUrlsRef.current.get(clientMessageId) ??
+        existingFailed?.localPreviewUrl ??
+        null;
+      if (!previewUrl && attachmentFile && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+        previewUrl = URL.createObjectURL(attachmentFile);
+        localPreviewUrlsRef.current.set(clientMessageId, previewUrl);
+      }
+      if (attachmentFile && !existingUploadedAttachment) {
+        pendingAttachmentFilesRef.current.set(clientMessageId, attachmentFile);
+      }
 
       const conv = conversationsRef.current.find((c) => c.id === conversationId);
       const uid = activeIdentity.firebaseUid;
@@ -792,26 +865,27 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
           ? conv.sellerUid
           : conv.buyerUid
         : '';
-      const clientMessageId = options?.retryClientMessageId || generateClientMessageId();
-      const nowIso = new Date().toISOString();
+      const nowIso = existingFailed?.createdAt ?? new Date().toISOString();
 
       const optimisticMsg: ClientMarketplaceMessage = {
-        id: clientMessageId,
+        id: existingFailed?.id ?? clientMessageId,
         conversationId,
         senderUid: uid,
         recipientUid,
         body: trimmed,
         clientMessageId,
-        attachmentKey: null,
+        attachmentKey: existingUploadedAttachment?.key ?? null,
         attachmentUrl: null,
-        attachmentMime: null,
-        attachmentSizeBytes: null,
+        attachmentMime: existingUploadedAttachment?.mime ?? (attachmentFile?.type || null),
+        attachmentSizeBytes:
+          existingUploadedAttachment?.sizeBytes ?? (attachmentFile?.size || null),
         createdAt: nowIso,
         deliveredAt: null,
         readAt: null,
         deliveryState: 'sending',
         optimistic: true,
         sendError: null,
+        localPreviewUrl: previewUrl,
       };
 
       setMessagesByConversationId((prev) => ({
@@ -819,18 +893,38 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
         [conversationId]: upsertMarketplaceMessage(prev[conversationId] ?? [], optimisticMsg),
       }));
 
+      let uploadedAttachment = existingUploadedAttachment;
       try {
+        if (!uploadedAttachment && attachmentFile) {
+          const uploaded = await getMediaClient().uploadMessageAttachment(
+            attachmentFile,
+            conversationId
+          );
+          if (authGenerationRef.current !== gen || identityRef.current?.firebaseUid !== uid) {
+            return false;
+          }
+          uploadedAttachment = {
+            key: uploaded.key,
+            mime: uploaded.contentType,
+            sizeBytes: uploaded.sizeBytes,
+          };
+          pendingAttachmentFilesRef.current.delete(clientMessageId);
+        }
+
         const service = getSupabaseMessagingService();
         const result = await service.sendMessage({
           conversationId,
           body: trimmed,
           clientMessageId,
+          attachment: uploadedAttachment,
         });
 
         if (authGenerationRef.current !== gen || identityRef.current?.firebaseUid !== uid) {
           return false;
         }
 
+        pendingAttachmentFilesRef.current.delete(clientMessageId);
+        revokeLocalPreviewUrl(clientMessageId);
         convTouchedAtRef.current.set(conversationId, Date.now());
         setMessagesByConversationId((prev) => ({
           ...prev,
@@ -838,9 +932,11 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
             ...result.message,
             optimistic: false,
             sendError: null,
+            localPreviewUrl: null,
           }),
         }));
 
+        const previewLabel = trimmed ? trimmed.slice(0, 160) : '[Photo attachment]';
         setConversations((prev) => {
           const existing = prev.find((item) => item.id === conversationId);
           if (!existing) return prev;
@@ -850,7 +946,7 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
               parseTimestampMs(existing.lastMessageAt) > parseTimestampMs(result.message.createdAt)
                 ? existing.lastMessageAt
                 : result.message.createdAt,
-            lastMessagePreview: trimmed.slice(0, 160),
+            lastMessagePreview: previewLabel,
             lastMessageSenderUid: uid,
           });
         });
@@ -877,6 +973,10 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
               msg.clientMessageId === clientMessageId || msg.id === clientMessageId
                 ? {
                     ...msg,
+                    attachmentKey: uploadedAttachment?.key ?? msg.attachmentKey,
+                    attachmentMime: uploadedAttachment?.mime ?? msg.attachmentMime,
+                    attachmentSizeBytes:
+                      uploadedAttachment?.sizeBytes ?? msg.attachmentSizeBytes,
                     deliveryState: 'failed',
                     optimistic: true,
                     sendError: errorText,
@@ -888,7 +988,44 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [messagingEnabled, handleAuthRecovery]
+    [messagingEnabled, handleAuthRecovery, revokeLocalPreviewUrl]
+  );
+
+  const discardFailedMessage = useCallback(
+    async (conversationId: string, clientMessageId: string): Promise<void> => {
+      const uid = identityRef.current?.firebaseUid;
+      const list = messagesRef.current[conversationId] ?? [];
+      const target = list.find(
+        (m) =>
+          (m.clientMessageId === clientMessageId || m.id === clientMessageId) &&
+          m.deliveryState === 'failed'
+      );
+
+      pendingAttachmentFilesRef.current.delete(clientMessageId);
+      revokeLocalPreviewUrl(clientMessageId);
+
+      setMessagesByConversationId((prev) => ({
+        ...prev,
+        [conversationId]: (prev[conversationId] ?? []).filter(
+          (m) => m.clientMessageId !== clientMessageId && m.id !== clientMessageId
+        ),
+      }));
+
+      if (
+        target?.attachmentKey &&
+        uid &&
+        isValidR2MediaKey(target.attachmentKey, 'messages', uid)
+      ) {
+        try {
+          await getMediaClient().deleteMedia(target.attachmentKey, {
+            ignoreNotFound: true,
+          });
+        } catch {
+          // Best-effort cleanup of orphaned R2 chat attachment
+        }
+      }
+    },
+    [revokeLocalPreviewUrl]
   );
 
   const markAllConversationsRead = useCallback(async () => {
@@ -1183,6 +1320,7 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
       setVisibleConversationId,
       openConversationForListing,
       sendConversationMessage,
+      discardFailedMessage,
       markConversationAsRead,
       markAllConversationsRead,
       unreadMessagesCount,
@@ -1211,6 +1349,7 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
       setVisibleConversationId,
       openConversationForListing,
       sendConversationMessage,
+      discardFailedMessage,
       markConversationAsRead,
       markAllConversationsRead,
       unreadMessagesCount,

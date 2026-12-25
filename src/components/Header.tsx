@@ -9,7 +9,7 @@ import { BrandLogo } from './BrandLogo';
 import { NotificationBellDropdown } from './NotificationBellDropdown';
 
 export function Header() {
-  const { user: firebaseUser } = useFirebaseAuth();
+  const { user: firebaseUser, profile } = useFirebaseAuth();
   const { isDark, toggleTheme } = useTheme();
   const {
     cartCount,
@@ -22,7 +22,12 @@ export function Header() {
   const { pathname, query, navigate } = useRouter();
   const [headerQuery, setHeaderQuery] = useState(() => query.get('q') || '');
   const [logoExpanded, setLogoExpanded] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const logoTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [profile?.avatar_url]);
 
   useEffect(() => {
     setHeaderQuery(query.get('q') || '');
@@ -251,15 +256,25 @@ export function Header() {
             ariaCurrent={pathname === '/profile' || pathname === '/login' ? 'page' : undefined}
             className="md:hidden w-9 h-9 rounded-full inline-flex items-center justify-center transition-colors"
           >
-            <span
-              className={`w-7.5 h-7.5 rounded-full inline-flex items-center justify-center transition-colors ${
-                firebaseUser
-                  ? 'bg-brand-green-soft text-brand-green'
-                  : 'bg-[#ECEAE5] dark:bg-[#2D2A3D] text-brand-ink'
-              }`}
-            >
-              <User className="w-4 h-4" aria-hidden="true" />
-            </span>
+            {firebaseUser && profile?.avatar_url && !avatarFailed ? (
+              <img
+                src={profile.avatar_url}
+                alt=""
+                referrerPolicy="no-referrer"
+                onError={() => setAvatarFailed(true)}
+                className="w-7.5 h-7.5 rounded-full object-cover border border-brand-border"
+              />
+            ) : (
+              <span
+                className={`w-7.5 h-7.5 rounded-full inline-flex items-center justify-center transition-colors ${
+                  firebaseUser
+                    ? 'bg-brand-green-soft text-brand-green'
+                    : 'bg-[#ECEAE5] dark:bg-[#2D2A3D] text-brand-ink'
+                }`}
+              >
+                <User className="w-4 h-4" aria-hidden="true" />
+              </span>
+            )}
           </Link>
 
           <div className="hidden md:flex items-center pl-1 pr-1.5 shrink-0">
@@ -271,9 +286,19 @@ export function Header() {
                   pathname === '/profile' ? 'text-brand-green bg-brand-green-soft' : 'text-brand-ink'
                 }`}
               >
-                <span className="w-6 h-6 rounded-full bg-brand-green-soft text-brand-green inline-flex items-center justify-center shrink-0">
-                  <User className="w-3.5 h-3.5" aria-hidden="true" />
-                </span>
+                {profile?.avatar_url && !avatarFailed ? (
+                  <img
+                    src={profile.avatar_url}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    onError={() => setAvatarFailed(true)}
+                    className="w-6 h-6 rounded-full object-cover border border-brand-border shrink-0"
+                  />
+                ) : (
+                  <span className="w-6 h-6 rounded-full bg-brand-green-soft text-brand-green inline-flex items-center justify-center shrink-0">
+                    <User className="w-3.5 h-3.5" aria-hidden="true" />
+                  </span>
+                )}
                 <span className="max-w-[92px] truncate">
                   {firebaseUser.displayName?.split(' ')[0] || firebaseUser.email?.split('@')[0] || 'Account'}
                 </span>

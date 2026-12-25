@@ -1,12 +1,16 @@
 import type { User } from 'firebase/auth';
 import type { Tables, TablesInsert, TablesUpdate } from '../../types/database.types';
+import {
+  buildPublicMediaUrl,
+  extractR2MediaKeyFromUrl,
+} from '../media/client';
 import { getFirebaseAuth } from '../firebase/client';
 import { getSupabaseClient } from './client';
 
 export type UserProfile = Tables<'profiles'>;
 export type EditableUserProfile = Pick<
   TablesUpdate<'profiles'>,
-  'full_name' | 'phone' | 'default_location' | 'bio'
+  'full_name' | 'phone' | 'default_location' | 'bio' | 'avatar_url'
 >;
 
 type FirebaseProfileIdentity = Pick<User, 'uid' | 'email' | 'displayName' | 'photoURL'>;
@@ -35,6 +39,30 @@ function getInitialName(user: FirebaseProfileIdentity): string {
   return 'THRIFTED User';
 }
 
+function isCustomR2AvatarUrl(url: string | null | undefined): boolean {
+  return Boolean(extractR2MediaKeyFromUrl(url, 'avatars'));
+}
+
+function normalizeAvatarUrlInput(raw: string | null): string | null {
+  if (raw === null) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  const r2Key = extractR2MediaKeyFromUrl(trimmed, 'avatars');
+  if (r2Key) {
+    const publicUrl = buildPublicMediaUrl(r2Key);
+    if (publicUrl && publicUrl.length <= 2048) {
+      return publicUrl;
+    }
+  }
+
+  if (trimmed.startsWith('https://') && trimmed.length <= 2048) {
+    return trimmed;
+  }
+
+  throw new Error('Avatar URL must be a valid HTTPS Worker URL.');
+}
+
 export function createProfileService(dependencies: ProfileServiceDependencies) {
   function requireCurrentUser(): FirebaseProfileIdentity {
     const user = dependencies.getCurrentUser();
@@ -46,11 +74,16 @@ export function createProfileService(dependencies: ProfileServiceDependencies) {
     async synchronize(): Promise<UserProfile> {
       const user = requireCurrentUser();
       const existing = await dependencies.backend.findById(user.uid);
-      const metadata = {
-        email: user.email,
-        avatar_url: user.photoURL?.startsWith('https://') ? user.photoURL : null,
-      };
+      const providerAvatar = user.photoURL?.startsWith('https://') ? user.photoURL : null;
+
       if (existing) {
+        const nextAvatarUrl = isCustomR2AvatarUrl(existing.avatar_url)
+          ? existing.avatar_url
+          : providerAvatar;
+        const metadata = {
+          email: user.email,
+          avatar_url: nextAvatarUrl,
+        };
         if (existing.email === metadata.email && existing.avatar_url === metadata.avatar_url) {
           return existing;
         }
@@ -61,6 +94,10 @@ export function createProfileService(dependencies: ProfileServiceDependencies) {
         return latest;
       }
 
+      const metadata = {
+        email: user.email,
+        avatar_url: providerAvatar,
+      };
       await dependencies.backend.createIfMissing({
         id: user.uid,
         full_name: getInitialName(user),
@@ -81,6 +118,9 @@ export function createProfileService(dependencies: ProfileServiceDependencies) {
         safeUpdates.default_location = updates.default_location;
       }
       if (updates.bio !== undefined) safeUpdates.bio = updates.bio;
+      if (updates.avatar_url !== undefined) {
+        safeUpdates.avatar_url = normalizeAvatarUrlInput(updates.avatar_url);
+      }
 
       const profile = await dependencies.backend.updateById(user.uid, safeUpdates);
       if (!profile) throw new Error('Your profile was not found or could not be updated.');

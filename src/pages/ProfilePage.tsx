@@ -1,12 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
+  Camera,
   Check,
   Cookie,
   Download,
   Edit3,
   Handshake,
+  Loader2,
   LogOut,
   MapPin,
   Package,
@@ -23,6 +25,11 @@ import { GHANA_LOCATIONS } from '../data/mockData';
 import { useConsent } from '../context/ConsentContext';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { isValidGhanaPhone } from '../lib/format';
+import {
+  extractR2MediaKeyFromUrl,
+  getMediaClient,
+  validateMediaFile,
+} from '../lib/media/client';
 import { Link } from '../lib/router';
 import { GhanaLocation, SavedAddress } from '../types/marketplace';
 import { useFirebaseAuth } from '../context/FirebaseAuthContext';
@@ -72,6 +79,10 @@ export function ProfilePage() {
   const [profileSaveError, setProfileSaveError] = useState('');
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileSaved, setProfileSaved] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarError, setAvatarError] = useState('');
+  const [avatarImgError, setAvatarImgError] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setName(profile?.full_name || firebaseUser?.displayName || '');
@@ -81,6 +92,7 @@ export function ProfilePage() {
     setBio(profile?.bio || '');
     setProfileSaveError('');
     setProfileSaved(false);
+    setAvatarImgError(false);
   }, [profile, firebaseUser, user]);
 
   // Saved address form state
@@ -129,6 +141,77 @@ export function ProfilePage() {
       setProfileSaveError('We could not save your profile. Check your connection and try again.');
     } finally {
       setProfileSaving(false);
+    }
+  };
+
+  const handleAvatarSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !profile) return;
+
+    const validationError = validateMediaFile(file);
+    if (validationError) {
+      setAvatarError(validationError);
+      return;
+    }
+
+    const previousAvatarKey = extractR2MediaKeyFromUrl(profile.avatar_url, 'avatars');
+    setAvatarError('');
+    setAvatarBusy(true);
+
+    let uploadedKey: string | null = null;
+    try {
+      const mediaClient = getMediaClient();
+      const uploaded = await mediaClient.uploadAvatar(file);
+      uploadedKey = uploaded.key;
+      await saveProfile({ avatar_url: uploaded.url });
+      setAvatarImgError(false);
+
+      if (previousAvatarKey && previousAvatarKey !== uploaded.key) {
+        void mediaClient.deleteMedia(previousAvatarKey, { ignoreNotFound: true }).catch(() => {
+          // Best-effort cleanup of replaced R2 avatar object
+        });
+      }
+    } catch (err) {
+      if (uploadedKey) {
+        void getMediaClient()
+          .deleteMedia(uploadedKey, { ignoreNotFound: true })
+          .catch(() => {
+            // Best-effort rollback of unreferenced R2 avatar object
+          });
+      }
+      setAvatarError(
+        err instanceof Error && err.message.trim()
+          ? err.message.trim()
+          : 'Could not update your profile photo. Please try again.'
+      );
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    if (!profile?.avatar_url) return;
+    const previousAvatarKey = extractR2MediaKeyFromUrl(profile.avatar_url, 'avatars');
+    setAvatarError('');
+    setAvatarBusy(true);
+    try {
+      await saveProfile({ avatar_url: null });
+      if (previousAvatarKey) {
+        void getMediaClient()
+          .deleteMedia(previousAvatarKey, { ignoreNotFound: true })
+          .catch(() => {
+            // Best-effort cleanup of removed R2 avatar object
+          });
+      }
+    } catch (err) {
+      setAvatarError(
+        err instanceof Error && err.message.trim()
+          ? err.message.trim()
+          : 'Could not remove your profile photo. Please try again.'
+      );
+    } finally {
+      setAvatarBusy(false);
     }
   };
 
@@ -264,19 +347,21 @@ export function ProfilePage() {
           ) : firebaseUser && profile ? (
             <>
               <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  {profile.avatar_url ? (
+                <div className="flex items-center gap-3 min-w-0">
+                  {profile.avatar_url && !avatarImgError ? (
                     <img
                       src={profile.avatar_url}
-                      alt=""
-                      className="w-11 h-11 rounded-xl object-cover shrink-0"
+                      alt={profile.full_name || 'Profile avatar'}
+                      referrerPolicy="no-referrer"
+                      onError={() => setAvatarImgError(true)}
+                      className="w-12 h-12 rounded-xl object-cover border border-brand-border shrink-0"
                     />
                   ) : (
-                    <div className="w-11 h-11 rounded-xl bg-brand-green-soft text-brand-green flex items-center justify-center shrink-0">
+                    <div className="w-12 h-12 rounded-xl bg-brand-green-soft text-brand-green flex items-center justify-center shrink-0">
                       <UserCheck className="w-5 h-5" />
                     </div>
                   )}
-                  <div>
+                  <div className="min-w-0">
                     <h2 className="font-display font-bold text-lg text-brand-ink">
                       Account details
                     </h2>
@@ -290,11 +375,53 @@ export function ProfilePage() {
                 <button
                   type="button"
                   onClick={() => void signOut()}
-                  className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-brand-border text-xs font-semibold text-brand-muted hover:text-brand-orange cursor-pointer"
+                  className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-brand-border text-xs font-semibold text-brand-muted hover:text-brand-orange cursor-pointer shrink-0"
                 >
                   <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
                   Sign out
                 </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-brand-border bg-brand-cream/55 px-3.5 py-2.5">
+                <input
+                  ref={avatarInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handleAvatarSelected}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={avatarBusy}
+                  onClick={() => avatarInputRef.current?.click()}
+                  className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-brand-border bg-brand-surface text-xs font-semibold text-brand-ink hover:border-brand-green disabled:opacity-50 cursor-pointer"
+                >
+                  {avatarBusy ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-brand-green" aria-hidden="true" />
+                  ) : (
+                    <Camera className="w-3.5 h-3.5 text-brand-green" aria-hidden="true" />
+                  )}
+                  {profile.avatar_url ? 'Change photo' : 'Upload photo'}
+                </button>
+                {profile.avatar_url && (
+                  <button
+                    type="button"
+                    disabled={avatarBusy}
+                    onClick={() => void handleRemoveAvatar()}
+                    className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-brand-border bg-brand-surface text-xs font-semibold text-brand-muted hover:text-brand-danger hover:border-brand-danger/40 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    Remove
+                  </button>
+                )}
+                <span className="text-[11px] text-brand-muted">
+                  JPEG, PNG, or WebP · max 5 MiB
+                </span>
+                {avatarError && (
+                  <p role="alert" className="w-full text-xs font-medium text-brand-danger mt-1">
+                    {avatarError}
+                  </p>
+                )}
               </div>
 
               <form onSubmit={handleProfileSave} noValidate className="space-y-4">
