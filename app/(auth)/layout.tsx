@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import Link from 'next/link'
 
-import { Logo } from '@/components/store/logo'
+import { Logo } from '@/components/brand/brand-logo'
 
 export default function AuthLayout({ children }: { children: ReactNode }) {
   return (

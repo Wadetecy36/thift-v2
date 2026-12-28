@@ -7,6 +7,7 @@ import { Lock, LogOut } from 'lucide-react'
 import type { SessionUser } from '@/lib/types'
 import { canAccessAdmin, canAccessOwner } from '@/lib/services/authorization'
 import { DEMO_PASSWORD } from '@/lib/demo/backend'
+import { InlineBrandLoader } from '@/components/brand/inline-brand-loader'
 import { useMarketplace } from '@/components/providers/marketplace-provider'
 import { useToast } from '@/components/providers/toast-provider'
 import { Button, buttonStyles } from '@/components/ui-kit/button'
@@ -56,14 +57,13 @@ export function AuthGate({ scope }: { scope: Scope }) {
 
   if (!hydrated) {
     return (
-      <div className="mx-auto max-w-lg space-y-3 py-6" aria-busy="true">
-        <p className="sr-only" role="status">
-          Checking your session…
-        </p>
-        <Skeleton className="h-11 w-11 rounded-full" />
-        <Skeleton className="h-7 w-56 rounded-lg" />
-        <Skeleton className="h-24 w-full rounded-xl" />
-        <Skeleton className="h-11 w-40 rounded-lg" />
+      <div className="mx-auto max-w-lg py-6" aria-busy="true">
+        <InlineBrandLoader label="Checking your session…" />
+        <div className="mt-5 space-y-2.5">
+          <Skeleton className="h-4 w-44 rounded-md" />
+          <Skeleton className="h-20 w-full rounded-xl" />
+          <Skeleton className="h-11 w-36 rounded-lg" />
+        </div>
       </div>
     )
   }

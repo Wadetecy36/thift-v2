@@ -5,6 +5,7 @@ import { Dialog } from '@base-ui/react/dialog'
 import { ArrowRight, Heart, LayoutGrid, LogOut, Tag, X } from 'lucide-react'
 
 import { CATEGORIES, CATEGORY_LABELS } from '@/lib/format'
+import { Logo } from '@/components/brand/brand-logo'
 import { useMarketplace } from '@/components/providers/marketplace-provider'
 import { useToast } from '@/components/providers/toast-provider'
 import { ThemeToggle } from '@/components/providers/theme-toggle'
@@ -27,9 +28,7 @@ export function MobileMenu() {
         <Dialog.Backdrop className="fixed inset-0 z-50 bg-ink/65 transition-opacity duration-200 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0" />
         <Dialog.Popup className="fixed inset-y-0 left-0 z-50 flex w-[min(88vw,20rem)] flex-col overflow-y-auto border-r-2 border-line bg-surface p-5 text-foreground shadow-hard-lg transition-transform duration-300 ease-out data-[ending-style]:-translate-x-full data-[starting-style]:-translate-x-full">
           <div className="flex items-center justify-between gap-3">
-            <Dialog.Title className="font-display text-xl font-extrabold tracking-[-0.02em]">
-              Menu
-            </Dialog.Title>
+            <Logo size="sm" onClick={close} />
             <Dialog.Close
               aria-label="Close menu"
               className="grid size-10 place-items-center rounded-full border-2 border-line bg-surface text-foreground transition-colors hover:bg-gold hover:text-ink"
@@ -37,6 +36,9 @@ export function MobileMenu() {
               <X className="size-5" aria-hidden="true" />
             </Dialog.Close>
           </div>
+          <Dialog.Title className="mt-4 font-display text-xl font-extrabold tracking-[-0.02em]">
+            Menu
+          </Dialog.Title>
           <Dialog.Description className="sr-only">
             Browse categories, your account and store settings.
           </Dialog.Description>

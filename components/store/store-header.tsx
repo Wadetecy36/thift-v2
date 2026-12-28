@@ -10,7 +10,7 @@ import { useMarketplace } from '@/components/providers/marketplace-provider'
 import { ThemeToggle } from '@/components/providers/theme-toggle'
 import { CountBadge } from '@/components/ui-kit/badge'
 import { Button } from '@/components/ui-kit/button'
-import { Logo } from './logo'
+import { Logo } from '@/components/brand/brand-logo'
 import { SearchBox } from './search-box'
 import { useStoreChrome } from './store-chrome'
 
@@ -56,7 +56,7 @@ export function StoreHeader() {
       <header className="sticky top-0 z-40 border-b-2 border-line bg-background">
         <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
           <div className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2.5 py-2.5 md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-x-5 md:py-0">
-            <Logo className="col-start-1 row-start-1 md:py-2.5" />
+            <Logo responsive className="col-start-1 row-start-1 md:py-2.5" />
 
             <SearchBox className="col-span-2 row-start-2 md:col-span-1 md:col-start-2 md:row-start-1 md:py-2.5" />
 

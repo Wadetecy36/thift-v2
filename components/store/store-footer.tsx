@@ -6,7 +6,7 @@ import { Clock, Mail, MapPin, Phone } from 'lucide-react'
 import { CATEGORIES, CATEGORY_LABELS } from '@/lib/format'
 import { useMarketplace } from '@/components/providers/marketplace-provider'
 import { useToast } from '@/components/providers/toast-provider'
-import { Logo } from './logo'
+import { Logo } from '@/components/brand/brand-logo'
 
 const footerLink =
   'text-sm font-semibold text-inverse-foreground/80 underline-offset-4 transition-colors hover:text-gold hover:underline focus-visible:outline-gold'

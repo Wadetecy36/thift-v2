@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { PackageSearch } from 'lucide-react'
 
-import { Logo } from '@/components/store/logo'
+import { Logo } from '@/components/brand/brand-logo'
 import { buttonStyles } from '@/components/ui-kit/button'
 
 export default function NotFound() {

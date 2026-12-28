@@ -19,7 +19,7 @@ import {
 import { cn } from '@/lib/utils'
 import { useMarketplace } from '@/components/providers/marketplace-provider'
 import { ThemeToggle } from '@/components/providers/theme-toggle'
-import { Logo } from '@/components/store/logo'
+import { Logo } from '@/components/brand/brand-logo'
 import { CountBadge } from '@/components/ui-kit/badge'
 import { AuthGate } from '@/components/dashboard/auth-gate'
 
