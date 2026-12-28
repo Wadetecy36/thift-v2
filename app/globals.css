@@ -40,6 +40,11 @@
   --font-sans: var(--font-figtree), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-display: var(--font-bricolage), var(--font-figtree), ui-sans-serif, system-ui, sans-serif;
   --font-serif: var(--font-fraunces), Georgia, 'Times New Roman', serif;
+  --color-intro: var(--intro-bg);
+  --color-intro-surface: var(--intro-surface);
+  --color-intro-ink: var(--intro-ink);
+  --color-intro-accent: var(--intro-accent);
+  --color-intro-muted: var(--intro-muted);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -87,6 +92,18 @@
   --brand-logo-word: #16151c;
   --brand-coral: #e11d48;
 
+  /* THRIFTED intro — emerald stall wall, off-white price tag, gold rail. */
+  --intro-bg: #064e3b;
+  --intro-surface: #f7f5f2;
+  --intro-ink: #064e3b;
+  --intro-accent: #facc15;
+  --intro-muted: #dcfce7;
+  --intro-garment-1: #facc15;
+  --intro-garment-2: #fb7185;
+  --intro-garment-3: #f7f5f2;
+  --intro-garment-4: #34d399;
+  --intro-garment-5: #fb923c;
+
   --card: var(--surface);
   --card-foreground: var(--foreground);
   --popover: var(--surface);
@@ -130,6 +147,8 @@
   --brand-logo-accent: #181822;
   --brand-logo-word: #f5f4f9;
   --brand-coral: #fb7185;
+
+  --intro-bg: #111218;
 }
 
 /* On the dark footer the logo always uses the established light-tone colours. */
@@ -201,23 +220,3 @@
   }
 }
 
-/* THRIFTED loading screen — original animation, design-system token colours. */
-.brand-loader-dot {
-  background-color: var(--brand-coral);
-}
-
-.brand-loader-accent {
-  background-color: var(--gold);
-}
-
-.brand-loader-track {
-  background-color: color-mix(in srgb, var(--foreground) 15%, transparent);
-}
-
-[data-theme='dark'] .brand-loader-dot {
-  background-color: var(--gold);
-}
-
-[data-theme='dark'] .brand-loader-accent {
-  background-color: var(--brand-logo-tile);
-}
