@@ -201,55 +201,23 @@
   }
 }
 
-/* Brand loading screen: garment rail sway, entrance rise and progress line. */
-@keyframes brand-rail-sway {
-  0%,
-  100% {
-    transform: rotate(-2.4deg);
-  }
-  50% {
-    transform: rotate(2.4deg);
-  }
+/* THRIFTED loading screen — original animation, design-system token colours. */
+.brand-loader-dot {
+  background-color: var(--brand-coral);
 }
 
-@keyframes brand-rise {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+.brand-loader-accent {
+  background-color: var(--gold);
 }
 
-@keyframes brand-loader-progress {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(1);
-  }
+.brand-loader-track {
+  background-color: color-mix(in srgb, var(--foreground) 15%, transparent);
 }
 
-.brand-rail-piece {
-  transform-box: view-box;
-  animation: brand-rail-sway 3.8s ease-in-out infinite;
+[data-theme='dark'] .brand-loader-dot {
+  background-color: var(--gold);
 }
 
-.brand-loader-rise {
-  animation: brand-rise 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-.brand-loader-progress {
-  transform-origin: left center;
-  animation: brand-loader-progress 1500ms linear both;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .brand-rail-piece,
-  .brand-loader-rise,
-  .brand-loader-progress {
-    animation: none !important;
-  }
+[data-theme='dark'] .brand-loader-accent {
+  background-color: var(--brand-logo-tile);
 }
