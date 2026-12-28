@@ -3,6 +3,25 @@
 @import 'shadcn/tailwind.css';
 
 @theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-inverse: var(--inverse);
+  --color-inverse-foreground: var(--inverse-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-line: var(--line);
+  --color-gold: var(--gold);
+  --color-gold-foreground: var(--gold-foreground);
+  --color-green: var(--green);
+  --color-green-foreground: var(--green-foreground);
+  --color-green-text: var(--green-text);
+  --color-red: var(--red);
+  --color-red-foreground: var(--red-foreground);
+  --color-red-text: var(--red-text);
+  --color-ink: var(--ink);
+  --color-paper: var(--paper);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -10,7 +29,6 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
-  --color-muted: var(--muted);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
@@ -19,14 +37,6 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
-  --color-foreground: var(--foreground);
-  --color-background: var(--background);
-  --color-paper: var(--paper);
-  --color-ink: var(--ink);
-  --color-gold: var(--gold);
-  --color-green: var(--green);
-  --color-red: var(--red);
-  --color-wash: var(--wash);
   --font-sans: var(--font-figtree), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-display: var(--font-bricolage), var(--font-figtree), ui-sans-serif, system-ui, sans-serif;
   --radius-sm: calc(var(--radius) * 0.6);
@@ -37,39 +47,75 @@
 }
 
 @theme {
-  --shadow-hard-sm: 2px 2px 0 0 var(--ink);
-  --shadow-hard: 4px 4px 0 0 var(--ink);
-  --shadow-hard-lg: 6px 6px 0 0 var(--ink);
+  --shadow-hard-sm: 2px 2px 0 0 var(--shadow-color);
+  --shadow-hard: 4px 4px 0 0 var(--shadow-color);
+  --shadow-hard-lg: 6px 6px 0 0 var(--shadow-color);
+  --shadow-hard-gold: 3px 3px 0 0 var(--gold);
 }
 
+/* Brand constants never flip: gold chips always carry near-black ink. */
 :root {
-  color-scheme: light;
-  --paper: #fbf6ea;
   --ink: #1b1714;
+  --paper: #fbf6ea;
   --gold: #f7b72b;
-  --green: #1e7a4d;
-  --red: #c53d22;
-  --wash: color-mix(in srgb, var(--ink) 6%, var(--paper));
+  --gold-foreground: #1b1714;
 
-  --background: var(--paper);
-  --foreground: var(--ink);
-  --card: var(--paper);
-  --card-foreground: var(--ink);
-  --popover: var(--paper);
-  --popover-foreground: var(--ink);
-  --primary: var(--ink);
-  --primary-foreground: var(--paper);
-  --secondary: var(--wash);
-  --secondary-foreground: var(--ink);
-  --muted: var(--wash);
-  --muted-foreground: color-mix(in srgb, var(--ink) 70%, var(--paper));
+  color-scheme: light;
+  --background: #fbf6ea;
+  --foreground: #1b1714;
+  --surface: #fbf6ea;
+  --surface-raised: #f3eee2;
+  --inverse: #1b1714;
+  --inverse-foreground: #fbf6ea;
+  --muted: #eee9dd;
+  --muted-foreground: #5e5a54;
+  --line: #1b1714;
+  --green: #1e7a4d;
+  --green-foreground: #fbf6ea;
+  --green-text: #1e7a4d;
+  --red: #c53d22;
+  --red-foreground: #fbf6ea;
+  --red-text: #c53d22;
+  --shadow-color: #1b1714;
+  --focus-ring: #1b1714;
+
+  --card: var(--surface);
+  --card-foreground: var(--foreground);
+  --popover: var(--surface);
+  --popover-foreground: var(--foreground);
+  --primary: var(--inverse);
+  --primary-foreground: var(--inverse-foreground);
+  --secondary: var(--muted);
+  --secondary-foreground: var(--foreground);
   --accent: var(--gold);
-  --accent-foreground: var(--ink);
+  --accent-foreground: var(--gold-foreground);
   --destructive: var(--red);
-  --border: color-mix(in srgb, var(--ink) 14%, var(--paper));
-  --input: color-mix(in srgb, var(--ink) 24%, var(--paper));
-  --ring: var(--ink);
+  --border: color-mix(in srgb, var(--line) 16%, transparent);
+  --input: color-mix(in srgb, var(--line) 30%, transparent);
+  --ring: var(--focus-ring);
   --radius: 0.5rem;
+}
+
+/* Warm charcoal after sundown: same market stall, same ink, cream lines. */
+[data-theme='dark'] {
+  color-scheme: dark;
+  --background: #14110e;
+  --foreground: #f4eee2;
+  --surface: #1e1a16;
+  --surface-raised: #26211c;
+  --inverse: #0d0b09;
+  --inverse-foreground: #f4eee2;
+  --muted: #26211c;
+  --muted-foreground: #b3aa9c;
+  --line: #f1e9da;
+  --green: #1b7047;
+  --green-foreground: #f4eee2;
+  --green-text: #4fbf8a;
+  --red: #b63820;
+  --red-foreground: #f4eee2;
+  --red-text: #ef6a4d;
+  --shadow-color: #f1e9da;
+  --focus-ring: #f7b72b;
 }
 
 @utility kente-stripes {
@@ -93,12 +139,12 @@
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    border-color: var(--border);
   }
 
   html {
     -webkit-text-size-adjust: 100%;
-    scroll-padding-top: 7rem;
+    scroll-padding-top: 7.5rem;
   }
 
   body {
@@ -111,7 +157,7 @@
   }
 
   :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
-    outline: 2px solid var(--ink);
+    outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
   }
 
@@ -119,5 +165,16 @@
   input[type='search']::-webkit-search-decoration {
     -webkit-appearance: none;
     appearance: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }
