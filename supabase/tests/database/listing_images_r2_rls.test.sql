@@ -80,6 +80,11 @@ values
   ('firebase-r2-seller-a', 'R2 Shop A', 'Accra'),
   ('firebase-r2-seller-b', 'R2 Shop B', 'Kumasi');
 
+insert into public.seller_users (firebase_uid, is_active)
+values
+  ('firebase-r2-seller-a', true),
+  ('firebase-r2-seller-b', true);
+
 insert into public.listings (
   id,
   seller_id,

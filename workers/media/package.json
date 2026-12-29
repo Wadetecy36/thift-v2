@@ -7,6 +7,8 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
+    "dev:staging": "tsx ../../scripts/assertStagingTarget.ts && wrangler dev -c wrangler.staging.toml",
+    "deploy:staging": "tsx ../../scripts/assertStagingTarget.ts && wrangler deploy -c wrangler.staging.toml",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts"
   },

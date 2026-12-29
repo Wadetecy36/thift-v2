@@ -11,9 +11,9 @@ import type {
 } from '../src/types';
 
 const TEST_PROJECT_ID = 'thrifted-173b8';
-const PROD_ORIGIN = 'https://thift-v2.vercel.app';
+const TEST_ORIGIN = 'https://staging.thrifted.invalid';
 const TEST_SIGNING_SECRET = 'thrifted-test-signing-secret-at-least-32-bytes';
-const TEST_SUPABASE_URL = 'https://fatpbzvkmqamfuemrcrc.supabase.co';
+const TEST_SUPABASE_URL = 'https://staging-project.supabase.invalid';
 const TEST_SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_test_key_only';
 
 const CONV_1_ID = '11111111-1111-4111-8111-111111111111';
@@ -247,7 +247,7 @@ async function createHarness() {
   const env: WorkerEnv = {
     MEDIA_BUCKET: bucket,
     FIREBASE_PROJECT_ID: TEST_PROJECT_ID,
-    ALLOWED_ORIGINS: PROD_ORIGIN,
+    ALLOWED_ORIGINS: TEST_ORIGIN,
     MAX_UPLOAD_BYTES: String(5 * 1024 * 1024),
     SIGNED_URL_TTL_SECONDS: '300',
     MEDIA_SIGNING_SECRET: TEST_SIGNING_SECRET,
@@ -350,7 +350,7 @@ function buildUploadRequest(params: {
     headers.set('CF-Connecting-IP', params.ip);
   }
 
-  return new Request('https://media.thrifted.workers.dev/v1/media', {
+  return new Request('https://media.staging.invalid/v1/media', {
     method: 'POST',
     headers,
     body: form,
@@ -365,7 +365,7 @@ test('verifies valid Firebase RS256 ID tokens, caches JWKS, and handles key rota
   const res1 = await h.worker.fetch(
     buildUploadRequest({
       token: token1,
-      origin: PROD_ORIGIN,
+      origin: TEST_ORIGIN,
       bytes: createValidWebpBytes(),
       mimeType: 'image/webp',
       purpose: 'listings',
@@ -378,7 +378,7 @@ test('verifies valid Firebase RS256 ID tokens, caches JWKS, and handles key rota
   const res2 = await h.worker.fetch(
     buildUploadRequest({
       token: token2,
-      origin: PROD_ORIGIN,
+      origin: TEST_ORIGIN,
       bytes: createValidPngBytes(),
       mimeType: 'image/png',
       purpose: 'avatars',
@@ -396,7 +396,7 @@ test('verifies valid Firebase RS256 ID tokens, caches JWKS, and handles key rota
   const res3 = await h.worker.fetch(
     buildUploadRequest({
       token: rotatedToken,
-      origin: PROD_ORIGIN,
+      origin: TEST_ORIGIN,
       bytes: createValidJpegBytes(),
       mimeType: 'image/jpeg',
       purpose: 'listings',
@@ -431,7 +431,7 @@ test('rejects expired, wrong-issuer, wrong-audience, bad-sub, tampered, and non-
     const res = await h.worker.fetch(
       buildUploadRequest({
         token: c.token,
-        origin: PROD_ORIGIN,
+        origin: TEST_ORIGIN,
         bytes: createValidWebpBytes(),
         mimeType: 'image/webp',
         purpose: 'listings',
@@ -450,7 +450,7 @@ test('enforces strict image MIME allowlist, magic bytes, file sizes, and server-
   const svgRes = await h.worker.fetch(
     buildUploadRequest({
       token,
-      origin: PROD_ORIGIN,
+      origin: TEST_ORIGIN,
       bytes: new TextEncoder().encode('<svg onload="alert(1)"></svg>'),
       mimeType: 'image/svg+xml',
       filename: 'xss.svg',
@@ -464,7 +464,7 @@ test('enforces strict image MIME allowlist, magic bytes, file sizes, and server-
   const spoofedRes = await h.worker.fetch(
     buildUploadRequest({
       token,
-      origin: PROD_ORIGIN,
+      origin: TEST_ORIGIN,
       bytes: new TextEncoder().encode('<html><script>alert(1)</script></html>'),
       mimeType: 'image/jpeg',
       purpose: 'listings',
@@ -477,7 +477,7 @@ test('enforces strict image MIME allowlist, magic bytes, file sizes, and server-
   const mismatchRes = await h.worker.fetch(
     buildUploadRequest({
       token,
-      origin: PROD_ORIGIN,
+      origin: TEST_ORIGIN,
       bytes: createValidPngBytes(),
       mimeType: 'image/webp',
       purpose: 'listings',
@@ -490,7 +490,7 @@ test('enforces strict image MIME allowlist, magic bytes, file sizes, and server-
   const clientPathRes = await h.worker.fetch(
     buildUploadRequest({
       token,
-      origin: PROD_ORIGIN,
+      origin: TEST_ORIGIN,
       bytes: createValidWebpBytes(),
       mimeType: 'image/webp',
       purpose: 'listings',
@@ -504,7 +504,7 @@ test('enforces strict image MIME allowlist, magic bytes, file sizes, and server-
   const bigRes = await h.worker.fetch(
     buildUploadRequest({
       token,
-      origin: PROD_ORIGIN,
+      origin: TEST_ORIGIN,
       bytes: createValidWebpBytes(2048),
       mimeType: 'image/webp',
       purpose: 'listings',
@@ -517,7 +517,7 @@ test('enforces strict image MIME allowlist, magic bytes, file sizes, and server-
   const missingConvRes = await h.worker.fetch(
     buildUploadRequest({
       token,
-      origin: PROD_ORIGIN,
+      origin: TEST_ORIGIN,
       bytes: createValidWebpBytes(),
       mimeType: 'image/webp',
       purpose: 'messages',
@@ -530,7 +530,7 @@ test('enforces strict image MIME allowlist, magic bytes, file sizes, and server-
   const okMsgUpload = await h.worker.fetch(
     buildUploadRequest({
       token,
-      origin: PROD_ORIGIN,
+      origin: TEST_ORIGIN,
       bytes: createValidWebpBytes(),
       mimeType: 'image/webp',
       purpose: 'messages',
@@ -569,7 +569,7 @@ test('allows public listing and avatar retrieval without authentication while ke
   const listingUp = await h.worker.fetch(
     buildUploadRequest({
       token: sellerToken,
-      origin: PROD_ORIGIN,
+      origin: TEST_ORIGIN,
       bytes: listingBytes,
       mimeType: 'image/webp',
       purpose: 'listings',
@@ -592,7 +592,7 @@ test('allows public listing and avatar retrieval without authentication while ke
   const avatarUp = await h.worker.fetch(
     buildUploadRequest({
       token: sellerToken,
-      origin: PROD_ORIGIN,
+      origin: TEST_ORIGIN,
       bytes: avatarBytes,
       mimeType: 'image/png',
       purpose: 'avatars',
@@ -612,7 +612,7 @@ test('allows public listing and avatar retrieval without authentication while ke
   const privateMediaUp = await h.worker.fetch(
     buildUploadRequest({
       token: sellerToken,
-      origin: PROD_ORIGIN,
+      origin: TEST_ORIGIN,
       bytes: createValidJpegBytes(),
       mimeType: 'image/jpeg',
       purpose: 'media',
@@ -622,7 +622,7 @@ test('allows public listing and avatar retrieval without authentication while ke
   assert.equal(privateMediaUp.status, 201);
   const privateMediaData = (await privateMediaUp.json()) as { key: string };
   const anonPrivateGet = await h.worker.fetch(
-    new Request(`https://media.thrifted.workers.dev/v1/media/${privateMediaData.key}`, {
+    new Request(`https://media.staging.invalid/v1/media/${privateMediaData.key}`, {
       method: 'GET',
     }),
     h.env
@@ -641,7 +641,7 @@ test('keeps chat attachments private, verifies Supabase conversation participati
   const uploadRes = await h.worker.fetch(
     buildUploadRequest({
       token: sellerToken,
-      origin: PROD_ORIGIN,
+      origin: TEST_ORIGIN,
       bytes: attachmentBytes,
       mimeType: 'image/png',
       purpose: 'messages',
@@ -651,7 +651,7 @@ test('keeps chat attachments private, verifies Supabase conversation participati
   );
   assert.equal(uploadRes.status, 201);
   const uploaded = (await uploadRes.json()) as { key: string };
-  const objectUrl = `https://media.thrifted.workers.dev/v1/media/${uploaded.key}`;
+  const objectUrl = `https://media.staging.invalid/v1/media/${uploaded.key}`;
 
   // 1. Anonymous retrieval of messages/ object is denied -> 401
   const anonGet = await h.worker.fetch(new Request(objectUrl, { method: 'GET' }), h.env);
@@ -669,11 +669,11 @@ test('keeps chat attachments private, verifies Supabase conversation participati
 
   // 3. Recipient participant (buyer_uid_1, non-owner!) receives a valid signed retrieval URL via Supabase check
   const buyerSignRes = await h.worker.fetch(
-    new Request('https://media.thrifted.workers.dev/v1/media/sign', {
+    new Request('https://media.staging.invalid/v1/media/sign', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${buyerToken}`,
-        Origin: PROD_ORIGIN,
+        Origin: TEST_ORIGIN,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ key: uploaded.key, conversationId: CONV_1_ID, ttlSeconds: 120 }),
@@ -696,11 +696,11 @@ test('keeps chat attachments private, verifies Supabase conversation participati
 
   // 4. Sender participant (seller_uid_1) can also retrieve via signed URL
   const sellerSignRes = await h.worker.fetch(
-    new Request('https://media.thrifted.workers.dev/v1/media/sign', {
+    new Request('https://media.staging.invalid/v1/media/sign', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${sellerToken}`,
-        Origin: PROD_ORIGIN,
+        Origin: TEST_ORIGIN,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ key: uploaded.key }),
@@ -714,11 +714,11 @@ test('keeps chat attachments private, verifies Supabase conversation participati
 
   // 5. Non-participant (outsider_uid) is denied a signed URL -> 403
   const outsiderSignRes = await h.worker.fetch(
-    new Request('https://media.thrifted.workers.dev/v1/media/sign', {
+    new Request('https://media.staging.invalid/v1/media/sign', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${outsiderToken}`,
-        Origin: PROD_ORIGIN,
+        Origin: TEST_ORIGIN,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ key: uploaded.key, conversationId: CONV_1_ID }),
@@ -729,11 +729,11 @@ test('keeps chat attachments private, verifies Supabase conversation participati
 
   // 6. Cross-conversation request (outsider is a participant in CONV_2_ID, tries to sign CONV_1_ID key) -> 403
   const crossConvSignRes = await h.worker.fetch(
-    new Request('https://media.thrifted.workers.dev/v1/media/sign', {
+    new Request('https://media.staging.invalid/v1/media/sign', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${outsiderToken}`,
-        Origin: PROD_ORIGIN,
+        Origin: TEST_ORIGIN,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ key: uploaded.key, conversationId: CONV_2_ID }),
@@ -745,11 +745,11 @@ test('keeps chat attachments private, verifies Supabase conversation participati
   // 7. Object ownership alone does NOT authorize access if Supabase no longer lists owner as participant
   h.conversations.delete(CONV_1_ID);
   const ownerRemovedSignRes = await h.worker.fetch(
-    new Request('https://media.thrifted.workers.dev/v1/media/sign', {
+    new Request('https://media.staging.invalid/v1/media/sign', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${sellerToken}`,
-        Origin: PROD_ORIGIN,
+        Origin: TEST_ORIGIN,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ key: uploaded.key }),
@@ -778,11 +778,11 @@ test('keeps chat attachments private, verifies Supabase conversation participati
   });
   const freshBuyerToken = await h.makeToken('buyer_uid_1');
   const misconfiguredRes = await h.worker.fetch(
-    new Request('https://media.thrifted.workers.dev/v1/media/sign', {
+    new Request('https://media.staging.invalid/v1/media/sign', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${freshBuyerToken}`,
-        Origin: PROD_ORIGIN,
+        Origin: TEST_ORIGIN,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ key: uploaded.key }),
@@ -800,7 +800,7 @@ test('enforces ownership on deletion even for conversation participants and reje
   const uploadRes = await h.worker.fetch(
     buildUploadRequest({
       token: sellerToken,
-      origin: PROD_ORIGIN,
+      origin: TEST_ORIGIN,
       bytes: createValidPngBytes(),
       mimeType: 'image/png',
       purpose: 'messages',
@@ -810,13 +810,13 @@ test('enforces ownership on deletion even for conversation participants and reje
   );
   assert.equal(uploadRes.status, 201);
   const uploaded = (await uploadRes.json()) as { key: string };
-  const objectUrl = `https://media.thrifted.workers.dev/v1/media/${uploaded.key}`;
+  const objectUrl = `https://media.staging.invalid/v1/media/${uploaded.key}`;
 
   // Cross-user deletion (even by conversation participant buyer_uid_1) remains forbidden -> 403
   const buyerDel = await h.worker.fetch(
     new Request(objectUrl, {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${buyerToken}`, Origin: PROD_ORIGIN },
+      headers: { Authorization: `Bearer ${buyerToken}`, Origin: TEST_ORIGIN },
     }),
     h.env
   );
@@ -825,9 +825,9 @@ test('enforces ownership on deletion even for conversation participants and reje
 
   // Traversal deletion -> 400
   const traversalDel = await h.worker.fetch(
-    new Request('https://media.thrifted.workers.dev/v1/media/seller_uid_1/../buyer_uid_1/x.png', {
+    new Request('https://media.staging.invalid/v1/media/seller_uid_1/../buyer_uid_1/x.png', {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${sellerToken}`, Origin: PROD_ORIGIN },
+      headers: { Authorization: `Bearer ${sellerToken}`, Origin: TEST_ORIGIN },
     }),
     h.env
   );
@@ -837,7 +837,7 @@ test('enforces ownership on deletion even for conversation participants and reje
   const ownerDel = await h.worker.fetch(
     new Request(objectUrl, {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${sellerToken}`, Origin: PROD_ORIGIN },
+      headers: { Authorization: `Bearer ${sellerToken}`, Origin: TEST_ORIGIN },
     }),
     h.env
   );
@@ -847,7 +847,7 @@ test('enforces ownership on deletion even for conversation participants and reje
   const secondDel = await h.worker.fetch(
     new Request(objectUrl, {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${sellerToken}`, Origin: PROD_ORIGIN },
+      headers: { Authorization: `Bearer ${sellerToken}`, Origin: TEST_ORIGIN },
     }),
     h.env
   );
@@ -859,18 +859,18 @@ test('enforces strict CORS origin allowlist, method validation, rate limiting, a
   const token = await h.makeToken('rate_user');
 
   const okPreflight = await h.worker.fetch(
-    new Request('https://media.thrifted.workers.dev/v1/media', {
+    new Request('https://media.staging.invalid/v1/media', {
       method: 'OPTIONS',
-      headers: { Origin: PROD_ORIGIN },
+      headers: { Origin: TEST_ORIGIN },
     }),
     h.env
   );
   assert.equal(okPreflight.status, 204);
-  assert.equal(okPreflight.headers.get('access-control-allow-origin'), PROD_ORIGIN);
+  assert.equal(okPreflight.headers.get('access-control-allow-origin'), TEST_ORIGIN);
   assert.notEqual(okPreflight.headers.get('access-control-allow-origin'), '*');
 
   const badPreflight = await h.worker.fetch(
-    new Request('https://media.thrifted.workers.dev/v1/media', {
+    new Request('https://media.staging.invalid/v1/media', {
       method: 'OPTIONS',
       headers: { Origin: 'https://evil-site.example' },
     }),
@@ -891,7 +891,7 @@ test('enforces strict CORS origin allowlist, method validation, rate limiting, a
   assert.equal(badOriginUpload.status, 403);
 
   const putRes = await h.worker.fetch(
-    new Request('https://media.thrifted.workers.dev/v1/media', { method: 'PUT' }),
+    new Request('https://media.staging.invalid/v1/media', { method: 'PUT' }),
     h.env
   );
   assert.equal(putRes.status, 405);
@@ -901,7 +901,7 @@ test('enforces strict CORS origin allowlist, method validation, rate limiting, a
     const res = await h.worker.fetch(
       buildUploadRequest({
         token,
-        origin: PROD_ORIGIN,
+        origin: TEST_ORIGIN,
         bytes: createValidWebpBytes(),
         mimeType: 'image/webp',
         purpose: 'listings',
@@ -915,7 +915,7 @@ test('enforces strict CORS origin allowlist, method validation, rate limiting, a
   const throttled = await h.worker.fetch(
     buildUploadRequest({
       token,
-      origin: PROD_ORIGIN,
+      origin: TEST_ORIGIN,
       bytes: createValidWebpBytes(),
       mimeType: 'image/webp',
       purpose: 'listings',
@@ -939,7 +939,7 @@ test('enforces strict CORS origin allowlist, method validation, rate limiting, a
   const errRes = await h.worker.fetch(
     buildUploadRequest({
       token: otherUserToken,
-      origin: PROD_ORIGIN,
+      origin: TEST_ORIGIN,
       bytes: createValidWebpBytes(),
       mimeType: 'image/webp',
       purpose: 'listings',

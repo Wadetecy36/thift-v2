@@ -1,90 +1,107 @@
 # THRIFTED Implementation Status
 
-**Status checked:** 2026-12-05
-**Branch:** `firebase-auth-foundation`  
-**Git state:** pending, uncommitted changes; see the exact inventory in [Agent handoff](AGENT_HANDOFF.md).
+> **Supabase environment correction (2026-12-27):** The only linked Supabase project, `fatpbzvkmqamfuemrcrc`, is reported by the Supabase CLI as **production**. Do not use it for development testing, schema experiments, or migration pushes. No separate staging/development Supabase project reference is configured or verified; see `docs/STAGING_SETUP.md`.
+
+**Status checked:** 2026-12-27  
+**Branch:** `redesign/v0-storefront`  
+**Git state:** large pre-existing uncommitted worktree preserved; no commits, resets, or branch changes were made during this work.
 
 ## Implemented
 
-- Firebase client and auth context support email/password registration and login, Google popup sign-in, Firebase auth-state observation, sign-out, and sending email-verification messages at email registration.
-- Supabase client configuration validates required public environment values and passes the current Firebase ID token through the supported `accessToken` callback. It does not create a Supabase Auth session.
-- One canonical local migration defines eight marketplace foundation tables (`profiles`, `seller_profiles`, `categories`, `listings`, `listing_images`, `favorites`, `addresses`, `notification_preferences`), Firebase UID text ownership, UUID entity keys, Ghana/GHS/ integer-pesewa constraints, indexes, triggers, grants, RLS, and a private `product-images` bucket.
-- Firebase third-party configuration targets development project `fatpbzvkmqamfuemrcrc` and Firebase project `thrifted-173b8`.
-- Auth UI and account header/profile controls use Firebase Auth. The existing marketplace context and its business rules remain in place.
-- Environment placeholders, CLI scripts, local migration/RLS documentation, and a generated TypeScript database schema are present.
-- Current local database reset and RLS/Storage policy tests pass (details below).
-- Storage UPDATE policies now require Firebase ownership and a listing owned by the caller; local pgTAP coverage includes valid-own, cross-owner, nonexistent-listing, and path-manipulation cases.
-- Protected Firebase Auth blocking-function source and a guarded existing-user claim-backfill script are implemented. Registration, email/password sign-in, and Google sign-in force-refresh the Firebase ID token after authentication.
-- Security audit remediation adds strict Storage path/owner checks, Firebase issuer checks for private object reads, and matching listing-image metadata path checks.
-- Forward migration `20261204040000_firebase_anon_rls.sql` supports Firebase ID tokens without a custom `role` claim by granting narrowly scoped access to PostgreSQL `anon` and requiring non-empty `sub` plus the exact Firebase issuer and audience in private-data policies.
-- Local pgTAP coverage now exercises anonymous visitors separately from Firebase claim fixtures running as `anon`, including valid owner access, cross-user denials, invalid issuer/audience, and missing/empty subject.
-- Authenticated Firebase users now get an idempotently created/retrieved Supabase profile. Email/avatar metadata is synchronized from Firebase, while the user's name, phone, and default location remain unchanged on later logins and can be edited in the profile page.
-- Profile writes use the current Firebase UID, restricted column grants, and RLS. Profile email is read-only in the UI and constrained to the Firebase JWT email.
+### Authentication and profiles
 
-## Not implemented or not connected
+- Firebase Authentication is the only application identity provider (email/password registration/login, Google sign-in, sign-out, email-verification send on email registration).
+- Supabase receives Firebase ID tokens via the `accessToken` callback and does not create Supabase Auth sessions. Firebase JWTs without custom role claims use PostgreSQL `anon` with exact issuer/audience and non-empty `sub` checks.
+- Profiles are Supabase-backed for signed-in users. Firebase email/avatar metadata is synchronized while user-editable name, phone, location, and bio remain editable; email is read-only in the UI.
 
-- **Legacy Firebase role-claim tooling:** Auth blocking-function source and a guarded backfill remain from the previous design, but neither is needed for the no-role architecture; neither has been deployed or run.
-- **Email verification enforcement:** registration sends a verification email, but login/access is not gated on `emailVerified`; no resend/verification workflow is present.
-- **Remaining Supabase marketplace data access:** listings, favorites, and addresses are not yet connected to marketplace pages or context.
-- **Still local/demo:** catalog/listings and seller data; product creation/edit/availability; cart; wishlist; recently viewed and searches; orders and checkout; offers/negotiations; messages; reviews; reports; seller shop/bio fields; saved addresses; notification preferences. Product image handling remains local/base64/localStorage and does not upload to Storage. Payment is not integrated.
-- Firebase and hosted Supabase project settings have not been independently checked in this session. Production Supabase is not configured.
+### Marketplace, single-seller, and admin
 
-## Migration and deployment status
+- Supabase-backed catalog, search/filtering, listing detail, storefront, and seller data.
+- Single-seller operating model enforced by migration `20261226203000_single_seller_authorization.sql`:
+  - `public.seller_users` is keyed by Firebase UID, protected by forced RLS, and has no direct client table grants.
+  - `public.is_thrifted_authorized_seller()` is `SECURITY DEFINER` with an empty `search_path` and requires an active `seller_users` row matching the verified JWT `sub`.
+  - Listing and listing-image seller write policies require authorized-seller status plus ownership and R2 path validation.
+  - Administrator access remains independently authorized through `public.admin_users` / `public.is_thrifted_admin()`; an explicit admin listing-insert policy checks both admin status and `seller_id = auth.jwt()->>'sub'`.
+  - Verified email claims never grant seller access.
+- Seller dashboard and add/edit inventory pages route-guard through the database RPC and fail closed; seller management requires an authorized account rather than client-side checks.
+- Public shopping chrome removes customer-facing Sell entry points; Store Hub links are gated behind authorized-seller status.
+- Admin inventory management supports listing metadata, costs/stock, uploads, and deletion with independent admin authorization.
 
-- The working tree contains a canonical foundation migration plus four forward migrations:
-  - `supabase/migrations/20261204010000_firebase_marketplace_foundation.sql`
-  - `supabase/migrations/20261204020000_storage_update_listing_ownership.sql`
-- `supabase/migrations/20261204030000_firebase_storage_hardening.sql`
-- `supabase/migrations/20261204040000_firebase_anon_rls.sql`
-- `supabase/migrations/20261204050000_authenticated_profiles.sql`
-- Prior work consolidated `20261202162000_initial_marketplace.sql` and `20261202162100_marketplace_constraint_fixes.sql` into the canonical migration after the history was understood to be undeployed. In the current checkout, `HEAD` has no tracked Supabase migration files; these migrations are untracked.
-- `bunx supabase db reset` succeeded against the local stack and applied all five migrations from zero. The 50-assertion local RLS/Storage suite passed, including profile metadata and ownership checks.
-- No hosted Supabase migration was applied during recorded work. Current read-only access check found no `$HOME/.supabase/access-token`; hosted migration state could not be verified in this deployment-preparation session.
-- Prior session records state the frontend was deployed to Vercel at `https://thift-v2.vercel.app`, with public access enabled after user approval. No deployment was performed during this handover. Prior records state that Vercel has no Firebase/Supabase environment values, so hosted authentication is not configured.
+### Media
 
-## Security and unresolved decisions
+- Private Cloudflare R2 media Worker (`workers/media/`) handles uploads, public listing/avatar retrieval through the Worker, private chat attachments with short-lived HMAC signed URLs after Supabase conversation-participation verification, and owner-only deletion.
+- Worker enforces Firebase RS256 verification, MIME/magic-byte validation, 5 MiB limit, server-generated keys, owner metadata/path checks, CORS allow-list, and rate limiting.
+- Frontend `VITE_MEDIA_WORKER_URL` is explicit and required for media operations; the production Worker fallback was removed.
+- Staging Worker configuration is isolated in `workers/media/wrangler.staging.toml` with distinct Worker name/buckets and placeholders for unverified external values.
 
-- Custom role assignment is no longer required for Supabase access. Local tests use fixture JWT claims; they do not prove a real Firebase-issued token works against the hosted project.
-- The Storage UPDATE policy now verifies bucket, UID path ownership, Firebase issuer/audience, and listing ownership in both `USING` and `WITH CHECK`; no role claim is required.
-- Seller-account deletion is constrained by `listings.seller_id ... ON DELETE RESTRICT`; deleting a seller/profile with listings is blocked. Decide whether to retain, transfer, archive, or explicitly remove listings before implementing account deletion.
-- Removing a listing/database row does not automatically remove Storage objects. A safe cleanup process must use the Supabase Storage API.
-- Public seller profiles and published/in-stock listing images are intentional public data. Keep personal profiles, addresses, and settings private.
-- Firebase verification, authorized domains, Google/email provider enablement, third-party Auth configuration on hosted Supabase, and Vercel environment configuration remain manual/unverified.
+### COD orders, offers, notifications, and messaging
+
+- Cash-on-delivery checkout is Supabase-backed with `payment_method = 'cash_on_delivery'`, stock-safe concurrent checkout, idempotency keys, and offer-price validation/consumption.
+- Customer order history/status and seller fulfillment flows are implemented.
+- Offers/bargaining, notifications, and realtime updates are Supabase-backed.
+- Customer-to-seller marketplace conversations/messages use forced RLS, immutable message fields, and `SECURITY DEFINER` RPCs/triggers for unread counts and delivery/read receipts.
+- No payment gateway integration exists or is required for the COD model. The local/demo fallback still displays simulated Mobile Money options only when Supabase is not configured.
+
+### UX
+
+- Practical Ghanaian marketplace design with the green/warm palette, responsive mobile layout, mobile bottom navigation, and dark mode is preserved.
+- Completed screens were polished/retained rather than redesigned; accessibility/focus-trap handling and loading/error states are present in shared components.
+
+### Staging safety and production listing-transfer preparation
+
+- `supabase/config.toml` uses neutral `project_id = "thrifted-local"`; production ref is absent from default config, ordinary scripts, test fixtures, and frontend media fallback.
+- `scripts/assertStagingTarget.ts` fails closed unless a verified 20-character staging ref is set, linked, and consistent with env/Worker config; staging package commands are guarded and never use `--linked`.
+- `supabase/staging/bootstrap-admin.sql` is a review-only, migration-external staging admin bootstrap that removes the production owner UID from staging and inserts a dedicated staging test admin UID. It has not been executed.
+- Production listing transfer preparation is complete locally under `supabase/production/listing-transfer/` with `scripts/listingTransfer.ts`, `scripts/buildListingTransferSql.ts`, `scripts/listingTransferR2.ts`, and local rehearsals. Generated SQL enforces explicit authorization, deterministic manifest/count checks, immutable/history SHA-256 evidence, destination profile/seller prerequisites, stock-zero preservation, resumability, rollback guards, and anon visibility checks. R2 copy/verify preserves source objects, validates metadata/size/MIME/SHA-256, is resumable, and refuses mismatched overwrites. Nothing has been executed against production.
+
+## Validation recorded on 2026-12-27
+
+All checks below were local-only; no hosted project, production database, R2 bucket, Worker deployment, or frontend deployment was changed.
+
+| Check | Result |
+|---|---|
+| `bun run test` | Passed: 149/149 app tests, including single-seller lockdown, staging guard, transfer generator/R2/Worker, COD concurrency helper, messaging, offers, notifications, and media. |
+| `bun run lint` | Passed: `tsc --noEmit`, exit 0. |
+| `bun run build` | Passed: Vite production build and PWA generation completed. |
+| `cd workers/media && bun run test` | Passed: 7/7 Worker tests. |
+| `cd workers/media && bun run typecheck` | Passed: `tsc --noEmit`, exit 0. |
+| `bun run transfer:rehearse:r2` | Passed: metadata/size/MIME/SHA-256, source preservation, resumable no-op, no mismatched overwrite, public GET/HEAD, mismatched-owner rejection. |
+| Isolated local Supabase migrations from zero | Passed: 21/21 migrations on an alternate-port local stack; existing local containers left untouched. |
+| pgTAP database suites | Passed: 4 files, 313 assertions. |
+| `bun run transfer:rehearse` against isolated local DB | Passed: authorization guard, forward guards/counts, resumability, stock-zero verify/anon visibility, seller/admin/customer/impostor RLS, rollback guards, exact pre-transfer SHA-256 restoration. |
+| Checkout concurrency against isolated local DB | Passed: stock serialization and duplicate idempotency. |
+| Staging guard without verified ref | Correctly refused with exit code 1. |
+
+## Not implemented or externally blocked
+
+- **Staging environment:** No separate staging Supabase project exists or is linked. Staging project ref, staging frontend origin/domain, staging Worker secrets, and a dedicated staging test admin Firebase UID are unavailable external dependencies. Do not invent them or use production values.
+- **Hosted verification:** Hosted production Firebase/Supabase third-party Auth configuration, real Firebase token behavior against hosted Supabase, hosted migration parity for `fatpbzvkmqamfuemrcrc`, and production R2/Worker state remain unverified and must not be treated as development targets.
+- **Production listing transfer:** Repository-local preparation and local rehearsal are complete, but production preflight/execution, destination seller enrollment verification, production image copy, database ownership transfer, and deployment are intentionally pending explicit authorization and backup verification.
+- **Email verification enforcement:** Registration sends a verification email, but access is not gated on `emailVerified`.
+- **Legacy Firebase role-claim tooling:** `functions/` and `scripts/backfill-firebase-role-claims.ts` remain from the earlier design but are not needed, deployed, or executed for the current no-role architecture.
+- **Payment gateway:** Intentionally not implemented; COD only for Supabase-backed orders.
 
 ## Environment variables
 
 Use names and placeholder values only; never commit populated `.env.local` files:
 
 ```dotenv
-VITE_SUPABASE_URL="<development Supabase URL>"
-VITE_SUPABASE_PUBLISHABLE_KEY="<development publishable key>"
+VITE_SUPABASE_URL="<approved environment Supabase URL>"
+VITE_SUPABASE_PUBLISHABLE_KEY="<approved environment publishable key>"
 VITE_FIREBASE_API_KEY="<Firebase web API key>"
 VITE_FIREBASE_AUTH_DOMAIN="<Firebase auth domain>"
-VITE_FIREBASE_PROJECT_ID="<Firebase project ID>"
+VITE_FIREBASE_PROJECT_ID="thrifted-173b8"
 VITE_FIREBASE_STORAGE_BUCKET="<Firebase storage bucket>"
 VITE_FIREBASE_MESSAGING_SENDER_ID="<Firebase sender ID>"
 VITE_FIREBASE_APP_ID="<Firebase web app ID>"
+VITE_MEDIA_WORKER_URL="<approved environment media Worker URL>"
 ```
 
-Only `.env.example` was present at the project root when checked; no `.env.local` was present. Never add Admin SDK credentials or a Supabase secret/service-role key to these variables.
-
-## Validation recorded on 2026-12-05
-
-| Command/check | Result |
-|---|---|
-| `bun run test` | Passed: 24 tests, including profile synchronization and error cases. |
-| `bun run lint` | Passed: `tsc --noEmit`, exit 0. |
-| `bun run build` | Passed: Vite production build completed. Main chunk is 1,137.53 kB, above the 500 kB advisory threshold. |
-| `bunx supabase db reset` | Passed against local Supabase; recreated database and applied all five migrations from zero. |
-| `bun run supabase:db-test` | Passed: 50 pgTAP assertions, including profile column privileges and ownership. |
-| `bun run supabase:types` | Regenerated local types after adding profile email/avatar fields; CLI emitted its generic unformatted-types notice. |
-
-These are local checks only. They do not verify hosted Firebase/Supabase configuration, real Firebase token handling, or production RLS. Profile integration is not deployed to hosted Supabase.
+Never add Admin SDK credentials, service-role keys, or Worker signing secrets to frontend/Vite variables.
 
 ## Priority next steps
 
-1. Verify Firebase email/password and Google providers and authorized domains; configure public web values in the correct Vercel environment.
-2. Verify Firebase third-party authentication on hosted **development** Supabase and test a real Firebase token against private-owner, cross-user, and public-read cases. Apply the new migration only after human review and explicit approval. Do not touch production.
-3. Keep the legacy Firebase blocking functions and role-claim backfill undeployed and unused for the no-role architecture.
-4. Decide seller account/listing deletion and Storage cleanup behavior.
-5. Design and test one marketplace data adapter at a time; migrate away from local/demo behavior only after backend schema, policy, and UX are ready.
+1. Create and independently verify a separate staging Supabase project/domain/admin test UID, replace staging placeholders, and run guarded staging migration + real-token RLS/Worker smoke tests.
+2. With explicit production authorization and a verified backup, review and execute the production listing-transfer workflow from `supabase/production/listing-transfer/README.md` (preflight, manifest review, R2 copy/verify, forward, verify, rollback readiness).
+3. Verify Firebase providers/authorized domains and approved production environment values; deploy only through the approved production procedure.
+4. Decide and document ongoing account/listing deletion and R2 object cleanup lifecycle.

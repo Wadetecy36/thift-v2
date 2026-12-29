@@ -9,3 +9,12 @@ coverage/
 !.env.example
 supabase/.temp/
 .vercel
+env.txt
+production-backup.sql
+production-data-backup.sql
+thift-v2-0-design-system-docs.zip
+.dev.vars*
+
+# Production listing transfer local operator artifacts (never commit)
+supabase/production/listing-transfer/manifest.production.json
+supabase/production/listing-transfer/out/

@@ -5,10 +5,10 @@ import test from 'node:test';
 import type { TablesInsert, TablesUpdate } from '../src/types/database.types';
 import {
   createMediaClient,
-  DEFAULT_MEDIA_WORKER_URL,
   MAX_MEDIA_UPLOAD_BYTES,
   MediaClientError,
   normalizeMediaMime,
+  readMediaWorkerBaseUrl,
   validateMediaFile,
 } from '../src/lib/media/client';
 import {
@@ -45,6 +45,12 @@ const CONV_A = '33333333-3333-4333-8333-333333333333';
 const CONV_B = '44444444-4444-4444-8444-444444444444';
 const OBJ_UUID_1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const OBJ_UUID_2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const TEST_MEDIA_WORKER_URL = 'https://media.staging.invalid';
+process.env.VITE_MEDIA_WORKER_URL = TEST_MEDIA_WORKER_URL;
+
+function createTestMediaClient(options: Parameters<typeof createMediaClient>[0] = {}) {
+  return createMediaClient({ baseUrl: TEST_MEDIA_WORKER_URL, ...options });
+}
 
 function makeMockFile(
   name: string,
@@ -72,7 +78,7 @@ test('uploads listing image to Cloudflare Worker with Firebase Bearer token and 
   const calls: { url: string; method: string; auth: string | null; purpose: unknown }[] = [];
   const key = `${UID_A}/listings/${OBJ_UUID_1}.webp`;
 
-  const client = createMediaClient({
+  const client = createTestMediaClient({
     authProvider: {
       async getIdToken() {
         return 'firebase-token-1';
@@ -96,7 +102,7 @@ test('uploads listing image to Cloudflare Worker with Firebase Bearer token and 
           contentType: 'image/webp',
           sizeBytes: 2048,
           uploadedAt: '2026-12-25T10:00:00.000Z',
-          url: `${DEFAULT_MEDIA_WORKER_URL}/v1/media/${key}`,
+          url: `${TEST_MEDIA_WORKER_URL}/v1/media/${key}`,
         },
         201
       );
@@ -107,12 +113,12 @@ test('uploads listing image to Cloudflare Worker with Firebase Bearer token and 
   const uploaded = await client.uploadListingImage(file);
 
   assert.equal(calls.length, 1);
-  assert.equal(calls[0]?.url, `${DEFAULT_MEDIA_WORKER_URL}/v1/media`);
+  assert.equal(calls[0]?.url, `${TEST_MEDIA_WORKER_URL}/v1/media`);
   assert.equal(calls[0]?.method, 'POST');
   assert.equal(calls[0]?.auth, 'Bearer firebase-token-1');
   assert.equal(calls[0]?.purpose, 'listings');
   assert.equal(uploaded.key, key);
-  assert.equal(uploaded.url, `${DEFAULT_MEDIA_WORKER_URL}/v1/media/${key}`);
+  assert.equal(uploaded.url, `${TEST_MEDIA_WORKER_URL}/v1/media/${key}`);
 });
 
 test('resolves mixed R2 listing keys and legacy Supabase Storage paths without re-signing R2 objects', async () => {
@@ -126,11 +132,11 @@ test('resolves mixed R2 listing keys and legacy Supabase Storage paths without r
       signerCalls.push([...paths]);
       return new Map([[legacyPath, 'https://supabase.example.co/signed-legacy.webp']]);
     },
-    DEFAULT_MEDIA_WORKER_URL
+    TEST_MEDIA_WORKER_URL
   );
 
   assert.deepEqual(signerCalls, [[legacyPath]]);
-  assert.equal(resolved.get(r2Key), `${DEFAULT_MEDIA_WORKER_URL}/v1/media/${r2Key}`);
+  assert.equal(resolved.get(r2Key), `${TEST_MEDIA_WORKER_URL}/v1/media/${r2Key}`);
   assert.equal(resolved.get(legacyPath), 'https://supabase.example.co/signed-legacy.webp');
 });
 
@@ -185,7 +191,7 @@ test('inventory service persists R2 listing keys and rolls back R2 objects when 
         listingId: id,
         storagePath: row.storage_path,
         position: row.position ?? index,
-        signedUrl: `${DEFAULT_MEDIA_WORKER_URL}/v1/media/${row.storage_path}`,
+        signedUrl: `${TEST_MEDIA_WORKER_URL}/v1/media/${row.storage_path}`,
       })),
       createdAt: '2026-12-25T10:00:00.000Z',
       updatedAt: '2026-12-25T10:00:00.000Z',
@@ -313,8 +319,8 @@ test('seller listing service persists R2 listing keys and cleans up R2 objects o
         stock: 1,
         negotiable: true,
         deliveryOption: 'Pickup & Rider Delivery',
-        imageUrl: `${DEFAULT_MEDIA_WORKER_URL}/v1/media/${r2Key}`,
-        images: [`${DEFAULT_MEDIA_WORKER_URL}/v1/media/${r2Key}`],
+        imageUrl: `${TEST_MEDIA_WORKER_URL}/v1/media/${r2Key}`,
+        images: [`${TEST_MEDIA_WORKER_URL}/v1/media/${r2Key}`],
         popularity: 1,
         garmentArt: {
           silhouette: 'shirt',
@@ -341,7 +347,7 @@ test('seller listing service persists R2 listing keys and cleans up R2 objects o
         listingId: id,
         storagePath: row.storage_path,
         position: row.position ?? index,
-        signedUrl: `${DEFAULT_MEDIA_WORKER_URL}/v1/media/${row.storage_path}`,
+        signedUrl: `${TEST_MEDIA_WORKER_URL}/v1/media/${row.storage_path}`,
       })),
     }),
     insertListing: async (payload) => ({
@@ -447,9 +453,9 @@ test('removeListingMediaObjects deletes R2 listing keys through the Worker callb
 
 test('uploads avatar, saves canonical Worker avatar_url, and preserves custom R2 avatars across Firebase syncs', async () => {
   const avatarKey = `${UID_A}/avatars/${OBJ_UUID_1}.png`;
-  const avatarUrl = `${DEFAULT_MEDIA_WORKER_URL}/v1/media/${avatarKey}`;
+  const avatarUrl = `${TEST_MEDIA_WORKER_URL}/v1/media/${avatarKey}`;
 
-  const client = createMediaClient({
+  const client = createTestMediaClient({
     authProvider: {
       async getIdToken() {
         return 'firebase-token-avatar';
@@ -524,7 +530,7 @@ test('uploads avatar, saves canonical Worker avatar_url, and preserves custom R2
 
 test('uploads chat attachment to messages/ and sends captionless attachment message via Supabase service', async () => {
   const msgKey = `${UID_B}/messages/${CONV_A}/${OBJ_UUID_1}.jpg`;
-  const client = createMediaClient({
+  const client = createTestMediaClient({
     authProvider: {
       async getIdToken() {
         return 'buyer-token';
@@ -627,7 +633,7 @@ test('signs chat attachments with TTL caching, expiry buffer refresh, and cross-
   let currentNow = 1000;
   let signCalls = 0;
 
-  const client = createMediaClient({
+  const client = createTestMediaClient({
     authProvider: {
       async getIdToken() {
         return 'participant-token';
@@ -636,7 +642,7 @@ test('signs chat attachments with TTL caching, expiry buffer refresh, and cross-
     nowSeconds: () => currentNow,
     fetchFn: async (input, init) => {
       const url = String(input);
-      assert.equal(url, `${DEFAULT_MEDIA_WORKER_URL}/v1/media/sign`);
+      assert.equal(url, `${TEST_MEDIA_WORKER_URL}/v1/media/sign`);
       const body = JSON.parse(String(init?.body)) as { key: string; conversationId?: string };
       if (body.conversationId === CONV_B) {
         return jsonResponse(
@@ -648,7 +654,7 @@ test('signs chat attachments with TTL caching, expiry buffer refresh, and cross-
       return jsonResponse({
         key: msgKey,
         conversationId: CONV_A,
-        signedUrl: `${DEFAULT_MEDIA_WORKER_URL}/v1/media/signed/${signCalls}`,
+        signedUrl: `${TEST_MEDIA_WORKER_URL}/v1/media/signed/${signCalls}`,
         expiresAt: currentNow + 180,
       });
     },
@@ -657,7 +663,7 @@ test('signs chat attachments with TTL caching, expiry buffer refresh, and cross-
   // First call hits Worker
   const first = await client.signMessageAttachment(msgKey, { conversationId: CONV_A });
   assert.equal(signCalls, 1);
-  assert.equal(first.signedUrl, `${DEFAULT_MEDIA_WORKER_URL}/v1/media/signed/1`);
+  assert.equal(first.signedUrl, `${TEST_MEDIA_WORKER_URL}/v1/media/signed/1`);
 
   // Second call within TTL (well outside 30s buffer) uses cache
   currentNow = 1050;
@@ -669,7 +675,7 @@ test('signs chat attachments with TTL caching, expiry buffer refresh, and cross-
   currentNow = 1155;
   const refreshed = await client.signMessageAttachment(msgKey, { conversationId: CONV_A });
   assert.equal(signCalls, 2);
-  assert.equal(refreshed.signedUrl, `${DEFAULT_MEDIA_WORKER_URL}/v1/media/signed/2`);
+  assert.equal(refreshed.signedUrl, `${TEST_MEDIA_WORKER_URL}/v1/media/signed/2`);
 
   // Force refresh bypasses valid cache
   const forced = await client.signMessageAttachment(msgKey, {
@@ -677,7 +683,7 @@ test('signs chat attachments with TTL caching, expiry buffer refresh, and cross-
     forceRefresh: true,
   });
   assert.equal(signCalls, 3);
-  assert.equal(forced.signedUrl, `${DEFAULT_MEDIA_WORKER_URL}/v1/media/signed/3`);
+  assert.equal(forced.signedUrl, `${TEST_MEDIA_WORKER_URL}/v1/media/signed/3`);
 
   // Client-side cross-conversation mismatch fails before network
   await assert.rejects(
@@ -706,7 +712,7 @@ test('signs chat attachments with TTL caching, expiry buffer refresh, and cross-
 
 test('handles missing Firebase token, expired token refresh retry, and persistent 401 cleanly', async () => {
   let fetchCalled = false;
-  const unauthClient = createMediaClient({
+  const unauthClient = createTestMediaClient({
     authProvider: {
       async getIdToken() {
         return null;
@@ -732,7 +738,7 @@ test('handles missing Firebase token, expired token refresh retry, and persisten
   const tokenCalls: boolean[] = [];
   const authHeaders: string[] = [];
   const key = `${UID_A}/listings/${OBJ_UUID_1}.png`;
-  const refreshClient = createMediaClient({
+  const refreshClient = createTestMediaClient({
     authProvider: {
       async getIdToken(forceRefresh = false) {
         tokenCalls.push(forceRefresh);
@@ -755,7 +761,7 @@ test('handles missing Firebase token, expired token refresh retry, and persisten
   assert.deepEqual(authHeaders, ['Bearer stale-token', 'Bearer fresh-token']);
 
   let persistentCalls = 0;
-  const failingAuthClient = createMediaClient({
+  const failingAuthClient = createTestMediaClient({
     authProvider: {
       async getIdToken() {
         return 'still-invalid';
@@ -781,7 +787,7 @@ test('handles missing Firebase token, expired token refresh retry, and persisten
 
 test('validates file size (>5 MiB), empty files, and disallowed MIME types before upload', async () => {
   let fetchCalled = false;
-  const client = createMediaClient({
+  const client = createTestMediaClient({
     authProvider: {
       async getIdToken() {
         return 'valid-token';
@@ -820,7 +826,7 @@ test('deduplicates concurrent uploads of the same file, surfaces rate-limit erro
   let deleteCount = 0;
   const key = `${UID_A}/listings/${OBJ_UUID_1}.webp`;
 
-  const client = createMediaClient({
+  const client = createTestMediaClient({
     authProvider: {
       async getIdToken() {
         return 'token-123';
@@ -829,7 +835,7 @@ test('deduplicates concurrent uploads of the same file, surfaces rate-limit erro
     fetchFn: async (input, init) => {
       if (init?.method === 'DELETE') {
         deleteCount += 1;
-        assert.equal(String(input), `${DEFAULT_MEDIA_WORKER_URL}/v1/media/${key}`);
+        assert.equal(String(input), `${TEST_MEDIA_WORKER_URL}/v1/media/${key}`);
         if (deleteCount === 1) {
           return jsonResponse({ ok: true });
         }
@@ -853,7 +859,7 @@ test('deduplicates concurrent uploads of the same file, surfaces rate-limit erro
   assert.equal(await client.deleteMedia(key), true);
   assert.equal(await client.deleteMedia(key, { ignoreNotFound: true }), false);
 
-  const rateLimitedClient = createMediaClient({
+  const rateLimitedClient = createTestMediaClient({
     authProvider: {
       async getIdToken() {
         return 'token-123';
@@ -928,5 +934,17 @@ test('20261225062000 migration hardens listing_images RLS for R2 keys and listin
   assert.ok(planMatch, 'listing_images_r2_rls.test.sql must declare select plan(N)');
   const assertions = r2TestSql.match(/^\s*select (is|ok)\(/gm) ?? [];
   assert.equal(assertions.length, Number(planMatch[1]));
+});
+
+test('requires an explicit media Worker URL instead of falling back to production', () => {
+  assert.throws(
+    () => readMediaWorkerBaseUrl({}),
+    (err: unknown) => {
+      assert.ok(err instanceof MediaClientError);
+      assert.equal(err.status, 500);
+      assert.equal(err.code, 'media_worker_url_not_configured');
+      return true;
+    }
+  );
 });
 

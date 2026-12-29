@@ -617,11 +617,11 @@ export const HELP_FAQS: HelpFaqItem[] = [
   {
     id: 'faq-selling',
     category: 'Selling',
-    question: 'How do I list an item or respond to buyer offers?',
+    question: 'Can third-party sellers list items on THRIFTED?',
     answer:
-      'Tap SELL in the top bar or visit Seller Hub to publish an item with up to 5 photos, colour swatches, condition, and optional known defects. Incoming buyer offers can be accepted, countered, or declined directly from Seller Dashboard.',
-    relatedRoute: '/seller/dashboard',
-    relatedLabel: 'Open Seller Hub',
+      'Not right now. THRIFTED currently sells its own curated thrift inventory directly to customers with Cash on Delivery. Message our store from any listing if you have questions about fit, condition, or delivery.',
+    relatedRoute: '/messages',
+    relatedLabel: 'Message our store',
   },
   {
     id: 'faq-report',

@@ -8,6 +8,8 @@ import {
 } from '../data/mockData';
 import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 import { useMarketplace } from '../context/MarketplaceContext';
+import { useSellerAuthorization } from '../hooks/useSellerAuthorization';
+import { resolveSellerRouteDecision } from '../lib/supabase/seller';
 import {
   conditionGradeToDbCondition,
   resolveProductConditionGrade,
@@ -128,6 +130,11 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
     user,
   } = useMarketplace();
   const { user: firebaseUser, loading: authLoading, profile: firebaseProfile } = useFirebaseAuth();
+  const {
+    status: sellerStatus,
+    errorMessage: sellerAuthError,
+    refresh: refreshSellerAuth,
+  } = useSellerAuthorization();
   const { navigate } = useRouter();
 
   const existingProduct = editingProductId ? getProductById(editingProductId) : undefined;
@@ -295,18 +302,70 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
     );
   }
 
-  if (catalogSource === 'supabase' && !firebaseUser) {
-    const returnTarget = editingProductId
-      ? `/seller/edit/${encodeURIComponent(editingProductId)}`
-      : '/seller/add';
+  const returnTarget = editingProductId
+    ? `/seller/edit/${encodeURIComponent(editingProductId)}`
+    : '/seller/add';
+  const sellerDecision = resolveSellerRouteDecision({
+    authLoading,
+    user: firebaseUser,
+    sellerStatus,
+    errorMessage: sellerAuthError,
+    returnTarget,
+  });
+
+  if (sellerDecision.kind === 'loading') {
+    return (
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-16 text-center">
+        <p role="status" className="text-sm font-medium text-brand-muted">
+          Verifying store-management permissions…
+        </p>
+      </div>
+    );
+  }
+
+  if (sellerDecision.kind === 'redirect-login') {
     return (
       <div className="max-w-2xl mx-auto px-4 sm:px-6 py-14">
         <EmptyStateCard
           icon={Lock}
-          title="Sign in to publish listings"
-          description="Seller listings are linked to your verified account so you can edit stock, upload photos, and manage items across devices."
-          primaryAction={{ label: 'Sign in to continue', to: `/login?next=${encodeURIComponent(returnTarget)}` }}
+          title="Store inventory access"
+          description="Sign in with the authorised store account to publish or edit THRIFTED listings."
+          primaryAction={{ label: 'Sign in to continue', to: sellerDecision.target }}
           secondaryAction={{ label: 'Browse marketplace', to: '/shop' }}
+        />
+      </div>
+    );
+  }
+
+  if (sellerDecision.kind === 'error') {
+    return (
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-14 space-y-4">
+        <EmptyStateCard
+          icon={Lock}
+          tone="danger"
+          title="Permission check unavailable"
+          description={sellerDecision.message}
+          primaryAction={{ label: 'Browse marketplace', to: '/shop' }}
+        />
+        <div className="text-center">
+          <button type="button" onClick={refreshSellerAuth} className="ui-btn-secondary">
+            Retry verification
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (sellerDecision.kind === 'denied') {
+    return (
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-14">
+        <EmptyStateCard
+          icon={Lock}
+          tone="danger"
+          title="Store management restricted"
+          description="THRIFTED currently sells its own curated inventory. Public listing creation is disabled, and only the authorised store account can publish or edit items."
+          primaryAction={{ label: 'Browse marketplace', to: '/shop' }}
+          secondaryAction={{ label: 'Message our store', to: '/messages' }}
         />
       </div>
     );

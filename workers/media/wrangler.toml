@@ -6,7 +6,7 @@ keep_vars = true
 
 [vars]
 FIREBASE_PROJECT_ID = "thrifted-173b8"
-ALLOWED_ORIGINS = "https://thift-v2.vercel.app"
+ALLOWED_ORIGINS = "https://thift-v2.vercel.app, http://localhost:3000"
 MAX_UPLOAD_BYTES = "5242880"
 SIGNED_URL_TTL_SECONDS = "300"
 # Public Supabase project URL & publishable/anon key (NEVER a service_role key):

@@ -31,7 +31,9 @@ import { GHANA_LOCATIONS } from '../data/mockData';
 import { useAccessibility } from '../context/AccessibilityContext';
 import { useConsent } from '../context/ConsentContext';
 import { useMarketplace } from '../context/MarketplaceContext';
+import { useSellerAuthorization } from '../hooks/useSellerAuthorization';
 import { useTheme } from '../context/ThemeContext';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import { isValidGhanaPhone } from '../lib/format';
 import {
   extractR2MediaKeyFromUrl,
@@ -83,7 +85,17 @@ export function ProfilePage() {
     deleteAddress,
     setDefaultAddress,
   } = useMarketplace();
+  const { isAuthorizedSeller } = useSellerAuthorization();
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const deleteDialogRef = useRef<HTMLDivElement>(null);
+  const deleteCloseRef = useRef<HTMLButtonElement>(null);
+
+  useFocusTrap({
+    isOpen: deleteDialogOpen,
+    containerRef: deleteDialogRef,
+    initialFocusRef: deleteCloseRef,
+    onClose: () => setDeleteDialogOpen(false),
+  });
 
   const [name, setName] = useState('');
   const email = firebaseUser?.email ?? profile?.email ?? '';
@@ -324,13 +336,15 @@ export function ProfilePage() {
               <Handshake className="w-3.5 h-3.5 text-brand-green" aria-hidden="true" />
               My Offers
             </Link>
-            <Link
-              to="/seller/dashboard"
-              className="ui-btn-primary !px-3.5 !py-2 !text-xs"
-            >
-              <Store className="w-3.5 h-3.5" aria-hidden="true" />
-              Seller Hub
-            </Link>
+            {isAuthorizedSeller && (
+              <Link
+                to="/seller/dashboard"
+                className="ui-btn-primary !px-3.5 !py-2 !text-xs"
+              >
+                <Store className="w-3.5 h-3.5" aria-hidden="true" />
+                Store Hub
+              </Link>
+            )}
           </>
         }
       />
@@ -694,10 +708,10 @@ export function ProfilePage() {
                       key={preset}
                       type="button"
                       onClick={() => setAddrLabel(preset)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                      className={`min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-semibold border-[1.5px] cursor-pointer transition-colors ${
                         addrLabel === preset
-                          ? 'bg-brand-green text-white border-brand-green'
-                          : 'bg-brand-surface border-brand-border text-brand-ink hover:border-brand-green'
+                          ? 'bg-brand-green text-brand-primary-fg border-brand-border-strong'
+                          : 'bg-brand-surface border-brand-border text-brand-ink hover:border-brand-border-strong'
                       }`}
                     >
                       {preset}
@@ -800,7 +814,7 @@ export function ProfilePage() {
 
               <button
                 type="submit"
-                className="w-full min-h-[44px] py-2 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-xs font-semibold cursor-pointer"
+                className="ui-btn-primary w-full !text-xs"
               >
                 {editingAddressId ? 'Update address' : 'Save address'}
               </button>
@@ -997,10 +1011,10 @@ export function ProfilePage() {
                 onClick={() =>
                   updateNotificationPreferences({ offerUpdates: !notificationPrefs.offerUpdates })
                 }
-                className={`min-w-[52px] min-h-[32px] px-2.5 rounded-lg text-xs font-bold transition-colors cursor-pointer shrink-0 ${
+                className={`min-w-[52px] min-h-[36px] px-2.5 rounded-lg border-[1.5px] text-xs font-bold transition-colors cursor-pointer shrink-0 ${
                   notificationPrefs.offerUpdates
-                    ? 'bg-brand-green text-white'
-                    : 'bg-brand-stone border border-brand-border text-brand-ink'
+                    ? 'bg-brand-green text-brand-primary-fg border-brand-border-strong'
+                    : 'bg-brand-stone border-brand-border text-brand-ink'
                 }`}
               >
                 {notificationPrefs.offerUpdates ? 'ON' : 'OFF'}
@@ -1024,10 +1038,10 @@ export function ProfilePage() {
                     orderUpdates: !notificationPrefs.orderUpdates,
                   })
                 }
-                className={`min-w-[52px] min-h-[32px] px-2.5 rounded-lg text-xs font-bold transition-colors cursor-pointer shrink-0 ${
+                className={`min-w-[52px] min-h-[36px] px-2.5 rounded-lg border-[1.5px] text-xs font-bold transition-colors cursor-pointer shrink-0 ${
                   notificationPrefs.orderUpdates
-                    ? 'bg-brand-green text-white'
-                    : 'bg-brand-stone border border-brand-border text-brand-ink'
+                    ? 'bg-brand-green text-brand-primary-fg border-brand-border-strong'
+                    : 'bg-brand-stone border-brand-border text-brand-ink'
                 }`}
               >
                 {notificationPrefs.orderUpdates ? 'ON' : 'OFF'}
@@ -1051,10 +1065,10 @@ export function ProfilePage() {
                     marketingEmails: !notificationPrefs.marketingEmails,
                   })
                 }
-                className={`min-w-[52px] min-h-[32px] px-2.5 rounded-lg text-xs font-bold transition-colors cursor-pointer shrink-0 ${
+                className={`min-w-[52px] min-h-[36px] px-2.5 rounded-lg border-[1.5px] text-xs font-bold transition-colors cursor-pointer shrink-0 ${
                   notificationPrefs.marketingEmails
-                    ? 'bg-brand-green text-white'
-                    : 'bg-brand-stone border border-brand-border text-brand-ink'
+                    ? 'bg-brand-green text-brand-primary-fg border-brand-border-strong'
+                    : 'bg-brand-stone border-brand-border text-brand-ink'
                 }`}
               >
                 {notificationPrefs.marketingEmails ? 'ON' : 'OFF'}
@@ -1142,28 +1156,30 @@ export function ProfilePage() {
       {/* Delete Local Account Confirmation Dialog */}
       {deleteDialogOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="delete-account-title"
           onClick={() => setDeleteDialogOpen(false)}
         >
           <div
+            ref={deleteDialogRef}
             onClick={(e) => e.stopPropagation()}
-            className="bg-brand-surface w-full max-w-md rounded-2xl border border-brand-border shadow-xl overflow-hidden"
+            className="bg-brand-surface w-full max-w-md rounded-xl border-[1.5px] border-brand-border-strong shadow-[var(--th-shadow-md)] overflow-hidden"
           >
-            <div className="px-5 py-4 border-b border-brand-border flex items-center justify-between gap-3">
+            <div className="px-5 py-4 border-b-[1.5px] border-brand-border bg-brand-surface-alt flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-brand-danger" aria-hidden="true" />
+                <AlertTriangle className="w-4 h-4 text-brand-terracotta" aria-hidden="true" />
                 <h3 id="delete-account-title" className="font-display font-bold text-base text-brand-ink">
                   Delete account &amp; local data?
                 </h3>
               </div>
               <button
+                ref={deleteCloseRef}
                 type="button"
                 onClick={() => setDeleteDialogOpen(false)}
                 aria-label="Close delete confirmation"
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-brand-muted hover:text-brand-ink hover:bg-brand-cream cursor-pointer"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-[0.625rem] text-brand-muted hover:text-brand-ink hover:bg-brand-cream cursor-pointer transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1172,14 +1188,14 @@ export function ProfilePage() {
               <p className="text-sm text-brand-muted leading-relaxed">
                 This will sign you out and remove your local profile, saved addresses, cart, wishlist, and notification preferences from this browser.
               </p>
-              <p className="text-xs text-brand-muted rounded-lg bg-brand-cream border border-brand-border p-3 leading-relaxed">
+              <p className="text-xs text-brand-muted rounded-lg bg-brand-surface-alt border border-brand-border p-3 leading-relaxed">
                 Completed transaction logs, dispute records, or fraud-prevention records may be retained where required for accounting and safety compliance.
               </p>
               <div className="flex gap-2.5 pt-1">
                 <button
                   type="button"
                   onClick={() => setDeleteDialogOpen(false)}
-                  className="flex-1 min-h-[44px] py-2.5 rounded-lg border border-brand-border text-sm font-semibold text-brand-ink hover:bg-brand-cream cursor-pointer"
+                  className="ui-btn-secondary flex-1"
                 >
                   Cancel
                 </button>
@@ -1189,7 +1205,7 @@ export function ProfilePage() {
                     deleteLocalProfileData();
                     setDeleteDialogOpen(false);
                   }}
-                  className="flex-1 min-h-[44px] py-2.5 rounded-lg bg-brand-danger hover:opacity-95 text-white text-sm font-semibold cursor-pointer"
+                  className="flex-1 min-h-[44px] py-2.5 rounded-[0.625rem] border-[1.5px] border-brand-border-strong bg-brand-terracotta-surface hover:bg-[var(--th-accent-terracotta-surface-hover)] text-brand-terracotta-surface-fg text-sm font-bold shadow-[var(--th-shadow-sm)] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-[background-color,transform,box-shadow] duration-150 cursor-pointer"
                 >
                   Confirm deletion
                 </button>

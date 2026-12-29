@@ -1,7 +1,5 @@
 import { getFirebaseAuth } from '../firebase/client';
 
-export const DEFAULT_MEDIA_WORKER_URL =
-  'https://thrifted-media.mensahdenzel285.workers.dev';
 export const MAX_MEDIA_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MiB — matches Cloudflare Worker limit
 export const ALLOWED_MEDIA_MIME_TYPES = [
   'image/jpeg',
@@ -73,14 +71,23 @@ function readRuntimeEnv(): MediaWorkerEnvironment {
   if (metaEnv && typeof metaEnv === 'object') {
     return metaEnv;
   }
-  return {};
+  const processEnv = (
+    globalThis as { process?: { env?: MediaWorkerEnvironment } }
+  ).process?.env;
+  return processEnv ?? {};
 }
 
 export function readMediaWorkerBaseUrl(
   env: MediaWorkerEnvironment = readRuntimeEnv()
 ): string {
-  const raw = env.VITE_MEDIA_WORKER_URL?.trim();
-  const candidate = raw && raw.length > 0 ? raw : DEFAULT_MEDIA_WORKER_URL;
+  const candidate = env.VITE_MEDIA_WORKER_URL?.trim();
+  if (!candidate) {
+    throw new MediaClientError(
+      500,
+      'media_worker_url_not_configured',
+      'Media Worker URL is not configured. Set VITE_MEDIA_WORKER_URL for the target environment.'
+    );
+  }
 
   let parsed: URL;
   try {
@@ -177,16 +184,13 @@ export function isPublicR2Purpose(purpose: MediaPurpose): boolean {
  * Resolves a public Worker URL (`https://.../v1/media/<key>`) for non-private
  * R2 purposes (`listings`, `avatars`). Never builds public URLs for `messages/`.
  */
-export function buildPublicMediaUrl(
-  key: string,
-  baseUrl: string = readMediaWorkerBaseUrl()
-): string | null {
+export function buildPublicMediaUrl(key: string, baseUrl?: string): string | null {
   const trimmed = key.trim();
   const standardMatch = STANDARD_KEY_REGEX.exec(trimmed);
   if (!standardMatch) return null;
   const purpose = standardMatch[2] as MediaPurpose;
   if (!isPublicR2Purpose(purpose)) return null;
-  const cleanBase = baseUrl.replace(/\/+$/, '');
+  const cleanBase = (baseUrl ?? readMediaWorkerBaseUrl()).replace(/\/+$/, '');
   return `${cleanBase}/v1/media/${trimmed}`;
 }
 

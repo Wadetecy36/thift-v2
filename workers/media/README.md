@@ -27,6 +27,8 @@ Private Cloudflare R2 (`MEDIA_BUCKET`) media upload, public-via-Worker listing/a
 
 ## Setup & Deployment
 
+**Production changes require separate explicit authorization.** The commands below are documented for a future approved deployment; do not deploy or create R2 buckets without authorization.
+
 1. **Install Worker dependencies** (isolated inside `workers/media/`):
 
    ```bash
@@ -34,7 +36,7 @@ Private Cloudflare R2 (`MEDIA_BUCKET`) media upload, public-via-Worker listing/a
    npm install
    ```
 
-2. **Create private R2 buckets & confirm public access is off**:
+2. **Create private R2 buckets & confirm public access is off** (approved environment only):
 
    ```bash
    npx wrangler r2 bucket create thrifted-media
@@ -57,11 +59,29 @@ Private Cloudflare R2 (`MEDIA_BUCKET`) media upload, public-via-Worker listing/a
 
    ```bash
    npm run typecheck
-   npm test
+   npm run test
    ```
 
-5. **Deploy the Worker**:
+   `npm test` intentionally runs `tsx --test tests/*.test.ts`; invoking bare `bun test` bypasses this Worker test setup.
+
+5. **Deploy the Worker** (only after explicit approval for the approved environment):
 
    ```bash
    npm run deploy
    ```
+
+The frontend requires an explicit `VITE_MEDIA_WORKER_URL` and has no production Worker URL fallback. For local development, the configured Worker URL may be `http://localhost:<port>`; non-local URLs must use HTTPS.
+
+## Staging isolation
+
+Use `wrangler.staging.toml` for staging only. It defines a distinct Worker name (`thrifted-media-staging`) and separate R2 buckets (`thrifted-media-staging` and `thrifted-media-staging-preview`), and it must not contain production origins, buckets, Supabase refs, or secrets.
+
+Before filling `wrangler.staging.toml`, create the staging Supabase project and independently verify its ref and origin. Then set staging-only Worker secrets outside git:
+
+```bash
+cd workers/media
+wrangler secret put MEDIA_SIGNING_SECRET -c wrangler.staging.toml
+wrangler secret put SUPABASE_PUBLISHABLE_KEY -c wrangler.staging.toml
+```
+
+Staging dev/deploy scripts invoke the repository guard and fail until the linked project matches the verified staging ref and no placeholders remain. Never reuse production Worker secrets or production R2 buckets for staging. The frontend must set `VITE_MEDIA_WORKER_URL` explicitly to the staging Worker URL; there is no production fallback. See `docs/STAGING_SETUP.md`.

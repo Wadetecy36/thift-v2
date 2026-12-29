@@ -128,7 +128,7 @@ export function OrdersPage() {
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Search reference or item..."
             aria-label="Search orders"
-            className="w-full min-h-[44px] sm:min-h-0 pl-9 pr-3 py-2 rounded-lg border border-brand-border bg-brand-surface text-base sm:text-xs text-brand-ink placeholder:text-brand-muted focus:outline-none focus:border-brand-green"
+            className="w-full min-h-[44px] sm:min-h-0 pl-9 pr-3 py-2 rounded-lg border-2 border-brand-border bg-brand-surface text-base sm:text-xs text-brand-ink placeholder:text-brand-muted focus-visible:border-brand-border-strong"
           />
         </div>
       </div>
@@ -216,7 +216,7 @@ export function OrdersPage() {
                           key={step.status}
                           className={`rounded-lg border px-2.5 py-2 flex items-center gap-2 text-xs ${
                             reached
-                              ? 'border-brand-green/40 bg-brand-green-soft/60 text-brand-green-dark dark:text-[#6EE7B7] font-semibold'
+                              ? 'border-brand-green/40 bg-brand-green-soft/60 text-brand-primary-soft-ink font-semibold'
                               : 'border-brand-border bg-brand-cream/40 text-brand-muted'
                           }`}
                         >
@@ -365,7 +365,7 @@ export function OrdersPage() {
                         <button
                           type="button"
                           onClick={() => advanceOrderStatus(order.reference)}
-                          className="min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1.5 rounded-lg border border-brand-green bg-brand-green-soft/60 hover:bg-brand-green-soft text-brand-green-dark dark:text-[#6EE7B7] font-semibold cursor-pointer transition-colors"
+                          className="min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1.5 rounded-lg border-2 border-brand-green bg-brand-green-soft/60 hover:bg-brand-green-soft text-brand-primary-soft-ink font-semibold cursor-pointer transition-colors"
                         >
                           {nextActionLabel}
                         </button>

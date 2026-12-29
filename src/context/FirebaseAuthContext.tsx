@@ -5,6 +5,7 @@ import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
   sendEmailVerification,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -29,6 +30,7 @@ interface FirebaseAuthContextValue {
   saveProfile: (updates: EditableUserProfile) => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   registerWithEmail: (name: string, email: string, password: string) => Promise<void>;
+  requestPasswordReset: (email: string) => Promise<void>;
   signInWithGoogle: () => Promise<void>;
   refreshIdToken: () => Promise<string | null>;
   signOut: () => Promise<void>;
@@ -64,7 +66,7 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
       logMessagingDiagnostic('firebase.auth.unavailable', {
         errorName: error instanceof Error ? error.name : 'unknown',
       });
-      console.warn('[THRIFTED] Firebase Auth unavailable — running in guest/demo mode.', error);
+      console.warn('[THRIFTED] Firebase Auth unavailable — continuing without sign-in.', error);
       setUser(null);
       setLoading(false);
       return undefined;
@@ -126,6 +128,10 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
     await credential.user.getIdToken(true);
   }, []);
 
+  const requestPasswordReset = useCallback(async (email: string) => {
+    await sendPasswordResetEmail(getFirebaseAuth(), email.trim());
+  }, []);
+
   const signInWithGoogle = useCallback(async () => {
     const credential = await signInWithPopup(getFirebaseAuth(), new GoogleAuthProvider());
     await credential.user.getIdToken(true);
@@ -151,6 +157,7 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
       saveProfile,
       signInWithEmail,
       registerWithEmail,
+      requestPasswordReset,
       signInWithGoogle,
       refreshIdToken,
       signOut: signOutUser,
@@ -165,6 +172,7 @@ export function FirebaseAuthProvider({ children }: { children: React.ReactNode }
       saveProfile,
       signInWithEmail,
       registerWithEmail,
+      requestPasswordReset,
       signInWithGoogle,
       refreshIdToken,
       signOutUser,

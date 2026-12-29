@@ -29,21 +29,28 @@ function readStoredPreference(): ThemePreference {
   } catch {
     // Ignore storage read errors in restricted contexts
   }
+  try {
+    const match = document.cookie.match(/(?:^|; )thrifted-theme=(light|dark)/);
+    if (match) return match[1] as ThemePreference;
+  } catch {
+    // Ignore cookie read errors
+  }
   return 'system';
 }
 
 function applyThemeToDocument(resolved: ResolvedTheme) {
   const root = document.documentElement;
-  if (resolved === 'dark') {
-    root.classList.add('dark');
-    root.style.colorScheme = 'dark';
-  } else {
-    root.classList.remove('dark');
-    root.style.colorScheme = 'light';
+  root.classList.toggle('dark', resolved === 'dark');
+  root.dataset.theme = resolved;
+  root.style.colorScheme = resolved;
+  try {
+    document.cookie = `thrifted-theme=${resolved}; path=/; max-age=31536000; samesite=lax`;
+  } catch {
+    // Ignore cookie write errors
   }
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute('content', resolved === 'dark' ? '#15120F' : '#1A2F24');
+    meta.setAttribute('content', resolved === 'dark' ? '#14110E' : '#FBF6EA');
   }
 }
 

@@ -1,4 +1,5 @@
-project_id = "fatpbzvkmqamfuemrcrc"
+# Local-only identifier. Do not store a hosted project ref here or in default scripts.
+project_id = "thrifted-local"
 
 [api]
 enabled = true

@@ -10,9 +10,10 @@ interface SqlResult {
 }
 
 function getDatabaseConnection() {
+  const configuredUrl = process.env.THRIFTED_TEST_DATABASE_URL;
   return getLocalSupabaseDatabaseConnection(
-    process.env.THRIFTED_TEST_DATABASE_URL ??
-      'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
+    configuredUrl ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres',
+    { allowAlternateLocalPort: Boolean(configuredUrl) }
   );
 }
 

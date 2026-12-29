@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ArrowRight, Check, Clock, Handshake, RefreshCw, ShoppingBag, X } from 'lucide-react';
 import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 import { useMarketplace } from '../context/MarketplaceContext';
+import { useSellerAuthorization } from '../hooks/useSellerAuthorization';
 import { formatCedi, formatRelativeDate } from '../lib/format';
 import { getOfferTurnDescriptor } from '../lib/marketplaceRules';
 import { Link, useRouter } from '../lib/router';
@@ -27,6 +28,7 @@ export function OffersPage() {
     pendingSellerOffersCount,
   } = useMarketplace();
   const { user: firebaseUser, loading: authLoading } = useFirebaseAuth();
+  const { isAuthorizedSeller } = useSellerAuthorization();
   const { navigate } = useRouter();
 
   const [counterDrafts, setCounterDrafts] = useState<Record<string, { amount: string; message: string }>>({});
@@ -124,17 +126,19 @@ export function OffersPage() {
                 Sync
               </button>
             )}
-            <Link
-              to="/seller/dashboard"
-              className="ui-btn-secondary min-h-[40px] px-3.5 py-2 text-xs"
-            >
-              <span>Seller Incoming Offers</span>
-              {pendingSellerOffersCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded bg-brand-green text-white text-[11px] tabular-nums">
-                  {pendingSellerOffersCount}
-                </span>
-              )}
-            </Link>
+            {isAuthorizedSeller && (
+              <Link
+                to="/seller/dashboard"
+                className="ui-btn-secondary min-h-[40px] px-3.5 py-2 text-xs"
+              >
+                <span>Store Incoming Offers</span>
+                {pendingSellerOffersCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded bg-brand-green text-white text-[11px] tabular-nums">
+                    {pendingSellerOffersCount}
+                  </span>
+                )}
+              </Link>
+            )}
           </>
         }
       />

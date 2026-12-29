@@ -124,6 +124,20 @@ test('checkout concurrency test rejects remote and unrecognized database URLs', 
     () => getLocalSupabaseDatabaseConnection('postgresql://postgres:secret@localhost:5432/postgres'),
     /Refusing database writes/
   );
+  assert.throws(
+    () =>
+      getLocalSupabaseDatabaseConnection(
+        'postgresql://postgres:secret@localhost:55322/postgres'
+      ),
+    /Refusing database writes/
+  );
+  assert.equal(
+    getLocalSupabaseDatabaseConnection(
+      'postgresql://postgres:secret@localhost:55322/postgres',
+      { allowAlternateLocalPort: true }
+    ).port,
+    '55322'
+  );
   assert.equal(
     getLocalSupabaseDatabaseConnection().host,
     '127.0.0.1'

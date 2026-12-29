@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BarChart3,
@@ -28,6 +28,7 @@ import { AdminOrdersPanel } from './SupabaseOrdersPages';
 import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { useTheme } from '../context/ThemeContext';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import {
   computeInventorySummaryMetrics,
   formatPesewasAsGhs,
@@ -167,6 +168,15 @@ export function AdminDashboardPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [checkAttempt, setCheckAttempt] = useState(0);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const mobileDrawerRef = useRef<HTMLElement>(null);
+  const mobileDrawerCloseRef = useRef<HTMLButtonElement>(null);
+
+  useFocusTrap({
+    isOpen: mobileNavOpen,
+    containerRef: mobileDrawerRef,
+    initialFocusRef: mobileDrawerCloseRef,
+    onClose: () => setMobileNavOpen(false),
+  });
 
   // Live Supabase inventory & categories state
   const [categories, setCategories] = useState<DbCategory[]>([]);
@@ -442,7 +452,7 @@ export function AdminDashboardPage() {
           </div>
           <Link
             to={decision.target}
-            className="inline-flex items-center justify-center min-h-[44px] px-5 py-2.5 rounded-xl bg-brand-green text-white text-sm font-semibold hover:bg-brand-green-dark transition-colors"
+            className="ui-btn-primary"
           >
             Continue to sign in
           </Link>
@@ -483,7 +493,7 @@ export function AdminDashboardPage() {
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <Link
               to="/"
-              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl bg-brand-green text-white text-sm font-semibold hover:bg-brand-green-dark transition-colors"
+              className="ui-btn-primary"
             >
               <ArrowLeft className="w-4 h-4" aria-hidden="true" />
               Return to storefront
@@ -525,7 +535,7 @@ export function AdminDashboardPage() {
             <button
               type="button"
               onClick={handleRetry}
-              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl bg-brand-green text-white text-sm font-semibold hover:bg-brand-green-dark transition-colors cursor-pointer"
+              className="ui-btn-primary"
             >
               <RefreshCw className="w-4 h-4" aria-hidden="true" />
               Retry verification
@@ -551,13 +561,13 @@ export function AdminDashboardPage() {
       {/* Desktop Sidebar */}
       <aside
         aria-label="Admin navigation"
-        className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-[#1A2F24] dark:bg-[#0F1913] text-[#FAF5EC] border-r border-white/10"
+        className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-brand-inverse text-brand-inverse-fg border-r-[1.5px] border-brand-border-strong/20"
       >
-        <div className="px-5 py-5 border-b border-white/10 flex items-center justify-between">
-          <Link to="/" ariaLabel="THRIFTED storefront home" className="focus:outline-none">
+        <div className="px-5 py-5 border-b border-brand-inverse-fg/15 flex items-center justify-between">
+          <Link to="/" ariaLabel="THRIFTED storefront home">
             <BrandLogo size="sm" tone="light" />
           </Link>
-          <span className="text-[11px] font-mono uppercase tracking-wider px-2 py-0.5 rounded bg-brand-yellow text-[#181424] font-bold">
+          <span className="text-[11px] font-mono uppercase tracking-wider px-2 py-0.5 rounded border border-brand-border-strong bg-brand-mustard text-brand-mustard-fg font-bold">
             Admin
           </span>
         </div>
@@ -572,10 +582,10 @@ export function AdminDashboardPage() {
                 type="button"
                 onClick={() => handleSelectSection(item.id)}
                 aria-current={isActive ? 'page' : undefined}
-                className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer min-h-[44px] ${
+                className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer min-h-[44px] ${
                   isActive
-                    ? 'bg-[#FFFDF8] text-[#1A2F24] font-bold shadow-sm'
-                    : 'text-[#FAF5EC]/80 hover:text-white hover:bg-white/10'
+                    ? 'bg-brand-surface text-brand-ink border-[1.5px] border-brand-border-strong font-bold shadow-[var(--th-shadow-sm)]'
+                    : 'text-brand-inverse-fg/80 hover:text-brand-inverse-fg hover:bg-brand-inverse-fg/10'
                 }`}
               >
                 <span className="flex items-center gap-3">
@@ -586,8 +596,8 @@ export function AdminDashboardPage() {
                   <span
                     className={`text-[11px] font-mono px-1.5 py-0.5 rounded ${
                       isActive
-                        ? 'bg-brand-green-soft text-brand-green-dark'
-                        : 'bg-white/15 text-white'
+                        ? 'bg-brand-green-soft text-brand-primary-soft-ink'
+                        : 'bg-brand-inverse-fg/15 text-brand-inverse-fg'
                     }`}
                   >
                     {metrics.totalListings}
@@ -598,20 +608,20 @@ export function AdminDashboardPage() {
           })}
         </nav>
 
-        <div className="p-4 border-t border-white/10 space-y-3">
-          <div className="rounded-xl bg-white/10 px-3 py-2.5 text-xs space-y-1">
-            <div className="flex items-center gap-1.5 text-brand-yellow font-semibold">
+        <div className="p-4 border-t border-brand-inverse-fg/15 space-y-3">
+          <div className="rounded-lg bg-brand-inverse-fg/10 px-3 py-2.5 text-xs space-y-1">
+            <div className="flex items-center gap-1.5 text-brand-mustard font-semibold">
               <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>{roleLabel}</span>
             </div>
-            <div className="font-mono text-[11px] text-white/75 truncate" title={user?.uid}>
+            <div className="font-mono text-[11px] text-brand-inverse-fg/75 truncate" title={user?.uid}>
               {user?.uid}
             </div>
           </div>
           <div className="flex flex-col gap-1.5">
             <Link
               to="/"
-              className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-white/80 hover:text-white hover:bg-white/10 transition-colors min-h-[38px]"
+              className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-brand-inverse-fg/80 hover:text-brand-inverse-fg hover:bg-brand-inverse-fg/10 transition-colors min-h-[38px]"
             >
               <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
               Back to storefront
@@ -619,7 +629,7 @@ export function AdminDashboardPage() {
             <button
               type="button"
               onClick={handleSignOut}
-              className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer min-h-[38px] text-left"
+              className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-brand-inverse-fg/80 hover:text-brand-inverse-fg hover:bg-brand-inverse-fg/10 transition-colors cursor-pointer min-h-[38px] text-left"
             >
               <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
               Sign out
@@ -632,26 +642,30 @@ export function AdminDashboardPage() {
       {mobileNavOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-brand-ink/50"
+            className="fixed inset-0 bg-black/60"
             onClick={() => setMobileNavOpen(false)}
             aria-hidden="true"
           />
           <aside
+            ref={mobileDrawerRef}
+            role="dialog"
+            aria-modal="true"
             aria-label="Mobile admin navigation"
-            className="relative w-72 max-w-[85vw] bg-[#1A2F24] dark:bg-[#0F1913] text-[#FAF5EC] flex flex-col shadow-xl"
+            className="relative w-72 max-w-[85vw] bg-brand-inverse text-brand-inverse-fg border-r-[1.5px] border-brand-border-strong flex flex-col"
           >
-            <div className="px-4 py-4 border-b border-white/10 flex items-center justify-between">
+            <div className="px-4 py-4 border-b border-brand-inverse-fg/15 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <BrandLogo size="sm" tone="light" />
-                <span className="text-[11px] font-mono uppercase tracking-wider px-2 py-0.5 rounded bg-brand-yellow text-[#181424] font-bold">
+                <span className="text-[11px] font-mono uppercase tracking-wider px-2 py-0.5 rounded border border-brand-border-strong bg-brand-mustard text-brand-mustard-fg font-bold">
                   Admin
                 </span>
               </div>
               <button
+                ref={mobileDrawerCloseRef}
                 type="button"
                 onClick={() => setMobileNavOpen(false)}
                 aria-label="Close navigation menu"
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-white/80 hover:text-white hover:bg-white/10 cursor-pointer"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-brand-inverse-fg/80 hover:text-brand-inverse-fg hover:bg-brand-inverse-fg/10 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -666,10 +680,10 @@ export function AdminDashboardPage() {
                     type="button"
                     onClick={() => handleSelectSection(item.id)}
                     aria-current={isActive ? 'page' : undefined}
-                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer min-h-[44px] ${
+                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer min-h-[44px] ${
                       isActive
-                        ? 'bg-white text-brand-green-dark font-semibold'
-                        : 'text-white/80 hover:text-white hover:bg-white/10'
+                        ? 'bg-brand-surface text-brand-ink border-[1.5px] border-brand-border-strong font-bold'
+                        : 'text-brand-inverse-fg/80 hover:text-brand-inverse-fg hover:bg-brand-inverse-fg/10'
                     }`}
                   >
                     <Icon className="w-4 h-4 shrink-0" aria-hidden={true} />
@@ -678,10 +692,10 @@ export function AdminDashboardPage() {
                 );
               })}
             </nav>
-            <div className="p-4 border-t border-white/10 space-y-2">
+            <div className="p-4 border-t border-brand-inverse-fg/15 space-y-2">
               <Link
                 to="/"
-                className="flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm text-white/85 hover:bg-white/10 min-h-[44px]"
+                className="flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm text-brand-inverse-fg/85 hover:bg-brand-inverse-fg/10 min-h-[44px]"
               >
                 <ArrowLeft className="w-4 h-4" aria-hidden="true" />
                 Back to storefront
@@ -689,7 +703,7 @@ export function AdminDashboardPage() {
               <button
                 type="button"
                 onClick={handleSignOut}
-                className="w-full flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm text-white/85 hover:bg-white/10 cursor-pointer min-h-[44px] text-left"
+                className="w-full flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm text-brand-inverse-fg/85 hover:bg-brand-inverse-fg/10 cursor-pointer min-h-[44px] text-left"
               >
                 <LogOut className="w-4 h-4" aria-hidden="true" />
                 Sign out
@@ -744,13 +758,13 @@ export function AdminDashboardPage() {
               <button
                 type="button"
                 onClick={handleStartCreateProduct}
-                className="hidden sm:inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg bg-brand-green text-white text-xs font-semibold hover:bg-brand-green-dark transition-colors cursor-pointer"
+                className="hidden sm:inline-flex ui-btn-primary !min-h-[40px] !px-3.5 !py-0 !text-xs"
               >
                 <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                 Add product
               </button>
             )}
-            <span className="hidden md:inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-brand-green-soft text-brand-green-dark dark:text-[#A9D5BE]">
+            <span className="hidden md:inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-brand-green-soft text-brand-primary-soft-ink border border-brand-green/30">
               <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
               {roleLabel}
             </span>
@@ -894,7 +908,7 @@ export function AdminDashboardPage() {
                     <button
                       type="button"
                       onClick={handleStartCreateProduct}
-                      className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-xs font-semibold cursor-pointer transition-colors"
+                      className="ui-btn-primary !min-h-[36px] !px-3 !py-1.5 !text-xs"
                     >
                       <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                       Add product

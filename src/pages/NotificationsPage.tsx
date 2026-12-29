@@ -186,8 +186,8 @@ export function NotificationsPage() {
 
           {notifications.length > 0 && (
             confirmClearAll ? (
-              <div className="inline-flex items-center gap-1.5 rounded-xl border border-[#FCA5A5] dark:border-[#7F1D1D] bg-[#FEF2F2] dark:bg-[#3B1219] px-2.5 py-1">
-                <span className="text-xs font-semibold text-[#B91C1C] dark:text-[#FCA5A5]">
+              <div className="inline-flex items-center gap-1.5 rounded-xl border-2 border-brand-terracotta/50 bg-[var(--th-accent-terracotta-soft)] px-2.5 py-1">
+                <span className="text-xs font-semibold text-[var(--th-accent-terracotta-soft-ink)]">
                   Clear all?
                 </span>
                 <button
@@ -196,7 +196,7 @@ export function NotificationsPage() {
                     setConfirmClearAll(false);
                     void runAction('clearAll', () => clearNotifications(false));
                   }}
-                  className="min-h-[30px] px-2.5 rounded-lg bg-[#DC2626] text-white text-xs font-bold hover:bg-[#B91C1C] cursor-pointer"
+                  className="min-h-[30px] px-2.5 rounded-lg bg-brand-terracotta text-brand-terracotta-fg text-xs font-bold hover:opacity-90 cursor-pointer"
                 >
                   Confirm
                 </button>
@@ -213,7 +213,7 @@ export function NotificationsPage() {
                 type="button"
                 onClick={() => setConfirmClearAll(true)}
                 disabled={busyAction !== null}
-                className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl border border-brand-border bg-brand-surface text-xs font-semibold text-[#BE123C] dark:text-[#FB7185] hover:bg-[#FFE4E6]/40 dark:hover:bg-[#3F1624]/40 transition-colors cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl border-2 border-brand-border bg-brand-surface text-xs font-semibold text-brand-terracotta hover:bg-[var(--th-accent-terracotta-soft)] transition-colors cursor-pointer disabled:opacity-50"
               >
                 <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                 Clear all
@@ -225,7 +225,7 @@ export function NotificationsPage() {
 
       {/* Fallback / Error Banners */}
       {showFallbackNotice && (
-        <div className="rounded-xl border border-[#FCD34D]/60 bg-[#FEF3C7]/70 dark:bg-[#3A2D0B]/70 px-4 py-3 flex items-center gap-2.5 text-xs text-[#92400E] dark:text-[#FDE68A]">
+        <div className="rounded-xl border-2 border-[var(--th-status-warning-border)] bg-[var(--th-status-warning-bg)] px-4 py-3 flex items-center gap-2.5 text-xs font-medium text-[var(--th-status-warning-ink)]">
           <WifiOff className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>
             Live push updates are temporarily unavailable. THRIFTED is checking automatically in the
@@ -237,13 +237,13 @@ export function NotificationsPage() {
       {notificationsError && (
         <div
           role="alert"
-          className="rounded-xl border border-[#FCA5A5] dark:border-[#7F1D1D] bg-[#FEF2F2] dark:bg-[#3B1219] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-[#B91C1C] dark:text-[#FCA5A5]"
+          className="rounded-xl border-2 border-brand-terracotta/50 bg-[var(--th-accent-terracotta-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs font-medium text-[var(--th-accent-terracotta-soft-ink)]"
         >
           <span>{notificationsError}</span>
           <button
             type="button"
             onClick={() => void refreshNotifications()}
-            className="px-3 py-1.5 rounded-lg bg-brand-surface border border-brand-border text-brand-ink font-semibold hover:bg-brand-cream cursor-pointer"
+            className="px-3 py-1.5 rounded-lg bg-brand-surface border-2 border-brand-border text-brand-ink font-semibold hover:bg-brand-cream cursor-pointer"
           >
             Try again
           </button>
@@ -254,7 +254,7 @@ export function NotificationsPage() {
       <div
         role="tablist"
         aria-label="Filter notifications"
-        className="flex flex-wrap items-center gap-2 border-b border-brand-border pb-3"
+        className="flex flex-wrap items-center gap-2 border-b-2 border-brand-border pb-3"
       >
         {filterTabs.map((tab) => {
           const active = filter === tab.id;
@@ -267,8 +267,8 @@ export function NotificationsPage() {
               onClick={() => setFilter(tab.id)}
               className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                 active
-                  ? 'bg-brand-green text-white dark:text-[#071D15]'
-                  : 'bg-brand-surface border border-brand-border text-brand-muted hover:text-brand-ink hover:bg-brand-cream'
+                  ? 'bg-brand-green text-brand-primary-fg border-2 border-brand-border-strong'
+                  : 'bg-brand-surface border-2 border-brand-border text-brand-muted hover:text-brand-ink hover:bg-brand-cream'
               }`}
             >
               {tab.label}
@@ -371,7 +371,7 @@ export function NotificationsPage() {
                       onClick={() => void deleteNotification(item.id)}
                       aria-label={`Delete notification "${item.title}"`}
                       title="Delete notification"
-                      className="min-h-[36px] w-9 rounded-lg border border-brand-border bg-brand-surface hover:border-[#FB7185] hover:text-[#BE123C] dark:hover:text-[#FB7185] inline-flex items-center justify-center text-brand-muted transition-colors cursor-pointer"
+                      className="min-h-[36px] w-9 rounded-lg border-2 border-brand-border bg-brand-surface hover:border-brand-terracotta hover:text-brand-terracotta inline-flex items-center justify-center text-brand-muted transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>

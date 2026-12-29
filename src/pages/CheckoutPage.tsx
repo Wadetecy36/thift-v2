@@ -401,7 +401,7 @@ export function CheckoutPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label htmlFor="chk-name" className="block text-xs font-semibold text-brand-ink mb-1">
+                <label htmlFor="chk-name" className="ui-label">
                   Full name *
                 </label>
                 <input
@@ -411,17 +411,17 @@ export function CheckoutPage() {
                   onChange={(e) => setCustomerName(e.target.value)}
                   aria-invalid={Boolean(errors.customerName)}
                   placeholder="e.g. Akua Mensah"
-                  className="w-full min-h-[44px] rounded-lg border border-brand-border bg-brand-cream px-3 py-2.5 text-base sm:text-sm text-brand-ink"
+                  className="ui-input"
                 />
                 {errors.customerName && (
-                  <p role="alert" className="text-xs text-brand-danger mt-1">
+                  <p role="alert" className="text-xs font-medium text-brand-terracotta mt-1">
                     {errors.customerName}
                   </p>
                 )}
               </div>
 
               <div>
-                <label htmlFor="chk-phone" className="block text-xs font-semibold text-brand-ink mb-1">
+                <label htmlFor="chk-phone" className="ui-label">
                   Mobile number *
                 </label>
                 <input
@@ -431,10 +431,10 @@ export function CheckoutPage() {
                   onChange={(e) => setPhone(e.target.value)}
                   aria-invalid={Boolean(errors.phone)}
                   placeholder="e.g. 024 123 4567"
-                  className="w-full min-h-[44px] rounded-lg border border-brand-border bg-brand-cream px-3 py-2.5 text-base sm:text-sm text-brand-ink tabular-nums"
+                  className="ui-input tabular-nums"
                 />
                 {errors.phone && (
-                  <p role="alert" className="text-xs text-brand-danger mt-1">
+                  <p role="alert" className="text-xs font-medium text-brand-terracotta mt-1">
                     {errors.phone}
                   </p>
                 )}
@@ -442,16 +442,16 @@ export function CheckoutPage() {
             </div>
 
             <div>
-              <span className="block text-xs font-semibold text-brand-ink mb-2">Delivery method</span>
+              <span className="ui-label mb-2">Delivery method</span>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button
                   type="button"
                   aria-pressed={fulfillmentMode === 'delivery'}
                   onClick={() => setFulfillmentMode('delivery')}
-                  className={`min-h-[56px] p-3 rounded-lg border text-left transition-colors cursor-pointer ${
+                  className={`min-h-[56px] p-3 rounded-lg border-[1.5px] text-left transition-colors cursor-pointer ${
                     fulfillmentMode === 'delivery'
-                      ? 'border-brand-green bg-brand-green-soft'
-                      : 'border-brand-border bg-brand-cream'
+                      ? 'border-brand-border-strong bg-brand-green-soft'
+                      : 'border-brand-border bg-brand-cream hover:border-brand-border-strong'
                   }`}
                 >
                   <p className="text-sm font-semibold text-brand-ink">Rider Delivery</p>
@@ -464,10 +464,10 @@ export function CheckoutPage() {
                     type="button"
                     aria-pressed={fulfillmentMode === 'pickup'}
                     onClick={() => setFulfillmentMode('pickup')}
-                    className={`min-h-[56px] p-3 rounded-lg border text-left transition-colors cursor-pointer ${
+                    className={`min-h-[56px] p-3 rounded-lg border-[1.5px] text-left transition-colors cursor-pointer ${
                       fulfillmentMode === 'pickup'
-                        ? 'border-brand-green bg-brand-green-soft'
-                        : 'border-brand-border bg-brand-cream'
+                        ? 'border-brand-border-strong bg-brand-green-soft'
+                        : 'border-brand-border bg-brand-cream hover:border-brand-border-strong'
                     }`}
                   >
                     <p className="text-sm font-semibold text-brand-ink">Local Pickup</p>
@@ -479,14 +479,14 @@ export function CheckoutPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label htmlFor="chk-loc" className="block text-xs font-semibold text-brand-ink mb-1">
+                <label htmlFor="chk-loc" className="ui-label">
                   City / Area *
                 </label>
                 <select
                   id="chk-loc"
                   value={deliveryLocation}
                   onChange={(e) => setDeliveryLocation(e.target.value as GhanaLocation)}
-                  className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2.5 text-sm text-brand-ink"
+                  className="ui-input"
                 >
                   {GHANA_LOCATIONS.map((loc) => (
                     <option key={loc} value={loc}>
@@ -497,7 +497,7 @@ export function CheckoutPage() {
               </div>
 
               <div>
-                <label htmlFor="chk-addr" className="block text-xs font-semibold text-brand-ink mb-1">
+                <label htmlFor="chk-addr" className="ui-label">
                   {fulfillmentMode === 'pickup' ? 'Preferred meetup landmark (optional)' : 'Address / Landmark *'}
                 </label>
                 <input
@@ -507,10 +507,10 @@ export function CheckoutPage() {
                   onChange={(e) => setDeliveryAddress(e.target.value)}
                   aria-invalid={Boolean(errors.deliveryAddress)}
                   placeholder="e.g. Near Madina Market, White Gate"
-                  className="w-full min-h-[44px] rounded-lg border border-brand-border bg-brand-cream px-3 py-2.5 text-base sm:text-sm text-brand-ink"
+                  className="ui-input"
                 />
                 {errors.deliveryAddress && (
-                  <p role="alert" className="text-xs text-brand-danger mt-1">
+                  <p role="alert" className="text-xs font-medium text-brand-terracotta mt-1">
                     {errors.deliveryAddress}
                   </p>
                 )}
@@ -518,7 +518,7 @@ export function CheckoutPage() {
             </div>
 
             <div>
-              <label htmlFor="chk-notes" className="block text-xs font-semibold text-brand-ink mb-1">
+              <label htmlFor="chk-notes" className="ui-label">
                 Delivery instructions (optional)
               </label>
               <textarea
@@ -527,7 +527,7 @@ export function CheckoutPage() {
                 value={deliveryInstructions}
                 onChange={(e) => setDeliveryInstructions(e.target.value)}
                 placeholder="Call when at the gate, or preferred delivery time..."
-                className="w-full rounded-lg border border-brand-border bg-brand-cream px-3 py-2 text-base sm:text-sm text-brand-ink"
+                className="ui-input !min-h-[76px]"
               />
             </div>
 
@@ -552,10 +552,10 @@ export function CheckoutPage() {
                         type="button"
                         aria-pressed={addressLabel === lbl}
                         onClick={() => setAddressLabel(lbl)}
-                        className={`min-h-[44px] sm:min-h-0 px-3 sm:px-2.5 py-2 sm:py-1 rounded-md text-xs sm:text-[11px] font-semibold transition-colors cursor-pointer ${
+                        className={`min-h-[44px] sm:min-h-[32px] px-3 sm:px-2.5 py-2 sm:py-1 rounded-md border text-xs sm:text-[11px] font-semibold transition-colors cursor-pointer ${
                           addressLabel === lbl
-                            ? 'bg-brand-green text-white'
-                            : 'bg-brand-surface border border-brand-border text-brand-ink hover:border-brand-green/50'
+                            ? 'bg-brand-green text-brand-primary-fg border-brand-border-strong'
+                            : 'bg-brand-surface border-brand-border text-brand-ink hover:border-brand-border-strong'
                         }`}
                       >
                         {lbl}
@@ -576,9 +576,12 @@ export function CheckoutPage() {
             </div>
 
             {isSupabaseCheckout ? (
-              <div className="rounded-lg border border-brand-green bg-brand-green-soft p-4">
-                <p className="text-sm font-semibold text-brand-ink">Cash on delivery</p>
-                <p className="text-xs text-brand-muted mt-1">Pay in cash when your order arrives. No online payment is taken.</p>
+              <div className="rounded-lg border-[1.5px] border-brand-green bg-brand-green-soft p-4 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-bold text-brand-primary-soft-ink">Cash on delivery</p>
+                  <StatusTag tone="brand">COD</StatusTag>
+                </div>
+                <p className="text-xs text-brand-ink/85">Pay in cash when your order arrives. No online payment is taken.</p>
               </div>
             ) : (
               <>
@@ -754,7 +757,7 @@ export function CheckoutPage() {
         </aside>
       </form>
 
-      <div className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-brand-surface/95 backdrop-blur border-t border-brand-border px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] flex items-center justify-between gap-3">
+      <div className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-brand-surface border-t-[1.5px] border-brand-border px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] flex items-center justify-between gap-3">
         <div className="min-w-0">
           <span className="text-[11px] text-brand-muted block leading-tight">
             {isSupabaseCheckout ? 'Due on delivery' : 'Order total'}

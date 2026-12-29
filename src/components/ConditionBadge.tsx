@@ -22,15 +22,15 @@ export function ConditionBadge({
   const meta = CONDITION_GRADE_META[grade];
   const sizeClass =
     size === 'xs'
-      ? 'px-1.5 py-0.5 text-[11px] gap-1.5'
+      ? 'px-2 py-0.5 text-[10.5px] gap-1.5'
       : size === 'md'
         ? 'px-2.5 py-1 text-xs gap-2'
-        : 'px-2 py-0.5 text-xs gap-1.5';
+        : 'px-2 py-0.5 text-[11px] gap-1.5';
 
   return (
     <span
       title={`${meta.grade} (${meta.stampCode}) — ${meta.tagline}`}
-      className={`inline-flex items-center rounded font-sans font-medium leading-none ${sizeClass} ${meta.badgeClass} ${className}`}
+      className={`inline-flex items-center rounded-md font-sans font-extrabold uppercase tracking-[0.06em] leading-none whitespace-nowrap ${sizeClass} ${meta.badgeClass} ${className}`}
     >
       <span>{meta.grade}</span>
       {showMeter && (
@@ -65,7 +65,7 @@ export function ConditionScaleCard({
 
   return (
     <div
-      className={`rounded-xl border p-4 space-y-3 ${activeMeta.borderActiveClass} ${activeMeta.surfaceTintClass}`}
+      className={`rounded-xl border-[1.5px] p-4 space-y-3 ${activeMeta.borderActiveClass} ${activeMeta.surfaceTintClass}`}
     >
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="inline-flex items-center gap-2">
@@ -145,10 +145,10 @@ export function ConditionGradePicker({
             role="radio"
             aria-checked={selected}
             onClick={() => onChange(grade)}
-            className={`text-left rounded-xl p-3.5 border transition-colors cursor-pointer space-y-1.5 ${
+            className={`text-left rounded-xl p-3.5 border-[1.5px] transition-[border-color,background-color,box-shadow,transform] duration-150 active:translate-y-[1px] cursor-pointer space-y-1.5 ${
               selected
-                ? `${meta.borderActiveClass} ${meta.surfaceTintClass} ring-1 ring-current/20`
-                : 'border-brand-border bg-brand-surface hover:border-brand-green'
+                ? `${meta.borderActiveClass} ${meta.surfaceTintClass} shadow-[var(--th-shadow-sm)]`
+                : 'border-brand-border bg-brand-surface hover:border-brand-border-strong'
             }`}
           >
             <div className="flex items-center justify-between gap-2">

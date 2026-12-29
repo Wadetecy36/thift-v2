@@ -1,5 +1,5 @@
 import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
-import { getAuth, type Auth } from 'firebase/auth';
+import { connectAuthEmulator, getAuth, type Auth } from 'firebase/auth';
 
 export interface FirebaseEnvironment {
   VITE_FIREBASE_API_KEY?: string;
@@ -50,8 +50,32 @@ export function getFirebaseApp(): FirebaseApp {
   return firebaseApp;
 }
 
+export function readFirebaseAuthEmulatorUrl(env: { VITE_FIREBASE_AUTH_EMULATOR_URL?: string }): string | null {
+  const raw = env.VITE_FIREBASE_AUTH_EMULATOR_URL?.trim();
+  if (!raw) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error('VITE_FIREBASE_AUTH_EMULATOR_URL must be a valid local emulator URL.');
+  }
+  if (parsed.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(parsed.hostname)) {
+    throw new Error('VITE_FIREBASE_AUTH_EMULATOR_URL must point to localhost or 127.0.0.1 over HTTP.');
+  }
+  return parsed.origin;
+}
+
 export function getFirebaseAuth(): Auth {
   if (firebaseAuth) return firebaseAuth;
   firebaseAuth = getAuth(getFirebaseApp());
+  // Local development/E2E only: never connect a production build to an emulator.
+  if (import.meta.env.DEV) {
+    const emulatorUrl = readFirebaseAuthEmulatorUrl(
+      import.meta.env as unknown as { VITE_FIREBASE_AUTH_EMULATOR_URL?: string }
+    );
+    if (emulatorUrl) {
+      connectAuthEmulator(firebaseAuth, emulatorUrl, { disableWarnings: true });
+    }
+  }
   return firebaseAuth;
 }

@@ -1,0 +1,25 @@
+# Complete staging-only Worker configuration.
+# Do not add production R2 buckets, production origins, or production Supabase refs.
+# Replace the placeholders only after the staging project/origin are independently verified.
+name = "thrifted-media-staging"
+main = "src/index.ts"
+compatibility_date = "2025-03-01"
+workers_dev = true
+keep_vars = true
+
+[vars]
+FIREBASE_PROJECT_ID = "thrifted-173b8"
+ALLOWED_ORIGINS = "https://REPLACE_WITH_APPROVED_STAGING_ORIGIN.invalid"
+MAX_UPLOAD_BYTES = "5242880"
+SIGNED_URL_TTL_SECONDS = "300"
+SUPABASE_URL = "https://REPLACE_WITH_VERIFIED_STAGING_REF.supabase.co"
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "thrifted-media-staging"
+preview_bucket_name = "thrifted-media-staging-preview"
+
+# Staging-only Worker secrets, configured outside git before deployment:
+#   wrangler secret put MEDIA_SIGNING_SECRET -c wrangler.staging.toml
+#   wrangler secret put SUPABASE_PUBLISHABLE_KEY -c wrangler.staging.toml
+# Never reuse production secrets or put service_role/secret keys in VITE_* variables.

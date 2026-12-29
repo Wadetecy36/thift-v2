@@ -99,7 +99,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
           <p className="type-support">
             {mode === 'login'
               ? 'Sign in with your email and password or continue with Google.'
-              : 'Create your buyer and seller account to shop, message, and list items.'}
+              : 'Create your account to shop, save favourites, track orders, and message our store.'}
           </p>
         </div>
 

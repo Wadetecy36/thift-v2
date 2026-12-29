@@ -489,11 +489,17 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       setLiveSellers(catalog.sellers);
       await refreshReservedListings();
     } catch (err) {
-      setCatalogError(
+      const message =
         err instanceof Error
           ? err.message
-          : 'Could not load published products from Supabase.'
-      );
+          : typeof err === 'object' &&
+              err !== null &&
+              'message' in err &&
+              typeof (err as { message?: unknown }).message === 'string' &&
+              (err as { message: string }).message.trim()
+            ? (err as { message: string }).message
+            : 'Could not load published products from Supabase.';
+      setCatalogError(message);
       setProducts([]);
     } finally {
       setCatalogLoading(false);

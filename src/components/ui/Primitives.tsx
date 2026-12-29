@@ -64,10 +64,10 @@ export function EmptyStateCard({
 }: EmptyStateCardProps) {
   const iconBoxClass =
     tone === 'danger'
-      ? 'bg-brand-orange/10 text-brand-danger'
+      ? 'bg-[var(--th-accent-terracotta-soft)] text-brand-terracotta border border-brand-terracotta/30'
       : tone === 'neutral'
-        ? 'bg-brand-cream border border-brand-border text-brand-muted'
-        : 'bg-brand-green-soft text-brand-green';
+        ? 'bg-brand-surface-alt border border-brand-border text-brand-muted'
+        : 'bg-brand-green-soft text-brand-primary-soft-ink border border-brand-green/30';
 
   return (
     <div
@@ -161,19 +161,30 @@ export function SectionCard({
   );
 }
 
-type StatusTone = 'success' | 'warning' | 'danger' | 'neutral' | 'brand';
+type StatusTone =
+  | 'success'
+  | 'warning'
+  | 'danger'
+  | 'neutral'
+  | 'brand'
+  | 'mustard'
+  | 'terracotta';
 
 const STATUS_TONE_CLASSES: Record<StatusTone, string> = {
   success:
-    'bg-brand-green-soft text-brand-green-dark border-brand-green/25 dark:text-[#6EE7B7]',
+    'bg-brand-green-soft text-brand-primary-soft-ink border-brand-green/40',
   brand:
-    'bg-brand-green-soft text-brand-green-dark border-brand-green/25 dark:text-[#6EE7B7]',
+    'bg-brand-green-soft text-brand-primary-soft-ink border-brand-green/40',
   warning:
-    'bg-[#FEF3C7] text-[#92400E] border-[#F59E0B]/30 dark:bg-[#3A2D0B] dark:text-[#FDE68A]',
+    'bg-[var(--th-status-warning-bg)] text-[var(--th-status-warning-ink)] border-[color:color-mix(in_srgb,var(--th-status-warning-border)_45%,transparent)]',
+  mustard:
+    'bg-brand-mustard text-brand-mustard-fg border-brand-border-strong',
   danger:
-    'bg-[#FFE4E6] text-[#BE123C] border-[#F43F5E]/30 dark:bg-[#3F1624] dark:text-[#FDA4AF]',
+    'bg-[var(--th-accent-terracotta-soft)] text-[var(--th-accent-terracotta-soft-ink)] border-brand-terracotta/40',
+  terracotta:
+    'bg-brand-terracotta-surface text-brand-terracotta-surface-fg border-brand-border-strong',
   neutral:
-    'bg-brand-cream text-brand-muted border-brand-border',
+    'bg-brand-surface-alt text-brand-ink border-brand-border',
 };
 
 export function StatusTag({

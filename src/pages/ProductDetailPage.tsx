@@ -216,7 +216,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Left: Tall Fashion Gallery Stage */}
         <div className="lg:col-span-7 space-y-3">
-          <div className="relative aspect-[4/5] sm:aspect-square max-h-[640px] w-full rounded-2xl overflow-hidden bg-brand-stone group">
+          <div className="relative aspect-[4/5] sm:aspect-square max-h-[640px] w-full rounded-xl overflow-hidden bg-brand-stone border-[1.5px] border-brand-border group">
             <button
               type="button"
               onClick={() => openGallery('full', activePhotoIndex)}
@@ -263,7 +263,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
               <button
                 type="button"
                 onClick={() => openGallery('full', activePhotoIndex)}
-                className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-3 py-2 sm:px-2.5 sm:py-1.5 rounded-lg bg-brand-surface/95 border border-brand-border hover:border-brand-green text-xs sm:text-[11px] font-semibold text-brand-ink shadow-sm cursor-pointer transition-colors"
+                className="min-h-[44px] sm:min-h-[34px] inline-flex items-center gap-1 px-3 py-2 sm:px-2.5 sm:py-1.5 rounded-lg bg-brand-surface border-[1.5px] border-brand-border-strong text-xs sm:text-[11px] font-semibold text-brand-ink shadow-[var(--th-shadow-sm)] cursor-pointer transition-colors hover:bg-brand-surface-alt"
               >
                 <Maximize2 className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-brand-green" aria-hidden="true" />
                 <span>Full view</span>
@@ -271,7 +271,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
               <button
                 type="button"
                 onClick={() => openGallery('closeup', activePhotoIndex)}
-                className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-3 py-2 sm:px-2.5 sm:py-1.5 rounded-lg bg-brand-surface/95 border border-brand-border hover:border-brand-green text-xs sm:text-[11px] font-semibold text-brand-ink shadow-sm cursor-pointer transition-colors"
+                className="min-h-[44px] sm:min-h-[34px] inline-flex items-center gap-1 px-3 py-2 sm:px-2.5 sm:py-1.5 rounded-lg bg-brand-surface border-[1.5px] border-brand-border-strong text-xs sm:text-[11px] font-semibold text-brand-ink shadow-[var(--th-shadow-sm)] cursor-pointer transition-colors hover:bg-brand-surface-alt"
               >
                 <ZoomIn className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-brand-green" aria-hidden="true" />
                 <span>Close-up</span>
@@ -288,9 +288,9 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                   type="button"
                   onClick={() => setActivePhotoIndex(idx)}
                   aria-label={`Show photo ${idx + 1}`}
-                  className={`w-16 h-20 rounded-xl overflow-hidden border shrink-0 bg-brand-stone cursor-pointer transition-all ${
+                  className={`w-16 h-20 rounded-lg overflow-hidden border-[1.5px] shrink-0 bg-brand-stone cursor-pointer transition-[border-color,opacity] duration-150 ${
                     activePhotoIndex === idx
-                      ? 'border-brand-green ring-2 ring-brand-green/30'
+                      ? 'border-brand-border-strong ring-2 ring-brand-green/35'
                       : 'border-transparent opacity-70 hover:opacity-100'
                   }`}
                 >
@@ -308,7 +308,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
         </div>
 
         {/* Right: Clean Conversion-Ordered Purchase Column */}
-        <div className="lg:col-span-5 bg-brand-surface border border-brand-border rounded-xl p-5 sm:p-6 space-y-5 lg:sticky lg:top-24 shadow-xs min-w-0">
+        <div className="lg:col-span-5 bg-brand-surface border-[1.5px] border-brand-border rounded-xl p-5 sm:p-6 space-y-5 lg:sticky lg:top-24 min-w-0">
           <div className="space-y-2.5">
             <div className="flex items-center gap-2 text-xs text-brand-muted flex-wrap">
               <ConditionBadge grade={resolveProductConditionGrade(product)} showMeter size="sm" />
@@ -337,7 +337,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                   <span className="text-base text-brand-muted line-through tabular-nums">
                     {formatCedi(product.previousPrice)}
                   </span>
-                  <span className="px-2 py-0.5 rounded bg-brand-orange text-[#FFFDF8] text-xs font-mono font-bold tabular-nums">
+                  <span className="px-2 py-0.5 rounded border border-brand-border-strong/70 bg-brand-terracotta-surface text-brand-terracotta-surface-fg text-xs font-mono font-bold tabular-nums">
                     Save {formatCedi(product.previousPrice - product.price)}
                   </span>
                 </>
@@ -389,7 +389,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="font-bold text-brand-ink">Your negotiation: {buyerOffer.status}</span>
                   {buyerOffer.status === 'Countered' && buyerOffer.lastActionBy === 'seller' && (
-                    <span className="px-1.5 py-0.5 rounded bg-brand-green-soft text-brand-green-dark text-[11px] font-bold">
+                    <span className="px-1.5 py-0.5 rounded bg-brand-green-soft text-brand-primary-soft-ink border border-brand-green/35 text-[11px] font-bold">
                       Your turn
                     </span>
                   )}
@@ -423,7 +423,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                         setAcceptingOffer(false);
                       }
                     }}
-                    className="px-3 py-1.5 rounded-lg bg-brand-green text-white font-semibold cursor-pointer disabled:opacity-50"
+                    className="ui-btn-primary !min-h-[36px] !px-3 !py-1.5 !text-xs"
                   >
                     {acceptingOffer
                       ? 'Accepting…'
@@ -435,7 +435,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                 <button
                   type="button"
                   onClick={handleCheckoutAgreed}
-                  className="w-full py-2 rounded-lg bg-brand-green text-white font-semibold cursor-pointer"
+                  className="ui-btn-primary w-full !min-h-[40px] !py-2 !text-xs"
                 >
                   Checkout at agreed price ({formatCedi(buyerOffer.agreedPrice!)})
                 </button>
@@ -475,7 +475,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                 type="button"
                 disabled={isSoldOut || reservedForOther || remainingAddable === 0}
                 onClick={() => addToCart(product.id, selectedQty)}
-                className="min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-lg bg-brand-green hover:bg-brand-green-dark disabled:bg-[#E7E5E4] disabled:text-[#57534E] disabled:border disabled:border-[#D6D3D1] dark:disabled:bg-[#282B3B] dark:disabled:text-[#CBD5E1] dark:disabled:border-[#41475E] text-white text-sm font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed"
+                className="ui-btn-primary min-h-[48px] w-full"
               >
                 <ShoppingBag className="w-4 h-4" aria-hidden="true" />
                 {isSoldOut
@@ -493,7 +493,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                 <button
                   type="button"
                   onClick={() => openOfferModal(product.id)}
-                  className="min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-lg border-2 border-brand-green bg-brand-surface hover:bg-brand-green-soft text-brand-green text-sm font-bold transition-colors cursor-pointer"
+                  className="ui-btn-secondary min-h-[48px] w-full !border-brand-green !text-brand-green hover:!bg-brand-green-soft"
                 >
                   <Handshake className="w-4 h-4" aria-hidden="true" />
                   Make an Offer
@@ -503,10 +503,10 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                   type="button"
                   aria-pressed={saved}
                   onClick={() => toggleWishlist(product.id)}
-                  className={`min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-lg border text-sm font-semibold transition-colors cursor-pointer ${
+                  className={`ui-btn-secondary min-h-[48px] w-full ${
                     saved
-                      ? 'border-brand-orange bg-brand-orange/10 text-brand-orange'
-                      : 'border-brand-border bg-brand-surface text-brand-ink hover:border-brand-ink/40'
+                      ? '!border-brand-terracotta !bg-[var(--th-accent-terracotta-soft)] !text-brand-terracotta'
+                      : ''
                   }`}
                 >
                   <Heart className={`w-4 h-4 ${saved ? 'fill-current' : ''}`} aria-hidden="true" />
@@ -520,10 +520,10 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                 type="button"
                 aria-pressed={saved}
                 onClick={() => toggleWishlist(product.id)}
-                className={`w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                className={`w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[0.625rem] border-[1.5px] text-xs font-semibold transition-colors cursor-pointer ${
                   saved
-                    ? 'border-brand-orange bg-brand-orange/10 text-brand-orange'
-                    : 'border-brand-border bg-brand-cream text-brand-ink hover:border-brand-ink/40'
+                    ? 'border-brand-terracotta bg-[var(--th-accent-terracotta-soft)] text-brand-terracotta'
+                    : 'border-brand-border bg-brand-cream text-brand-ink hover:border-brand-border-strong'
                 }`}
               >
                 <Heart className={`w-3.5 h-3.5 ${saved ? 'fill-current' : ''}`} aria-hidden="true" />
@@ -532,7 +532,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
             )}
 
             {cartEntry && (
-              <div className="flex items-center justify-between px-3.5 py-2.5 rounded-lg bg-brand-green-soft text-xs font-medium text-brand-green-dark">
+              <div className="flex items-center justify-between px-3.5 py-2.5 rounded-lg bg-brand-green-soft border border-brand-green/35 text-xs font-medium text-brand-primary-soft-ink">
                 <span className="inline-flex items-center gap-1.5">
                   <Check className="w-4 h-4" />
                   {cartEntry.quantity} in your cart
@@ -654,7 +654,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
                   {!isOwnListing && (
                     <Link
                       to={`/messages?seller=${encodeURIComponent(seller.id)}&product=${encodeURIComponent(product.id)}&title=${encodeURIComponent(product.title)}`}
-                      className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-brand-green-soft text-brand-green-dark hover:bg-brand-green hover:text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                      className="min-h-[44px] sm:min-h-[34px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-brand-green-soft text-brand-primary-soft-ink border border-brand-green/35 hover:bg-brand-green hover:text-brand-primary-fg text-xs font-semibold transition-colors whitespace-nowrap"
                     >
                       <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
                       Message
@@ -706,9 +706,9 @@ export function ProductDetailPage({ productId }: { productId: string }) {
               <button
                 type="button"
                 onClick={() => setReviewModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-xs font-semibold cursor-pointer transition-colors"
+                className="ui-btn-primary !min-h-[40px] !px-4 !py-2 !text-xs"
               >
-                <Star className="w-3.5 h-3.5 fill-brand-yellow text-brand-yellow" />
+                <Star className="w-3.5 h-3.5 fill-brand-mustard text-brand-mustard" />
                 {myDeliveredReview ? 'Edit your review' : 'Leave a review'}
               </button>
             ) : (
@@ -848,7 +848,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
       <ReportModal target={reportTarget} onClose={() => setReportTarget(null)} />
 
       {/* Mobile Sticky Bottom Conversion Bar (single fixed bar on PDP; <12% of mobile viewport) */}
-      <div className="md:hidden fixed bottom-0 inset-x-0 z-35 bg-brand-surface/95 backdrop-blur-md border-t border-brand-border px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-6px_20px_rgba(22,21,28,0.08)]">
+      <div className="md:hidden fixed bottom-0 inset-x-0 z-35 bg-brand-surface border-t-[1.5px] border-brand-border px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         <div className="flex items-center justify-between gap-2.5">
           <div className="min-w-0">
             <p className="font-display font-bold text-base text-brand-ink tabular-nums leading-tight truncate">
@@ -869,7 +869,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
               <button
                 type="button"
                 onClick={() => openOfferModal(product.id)}
-                className="min-h-[42px] px-3.5 rounded-lg border border-brand-green text-brand-green text-xs font-bold whitespace-nowrap cursor-pointer"
+                className="ui-btn-secondary !min-h-[44px] !px-3.5 !py-0 !text-xs !border-brand-green !text-brand-green"
               >
                 Offer
               </button>
@@ -878,7 +878,7 @@ export function ProductDetailPage({ productId }: { productId: string }) {
               type="button"
               disabled={isSoldOut || reservedForOther || remainingAddable === 0}
               onClick={() => addToCart(product.id, selectedQty)}
-              className="min-h-[42px] px-4 rounded-lg bg-brand-green hover:bg-brand-green-dark disabled:bg-[#E7E5E4] disabled:text-[#57534E] disabled:border disabled:border-[#D6D3D1] dark:disabled:bg-[#282B3B] dark:disabled:text-[#CBD5E1] dark:disabled:border-[#41475E] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
+              className="ui-btn-primary !min-h-[44px] !px-4 !py-0 !text-xs"
             >
               <ShoppingBag className="w-3.5 h-3.5" aria-hidden="true" />
               {isSoldOut

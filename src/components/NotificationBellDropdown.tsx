@@ -32,8 +32,8 @@ export function getNotificationVisualMeta(type: NotificationType): NotificationV
   ) {
     return {
       Icon: Handshake,
-      badgeBgClass: 'bg-[#FEF3C7] dark:bg-[#3A2D0B]',
-      badgeTextClass: 'text-[#B45309] dark:text-[#FACC15]',
+      badgeBgClass: 'bg-[var(--th-status-warning-bg)]',
+      badgeTextClass: 'text-[var(--th-status-warning-ink)]',
       categoryLabel: 'Offer',
     };
   }
@@ -41,8 +41,8 @@ export function getNotificationVisualMeta(type: NotificationType): NotificationV
   if (type === 'offer_rejected' || type === 'offer_withdrawn' || type === 'offer_expired') {
     return {
       Icon: XCircle,
-      badgeBgClass: 'bg-[#FFE4E6] dark:bg-[#3F1624]',
-      badgeTextClass: 'text-[#BE123C] dark:text-[#FB7185]',
+      badgeBgClass: 'bg-[var(--th-accent-terracotta-soft)]',
+      badgeTextClass: 'text-[var(--th-accent-terracotta-soft-ink)]',
       categoryLabel: 'Offer',
     };
   }
@@ -50,8 +50,8 @@ export function getNotificationVisualMeta(type: NotificationType): NotificationV
   if (type === 'order_cancelled') {
     return {
       Icon: XCircle,
-      badgeBgClass: 'bg-[#FFE4E6] dark:bg-[#3F1624]',
-      badgeTextClass: 'text-[#BE123C] dark:text-[#FB7185]',
+      badgeBgClass: 'bg-[var(--th-accent-terracotta-soft)]',
+      badgeTextClass: 'text-[var(--th-accent-terracotta-soft-ink)]',
       categoryLabel: 'Order',
     };
   }
@@ -59,8 +59,8 @@ export function getNotificationVisualMeta(type: NotificationType): NotificationV
   if (type === 'admin_new_order' || type === 'admin_moderation' || type === 'listing_moderated') {
     return {
       Icon: ShieldAlert,
-      badgeBgClass: 'bg-[#E0F2FE] dark:bg-[#0E2F47]',
-      badgeTextClass: 'text-[#0369A1] dark:text-[#38BDF8]',
+      badgeBgClass: 'bg-brand-blue/15',
+      badgeTextClass: 'text-brand-blue',
       categoryLabel: type === 'listing_moderated' ? 'Listing' : 'Admin',
     };
   }
@@ -68,7 +68,7 @@ export function getNotificationVisualMeta(type: NotificationType): NotificationV
   return {
     Icon: Package,
     badgeBgClass: 'bg-brand-green-soft',
-    badgeTextClass: 'text-brand-green',
+    badgeTextClass: 'text-brand-primary-soft-ink',
     categoryLabel: 'Order',
   };
 }
@@ -167,16 +167,16 @@ export function NotificationBellDropdown({ buttonClassName }: NotificationBellDr
         title="Notifications"
         className={
           buttonClassName ||
-          `relative w-9 h-9 sm:w-10 sm:h-10 rounded-xl inline-flex items-center justify-center transition-colors cursor-pointer ${
+          `relative w-11 h-11 md:w-10 md:h-10 rounded-[0.625rem] inline-flex items-center justify-center transition-colors cursor-pointer ${
             open || pathname === '/notifications'
-              ? 'text-brand-green bg-brand-green-soft'
-              : 'text-brand-ink sm:text-brand-muted hover:text-brand-ink hover:bg-brand-cream'
+              ? 'text-brand-primary-soft-ink bg-brand-green-soft'
+              : 'text-brand-ink sm:text-brand-muted hover:text-brand-ink hover:bg-brand-surface-alt'
           }`
         }
       >
         <Bell className="w-[19px] h-[19px] sm:w-[18px] sm:h-[18px]" aria-hidden="true" />
         {unreadNotificationsCount > 0 && (
-          <span className="absolute top-0.5 right-0.5 sm:top-1 sm:right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#EF4444] text-white text-[9.5px] font-mono font-bold flex items-center justify-center tabular-nums leading-none">
+          <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-brand-terracotta-surface text-brand-terracotta-surface-fg text-[10px] font-mono font-bold flex items-center justify-center tabular-nums leading-none">
             {badgeLabel}
           </span>
         )}
@@ -187,15 +187,15 @@ export function NotificationBellDropdown({ buttonClassName }: NotificationBellDr
           id={panelId}
           role="dialog"
           aria-labelledby={titleId}
-          className="fixed inset-x-3 top-[calc(3.6rem+env(safe-area-inset-top))] sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 z-50 rounded-2xl border border-brand-border bg-brand-surface text-brand-ink shadow-2xl overflow-hidden"
+          className="fixed inset-x-3 top-[calc(3.75rem+env(safe-area-inset-top))] sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 z-50 rounded-xl border-[1.5px] border-brand-border-strong bg-brand-surface text-brand-ink shadow-[var(--th-shadow-md)] overflow-hidden"
         >
-          <div className="px-4 py-3 border-b border-brand-border flex items-center justify-between gap-2 bg-brand-cream/60">
+          <div className="px-4 py-3 border-b-[1.5px] border-brand-border flex items-center justify-between gap-2 bg-brand-surface-alt">
             <div className="flex items-center gap-2 min-w-0">
               <h2 id={titleId} className="font-display font-bold text-sm text-brand-ink truncate">
                 Notifications
               </h2>
               {unreadNotificationsCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-md bg-[#EF4444]/15 text-[#DC2626] dark:text-[#FCA5A5] text-[11px] font-mono font-bold tabular-nums">
+                <span className="px-1.5 py-0.5 rounded-md bg-[var(--th-accent-terracotta-soft)] text-[var(--th-accent-terracotta-soft-ink)] text-[11px] font-mono font-bold tabular-nums">
                   {unreadNotificationsCount} unread
                 </span>
               )}
@@ -206,7 +206,7 @@ export function NotificationBellDropdown({ buttonClassName }: NotificationBellDr
                 type="button"
                 onClick={() => void handleMarkAllRead()}
                 disabled={markingAll}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-brand-green hover:bg-brand-green-soft transition-colors cursor-pointer disabled:opacity-50"
+                className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[0.5rem] text-xs font-semibold text-brand-green hover:bg-brand-green-soft transition-colors cursor-pointer disabled:opacity-50"
               >
                 <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
                 Mark all read
@@ -215,7 +215,7 @@ export function NotificationBellDropdown({ buttonClassName }: NotificationBellDr
           </div>
 
           {showFallbackNote && (
-            <div className="px-4 py-2 bg-[#FEF3C7]/70 dark:bg-[#3A2D0B]/70 border-b border-brand-border flex items-center gap-2 text-[11px] text-[#92400E] dark:text-[#FDE68A]">
+            <div className="px-4 py-2 bg-[var(--th-status-warning-bg)] border-b border-brand-border flex items-center gap-2 text-[11px] text-[var(--th-status-warning-ink)]">
               <WifiOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>Reconnecting live updates — syncing automatically.</span>
             </div>
@@ -223,7 +223,7 @@ export function NotificationBellDropdown({ buttonClassName }: NotificationBellDr
 
           {needsSignIn ? (
             <div className="p-6 text-center space-y-3">
-              <div className="w-10 h-10 rounded-xl bg-brand-green-soft text-brand-green flex items-center justify-center mx-auto">
+              <div className="w-10 h-10 rounded-xl bg-brand-green-soft text-brand-primary-soft-ink flex items-center justify-center mx-auto">
                 <Bell className="w-5 h-5" aria-hidden="true" />
               </div>
               <div className="space-y-1">
@@ -235,7 +235,7 @@ export function NotificationBellDropdown({ buttonClassName }: NotificationBellDr
               <Link
                 to="/login?next=%2Fnotifications"
                 onClick={() => setOpen(false)}
-                className="inline-flex items-center justify-center min-h-[38px] px-4 py-2 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-xs font-semibold transition-colors"
+                className="ui-btn-primary !min-h-[40px] !px-4 !text-xs"
               >
                 Sign in
               </Link>
@@ -246,7 +246,7 @@ export function NotificationBellDropdown({ buttonClassName }: NotificationBellDr
             </div>
           ) : recentNotifications.length === 0 ? (
             <div className="p-6 text-center space-y-2">
-              <div className="w-10 h-10 rounded-xl bg-brand-cream text-brand-muted flex items-center justify-center mx-auto">
+              <div className="w-10 h-10 rounded-xl bg-brand-surface-alt text-brand-muted flex items-center justify-center mx-auto">
                 <Bell className="w-5 h-5" aria-hidden="true" />
               </div>
               <p className="text-sm font-semibold text-brand-ink">All caught up</p>
@@ -264,15 +264,15 @@ export function NotificationBellDropdown({ buttonClassName }: NotificationBellDr
                     key={item.id}
                     className={`group relative transition-colors ${
                       item.isRead
-                        ? 'bg-brand-surface hover:bg-brand-cream/50'
-                        : 'bg-brand-green-soft/35 hover:bg-brand-green-soft/55'
+                        ? 'bg-brand-surface hover:bg-brand-surface-alt/70'
+                        : 'bg-brand-green-soft/45 hover:bg-brand-green-soft/65'
                     }`}
                   >
-                    <div className="flex items-start gap-3 px-4 py-3">
+                    <div className="flex items-start gap-2 pl-4 pr-1.5 py-2">
                       <button
                         type="button"
                         onClick={() => handleOpenNotification(item)}
-                        className="flex items-start gap-3 flex-1 min-w-0 text-left cursor-pointer"
+                        className="flex items-start gap-3 flex-1 min-w-0 py-1 text-left cursor-pointer"
                       >
                         <span
                           className={`mt-0.5 w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${visual.badgeBgClass} ${visual.badgeTextClass}`}
@@ -284,7 +284,7 @@ export function NotificationBellDropdown({ buttonClassName }: NotificationBellDr
                             {!item.isRead && (
                               <span
                                 aria-label="Unread"
-                                className="w-2 h-2 rounded-full bg-[#EF4444] shrink-0"
+                                className="w-2 h-2 rounded-full bg-brand-terracotta shrink-0"
                               />
                             )}
                             <p className="text-xs font-bold text-brand-ink truncate">{item.title}</p>
@@ -292,7 +292,7 @@ export function NotificationBellDropdown({ buttonClassName }: NotificationBellDr
                           <p className="text-xs text-brand-muted line-clamp-2 leading-relaxed">
                             {item.message}
                           </p>
-                          <p className="text-[11px] font-medium text-brand-muted/85">
+                          <p className="text-[11px] font-medium text-brand-muted/90">
                             {formatRelativeDate(item.createdAt)}
                           </p>
                         </div>
@@ -307,9 +307,9 @@ export function NotificationBellDropdown({ buttonClassName }: NotificationBellDr
                           }}
                           aria-label={`Mark "${item.title}" as read`}
                           title="Mark as read"
-                          className="shrink-0 w-7 h-7 rounded-lg inline-flex items-center justify-center text-brand-muted hover:text-brand-green hover:bg-brand-surface transition-colors cursor-pointer"
+                          className="shrink-0 min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] rounded-[0.5rem] inline-flex items-center justify-center text-brand-muted hover:text-brand-green hover:bg-brand-surface transition-colors cursor-pointer"
                         >
-                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                          <Check className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
                         </button>
                       )}
                     </div>
@@ -319,11 +319,11 @@ export function NotificationBellDropdown({ buttonClassName }: NotificationBellDr
             </ul>
           )}
 
-          <div className="px-4 py-2.5 border-t border-brand-border bg-brand-cream/40 flex items-center justify-between gap-2">
+          <div className="px-4 py-2.5 border-t border-brand-border bg-brand-surface-alt/60 flex items-center justify-between gap-2">
             <Link
               to="/notifications"
               onClick={() => setOpen(false)}
-              className="w-full min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-bold text-brand-green hover:bg-brand-green-soft transition-colors"
+              className="w-full min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-[0.5rem] text-xs font-bold text-brand-green hover:bg-brand-green-soft transition-colors"
             >
               <span>View all notifications</span>
               <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />

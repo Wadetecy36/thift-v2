@@ -21,7 +21,9 @@ import {
   GHANA_LOCATIONS,
   SIZES,
 } from '../data/mockData';
+import { useAccessibility } from '../context/AccessibilityContext';
 import { useConsent } from '../context/ConsentContext';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { useMessaging } from '../context/MessagingContext';
 import {
@@ -42,13 +44,18 @@ import {
 import { Link, useRouter } from '../lib/router';
 import { findClosestSwatch, GARMENT_SWATCHES, isLightSwatch } from '../lib/swatches';
 import { ClothConditionGrade, GhanaLocation, Product } from '../types/marketplace';
-import vintageHeroImg from '../assets/images/vintage_clothing_hero_1796550625723.jpg';
 import {
   CategoryShortcutGrid,
   ShowcaseFilterPatch,
 } from './CategoryShowcase';
 import { ConditionBadge } from './ConditionBadge';
 import { ConditionDialBar } from './ConditionDialBar';
+import {
+  V0FeaturedCollectionBand,
+  V0HeroSection,
+  V0HowItWorksBand,
+  V0SellBand,
+} from './HomeStorefrontBands';
 import { ProductCard } from './ProductCard';
 import { ProductMedia } from './ProductMedia';
 import { RecentlyViewedShelf } from './RecentlyViewedShelf';
@@ -57,7 +64,6 @@ import {
   CategoryIllustration,
   EmptyClosetIllustration,
   SearchEmptyIllustration,
-  SellPromoIllustration,
 } from './ThriftedIllustrations';
 
 type SortOption = 'newest' | 'lowest' | 'highest' | 'popular';
@@ -83,6 +89,7 @@ function parseConditionsFromQuery(raw: string | null): ClothConditionGrade[] {
 }
 
 export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }) {
+  const { preferences } = useAccessibility();
   const { hasConsentFor } = useConsent();
   const functionalConsent = hasConsentFor('functional');
 
@@ -138,8 +145,16 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [filtersDrawerOpen, setFiltersDrawerOpen] = useState(false);
   const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
+  const filterPanelRef = useRef<HTMLDivElement>(null);
   const filterCloseRef = useRef<HTMLButtonElement>(null);
   const filterTriggerRef = useRef<HTMLButtonElement>(null);
+
+  useFocusTrap({
+    isOpen: filtersDrawerOpen,
+    containerRef: filterPanelRef,
+    initialFocusRef: filterCloseRef,
+    onClose: () => setFiltersDrawerOpen(false),
+  });
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
@@ -148,9 +163,8 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
       }
     };
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && searchOpen) {
         setSearchOpen(false);
-        setFiltersDrawerOpen(false);
       }
     };
     document.addEventListener('mousedown', handleOutside);
@@ -159,19 +173,7 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
       document.removeEventListener('mousedown', handleOutside);
       window.removeEventListener('keydown', handleKey);
     };
-  }, []);
-
-  useEffect(() => {
-    if (!filtersDrawerOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const timer = window.setTimeout(() => filterCloseRef.current?.focus(), 20);
-    return () => {
-      window.clearTimeout(timer);
-      document.body.style.overflow = prevOverflow;
-      filterTriggerRef.current?.focus();
-    };
-  }, [filtersDrawerOpen]);
+  }, [searchOpen]);
 
   useEffect(() => {
     if (!functionalConsent) {
@@ -365,7 +367,20 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
 
   const scrollToResults = () => {
     const gridEl = document.getElementById('marketplace-results');
-    gridEl?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const prefersReduced =
+      preferences.reduceMotion ||
+      (typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+    gridEl?.scrollIntoView({ behavior: prefersReduced ? 'auto' : 'smooth', block: 'start' });
+  };
+
+  const scrollToHowItWorks = () => {
+    const el = document.getElementById('how-it-works');
+    const prefersReduced =
+      preferences.reduceMotion ||
+      (typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+    el?.scrollIntoView({ behavior: prefersReduced ? 'auto' : 'smooth', block: 'start' });
   };
 
   const handleSearchSubmit = (e: React.FormEvent) => {
@@ -557,14 +572,352 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
                   : 'Curated finds';
 
   return (
-    <div className="min-h-screen overflow-x-clip transition-colors duration-200">
-      {/* 1. Home Hero OR Focused Shop Catalog Search Bar */}
-      {mode === 'shop' ? (
-        <section className="bg-brand-surface border-b border-brand-border">
-          <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-3.5">
+    <div className="min-h-screen overflow-x-clip">
+      {mode === 'home' ? (
+        <>
+          <V0HeroSection
+            products={activeProducts}
+            inStockCount={inStockCount}
+            location={location}
+            onShopArrivals={scrollToResults}
+            onJumpHowItWorks={scrollToHowItWorks}
+          />
+
+          <CategoryShortcutGrid
+            currentCategory={category}
+            categoryCounts={categoryCounts}
+            totalCount={activeProducts.length}
+            onApplyFilter={handleApplyShowcaseFilter}
+          />
+
+          {/* Contextual Live Alerts (only when user has unread messages or pending offers) */}
+          {(unreadMessagesCount > 0 || totalOfferAlerts > 0) && (
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6">
+              <div className="rounded-lg bg-brand-surface border-2 border-brand-border-strong px-4 py-3 flex flex-wrap items-center justify-between gap-2.5 text-xs sm:text-sm shadow-[var(--th-shadow-sm)]">
+                <div className="flex items-center gap-4 flex-wrap">
+                  {unreadMessagesCount > 0 && (
+                    <Link
+                      to="/messages"
+                      className="inline-flex items-center gap-1.5 font-bold text-brand-green hover:underline"
+                    >
+                      <MessageSquare className="w-4 h-4" aria-hidden="true" />
+                      <span>
+                        {unreadMessagesCount} unread {unreadMessagesCount === 1 ? 'message' : 'messages'}
+                      </span>
+                    </Link>
+                  )}
+                  {totalOfferAlerts > 0 && (
+                    <Link
+                      to="/offers"
+                      className="inline-flex items-center gap-1.5 font-bold text-brand-ink hover:text-brand-green hover:underline"
+                    >
+                      <span>
+                        {totalOfferAlerts} {totalOfferAlerts === 1 ? 'offer' : 'offers'} awaiting response
+                      </span>
+                    </Link>
+                  )}
+                </div>
+                <Link
+                  to={unreadMessagesCount > 0 ? '/messages' : '/offers'}
+                  className="font-extrabold text-brand-green hover:underline"
+                >
+                  Review →
+                </Link>
+              </div>
+            </div>
+          )}
+
+          {/* New Arrivals / Filterable Editorial Grid (v0 layout) */}
+          <section
+            id="marketplace-results"
+            aria-labelledby="home-arrivals-heading"
+            className="mx-auto max-w-7xl scroll-mt-[7.5rem] px-4 pt-10 sm:px-6 sm:pt-12"
+          >
+            <div role="status" aria-live="polite" className="sr-only">
+              Showing {filteredProducts.length}{' '}
+              {filteredProducts.length === 1 ? 'listing' : 'listings'}
+              {category !== 'All' ? ` in ${category}` : ''}
+              {location !== 'All Ghana' ? ` in ${location}` : ''}.
+            </div>
+
+            <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+              <div>
+                <p className="inline-flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.14em] text-brand-green">
+                  <span
+                    className="inline-block w-2 h-2 rounded-full bg-brand-green"
+                    aria-hidden="true"
+                  />
+                  Just landed
+                </p>
+                <h2
+                  id="home-arrivals-heading"
+                  className="mt-1.5 font-display text-3xl sm:text-4xl font-extrabold tracking-[-0.025em] text-brand-ink"
+                >
+                  {activeFilterChips.length > 0 ? headingText : 'New arrivals'}
+                </h2>
+                <p className="mt-1.5 max-w-md text-[15px] font-medium text-brand-muted">
+                  Graded Minted, Slight use, Worn, and Thrift with real stock counts and GH₵ pricing.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  ref={filterTriggerRef}
+                  type="button"
+                  onClick={() => setFiltersDrawerOpen(true)}
+                  aria-expanded={filtersDrawerOpen}
+                  aria-controls="marketplace-filters-drawer"
+                  className={`min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-lg border-2 text-sm font-bold cursor-pointer transition-colors ${
+                    activeFilterChips.length > 0
+                      ? 'border-brand-border-strong bg-brand-mustard text-brand-mustard-fg'
+                      : 'border-brand-border-strong bg-brand-surface text-brand-ink hover:bg-brand-mustard/65'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
+                  <span>Filters</span>
+                  {activeFilterChips.length > 0 && (
+                    <span className="tabular-nums font-mono text-xs">({activeFilterChips.length})</span>
+                  )}
+                </button>
+
+                <div className="relative">
+                  <label htmlFor="home-sort-select" className="sr-only">
+                    Sort listings
+                  </label>
+                  <select
+                    id="home-sort-select"
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as SortOption)}
+                    className="h-11 min-w-[10.75rem] appearance-none rounded-lg border-2 border-brand-border-strong bg-brand-surface pl-3.5 pr-9 text-sm font-bold text-brand-ink cursor-pointer"
+                  >
+                    <option value="newest">Newest first</option>
+                    <option value="lowest">Price: low to high</option>
+                    <option value="highest">Price: high to low</option>
+                    <option value="popular">Most saved</option>
+                  </select>
+                  <ChevronDown
+                    className="pointer-events-none absolute right-3 top-1/2 w-4 h-4 -translate-y-1/2 text-brand-ink"
+                    aria-hidden="true"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Condition Pill Row + Live Count */}
+            <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3">
+              <div
+                className="flex flex-wrap items-center gap-2"
+                role="group"
+                aria-label="Filter by condition"
+              >
+                <span className="inline-flex items-center gap-1.5 text-sm font-bold text-brand-muted">
+                  <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
+                  Condition
+                </span>
+                <button
+                  type="button"
+                  aria-pressed={selectedConditions.length === 0}
+                  onClick={() => setSelectedConditions([])}
+                  className={`inline-flex h-9 items-center rounded-full border-2 border-brand-border-strong px-3.5 text-sm font-bold transition-colors cursor-pointer ${
+                    selectedConditions.length === 0
+                      ? 'bg-brand-inverse text-brand-inverse-fg'
+                      : 'bg-brand-surface text-brand-ink hover:bg-brand-mustard/65'
+                  }`}
+                >
+                  Any condition
+                </button>
+                {CLOTH_CONDITION_GRADES.map((grade) => {
+                  const active =
+                    selectedConditions.length === 1 && selectedConditions[0] === grade;
+                  return (
+                    <button
+                      key={`home-cond-${grade}`}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() =>
+                        setSelectedConditions(active ? [] : [grade])
+                      }
+                      className={`inline-flex h-9 items-center rounded-full border-2 border-brand-border-strong px-3.5 text-sm font-bold transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-brand-inverse text-brand-inverse-fg'
+                          : 'bg-brand-surface text-brand-ink hover:bg-brand-mustard/65'
+                      }`}
+                    >
+                      {grade}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <p
+                aria-live="polite"
+                className="ml-auto text-sm font-bold text-brand-muted tabular-nums"
+              >
+                Showing {visibleProducts.length} of {filteredProducts.length}{' '}
+                {filteredProducts.length === 1 ? 'item' : 'items'}
+              </p>
+            </div>
+
+            {/* Active Mustard Filter Chips */}
+            {activeFilterChips.length > 0 && (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <span className="text-xs font-extrabold uppercase tracking-[0.1em] text-brand-muted">
+                  Filters
+                </span>
+                {activeFilterChips.map((chip) => (
+                  <span
+                    key={`home-chip-${chip.key}`}
+                    className="inline-flex items-center gap-1 rounded-full border-2 border-brand-border-strong bg-brand-mustard py-0.5 pl-3 pr-1 text-sm font-bold text-brand-mustard-fg"
+                  >
+                    {chip.label}
+                    <button
+                      type="button"
+                      onClick={chip.onRemove}
+                      aria-label={`Remove filter: ${chip.label}`}
+                      className="grid w-6 h-6 place-items-center rounded-full transition-colors hover:bg-brand-inverse hover:text-brand-inverse-fg cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </span>
+                ))}
+                <button
+                  type="button"
+                  onClick={handleResetAll}
+                  className="ml-1 text-sm font-extrabold text-brand-ink underline decoration-2 underline-offset-4 hover:decoration-brand-mustard hover:decoration-[3px] cursor-pointer"
+                >
+                  Clear all
+                </button>
+              </div>
+            )}
+
+            {/* Grid / States */}
+            <div className="mt-6">
+              {catalogLoading && products.length === 0 ? (
+                <div
+                  aria-label="Loading products"
+                  className="grid grid-cols-2 gap-x-3 gap-y-7 sm:gap-x-4 sm:gap-y-8 md:grid-cols-3 lg:grid-cols-4"
+                >
+                  {Array.from({ length: 8 }).map((_, idx) => (
+                    <div key={`hskel-${idx}`} className="space-y-2.5 animate-pulse">
+                      <div className="aspect-[4/5] rounded-lg border-2 border-brand-border bg-brand-stone" />
+                      <div className="h-3 w-24 rounded bg-brand-stone" />
+                      <div className="h-4 w-4/5 rounded bg-brand-stone" />
+                      <div className="h-5 w-20 rounded bg-brand-stone" />
+                    </div>
+                  ))}
+                </div>
+              ) : catalogError && products.length === 0 ? (
+                <div
+                  role="alert"
+                  className="rounded-xl border-2 border-brand-border-strong bg-brand-surface p-10 text-center space-y-3 shadow-[var(--th-shadow-sm)]"
+                >
+                  <p className="font-display font-extrabold text-xl text-brand-ink">
+                    We couldn’t load the rack right now
+                  </p>
+                  <p className="text-sm text-brand-muted max-w-md mx-auto">{catalogError}</p>
+                  <button
+                    type="button"
+                    onClick={() => void refreshStorefrontCatalog()}
+                    className="ui-btn-primary"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    Try again
+                  </button>
+                </div>
+              ) : catalogSource === 'supabase' && products.length === 0 ? (
+                <div className="rounded-xl border-2 border-dashed border-brand-border-strong/40 bg-brand-surface-alt p-10 text-center space-y-3">
+                  <EmptyClosetIllustration className="w-28 h-24 mx-auto" />
+                  <p className="font-display font-extrabold text-xl text-brand-ink">
+                    No listings published yet
+                  </p>
+                  <p className="text-sm text-brand-muted max-w-md mx-auto leading-relaxed">
+                    Graded vintage and second-hand pieces will appear here as soon as our store publishes new drops.
+                  </p>
+                  <div className="pt-1">
+                    <Link to="/messages" className="ui-btn-accent">
+                      Message our store
+                      <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                    </Link>
+                  </div>
+                </div>
+              ) : filteredProducts.length === 0 ? (
+                <div className="rounded-xl border-2 border-dashed border-brand-border-strong/40 bg-brand-surface-alt px-6 py-12 text-center space-y-3">
+                  <SearchEmptyIllustration className="w-22 h-22 mx-auto" />
+                  <h3 className="font-display text-xl sm:text-2xl font-extrabold text-brand-ink">
+                    No pieces match that yet
+                  </h3>
+                  <p className="mx-auto max-w-md text-[15px] font-medium leading-relaxed text-brand-muted">
+                    Try another condition grade, widen your price range, switch location to All Ghana, or clear filters.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleResetAll}
+                    className="ui-btn-accent mt-2"
+                  >
+                    Clear filters
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-7 sm:gap-x-4 sm:gap-y-8 md:grid-cols-3 lg:grid-cols-4">
+                    {visibleProducts.map((product, index) => (
+                      <ProductCard
+                        key={product.id}
+                        product={product}
+                        layout="grid"
+                        priority={index < 2}
+                      />
+                    ))}
+                  </div>
+
+                  {remainingCount > 0 && (
+                    <div className="mt-9 flex justify-center">
+                      <button
+                        type="button"
+                        onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
+                        className="ui-btn-secondary !h-12 !px-6 !text-[15px] hover:!bg-brand-mustard/65 tabular-nums"
+                      >
+                        Show {Math.min(remainingCount, PAGE_SIZE)} more ({remainingCount} remaining)
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </section>
+
+          <V0FeaturedCollectionBand
+            products={activeProducts}
+            onShopDrop={(dropCat) => {
+              if (dropCat === 'All') {
+                handleApplyShowcaseFilter({ resetFirst: true });
+              } else {
+                handleApplyShowcaseFilter({ resetFirst: true, category: dropCat });
+              }
+            }}
+          />
+
+          <V0HowItWorksBand />
+
+          <V0SellBand />
+
+          {recentlyViewedProducts.length > 0 && (
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-10">
+              <RecentlyViewedShelf
+                items={recentlyViewedProducts}
+                onClear={clearRecentlyViewed}
+              />
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+      {/* 1. Focused Shop Catalog Search Bar */}
+      <section className="bg-brand-surface border-b-2 border-brand-border-strong">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-3.5">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
               <div>
-                <h1 className="font-display font-bold text-2xl sm:text-3xl text-brand-ink tracking-tight">
+                <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-brand-ink tracking-[-0.025em]">
                   Browse Marketplace
                 </h1>
                 <p className="text-xs sm:text-sm text-brand-muted mt-0.5">
@@ -581,7 +934,7 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
                     key={`shop-${chip.label}`}
                     type="button"
                     onClick={() => handleApplyShowcaseFilter(chip.patch)}
-                    className="px-2.5 py-1 rounded-md bg-brand-cream hover:border-brand-green border border-brand-border text-xs font-medium text-brand-ink transition-colors cursor-pointer whitespace-nowrap"
+                    className="px-2.5 py-1 rounded-full bg-brand-surface hover:bg-brand-mustard hover:text-brand-mustard-fg border-2 border-brand-border-strong text-xs font-bold text-brand-ink transition-colors cursor-pointer whitespace-nowrap"
                   >
                     {chip.label}
                   </button>
@@ -592,7 +945,7 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
             <div ref={searchBoxRef} className="relative max-w-3xl">
               <form
                 onSubmit={handleSearchSubmit}
-                className="flex flex-row items-center h-11 rounded-xl bg-brand-cream border border-brand-border focus-within:border-brand-green transition-colors p-1"
+                className="flex flex-row items-center h-11 rounded-lg bg-brand-cream border-2 border-brand-border-strong shadow-[var(--th-shadow-gold)] p-1"
               >
                 <div className="relative w-32 sm:w-44 shrink-0">
                   <MapPin
@@ -607,7 +960,7 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
                       setSelectedLocation(next);
                     }}
                     aria-label="Filter by location"
-                    className="w-full h-9 pl-7 pr-6 rounded-lg bg-brand-surface text-brand-ink text-xs sm:text-sm font-medium border border-brand-border/70 focus:outline-none cursor-pointer appearance-none truncate"
+                    className="w-full h-9 pl-7 pr-6 rounded-md bg-brand-surface text-brand-ink text-xs sm:text-sm font-bold border border-brand-border cursor-pointer appearance-none truncate"
                   >
                     <option value="All Ghana">All Ghana</option>
                     {GHANA_LOCATIONS.map((loc) => (
@@ -637,12 +990,12 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
                     }}
                     placeholder="Search garments, labels, sizes..."
                     aria-label="Search marketplace listings"
-                    className="w-full h-9 pl-8 pr-2 bg-transparent text-brand-ink placeholder:text-brand-muted text-sm focus:outline-none"
+                    className="w-full h-9 pl-8 pr-2 bg-transparent text-brand-ink placeholder:text-brand-muted text-sm font-medium"
                   />
                 </div>
                 <button
                   type="submit"
-                  className="h-9 px-4 rounded-lg bg-brand-green hover:bg-brand-green-dark text-white text-xs sm:text-sm font-semibold cursor-pointer shrink-0 transition-colors"
+                  className="ui-btn-primary !min-h-[36px] !px-4 !py-0 !text-xs sm:!text-sm shrink-0"
                 >
                   Search
                 </button>
@@ -650,284 +1003,7 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
             </div>
           </div>
         </section>
-      ) : (
-      <section className="max-w-7xl mx-auto px-0 lg:px-6 pt-0 lg:pt-5">
-        <div className="relative rounded-none rounded-b-[24px] lg:rounded-3xl bg-[#16151C] lg:bg-brand-surface lg:dark:bg-[#19172A] border-0 lg:border lg:border-brand-border lg:dark:border-[#322E4D] overflow-visible shadow-[0_8px_24px_rgba(22,21,28,0.12)] lg:shadow-[0_8px_30px_rgba(22,21,28,0.06)] dark:shadow-[0_10px_30px_rgba(0,0,0,0.42)]">
-          {/* Mobile & Tablet Full-Bleed Background Photograph */}
-          <div
-            className="lg:hidden pointer-events-none absolute inset-0 rounded-b-[24px] overflow-hidden"
-            aria-hidden="true"
-          >
-            <img
-              src={vintageHeroImg}
-              alt=""
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover object-right sm:object-center"
-            />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#0F0E13]/82 via-[#0F0E13]/42 to-[#0F0E13]/12" />
-            <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-[#0F0E13]/68 via-[#0F0E13]/18 to-transparent" />
-          </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-            {/* Left Content & Unified Search Column */}
-            <div className="lg:col-span-7 px-4 pt-6 pb-5 sm:px-6 sm:pt-7 sm:pb-6 lg:p-8 flex flex-col justify-center space-y-4 lg:space-y-3.5 relative z-20">
-              {/* Left-aligned 2-line editorial mobile headline */}
-              <h1 className="lg:hidden text-left font-display font-bold text-[1.72rem] sm:text-[2.2rem] tracking-tight leading-[1.08] text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.45)]">
-                Find your next
-                <br />
-                <span className="relative inline-block italic font-bold text-[#FACC15]">
-                  favourite.
-                  <svg
-                    viewBox="0 0 120 10"
-                    fill="none"
-                    aria-hidden="true"
-                    className="absolute left-0 -bottom-1.5 w-[78%] h-2.5 text-[#FACC15]"
-                  >
-                    <path
-                      d="M2 7.5C28 2.2 76 1.6 118 6.5"
-                      stroke="currentColor"
-                      strokeWidth="3"
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                </span>
-              </h1>
-
-              {/* Desktop editorial headline */}
-              <h1 className="hidden lg:block font-display font-bold text-[2.6rem] tracking-tight leading-[1.08] text-brand-ink">
-                Good clothes deserve{' '}
-                <span className="italic font-semibold text-[#0B7D52] dark:text-[#FACC15] underline decoration-[#FACC15] dark:decoration-[#34D399] decoration-[3px] underline-offset-4">
-                  another life.
-                </span>
-              </h1>
-
-              <p className="hidden lg:block text-[15px] text-brand-muted max-w-xl leading-relaxed">
-                Shop verified closets across{' '}
-                <span className="font-semibold text-brand-ink">
-                  {location === 'All Ghana' ? 'Ghana' : location}
-                </span>{' '}
-                — graded honestly from Thrift to Minted, with direct GH₵ offers.
-              </p>
-
-              {/* Single Unified Pill Search Bar with vertical divider */}
-              <div ref={searchBoxRef} className="relative text-left pt-0.5 lg:pt-1">
-                <form
-                  onSubmit={handleSearchSubmit}
-                  className="flex flex-row items-center h-11 sm:h-12 lg:h-auto lg:p-1.5 rounded-2xl bg-white dark:bg-[#191825]/94 lg:bg-brand-cream lg:dark:bg-[#23203A] border border-black/5 dark:border-white/14 lg:border-brand-border lg:dark:border-[#3C375C] shadow-[0_8px_24px_rgba(0,0,0,0.22)] lg:shadow-none focus-within:ring-2 focus-within:ring-brand-green/60 lg:focus-within:ring-0 lg:focus-within:border-brand-green transition-all"
-                >
-                  {/* Left compact location selector */}
-                  <div className="relative w-[36%] min-w-[96px] max-w-[132px] sm:w-40 sm:max-w-none shrink-0">
-                    <MapPin
-                      className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#0B9E68] dark:text-[#34D399] absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                      aria-hidden="true"
-                    />
-                    <select
-                      value={location}
-                      onChange={(e) => {
-                        const next = e.target.value as GhanaLocation | 'All Ghana';
-                        setLocation(next);
-                        setSelectedLocation(next);
-                      }}
-                      aria-label="Filter by location"
-                      className="w-full h-11 pl-7 sm:pl-9 pr-5 sm:pr-7 rounded-l-2xl lg:rounded-xl bg-transparent lg:bg-brand-surface lg:dark:bg-[#19172A] text-brand-ink text-[12px] sm:text-sm font-semibold lg:border lg:border-brand-border/70 lg:dark:border-[#353052] focus:outline-none cursor-pointer appearance-none truncate"
-                    >
-                      <option value="All Ghana">All Ghana</option>
-                      {GHANA_LOCATIONS.map((loc) => (
-                        <option key={loc} value={loc}>
-                          {loc}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown
-                      className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-brand-muted absolute right-1.5 sm:right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                      aria-hidden="true"
-                    />
-                  </div>
-
-                  {/* Subtle vertical divider inside unified mobile pill */}
-                  <span
-                    aria-hidden="true"
-                    className="lg:hidden w-px h-5 bg-brand-border dark:bg-white/15 shrink-0"
-                  />
-
-                  {/* Right search input + embedded icon button */}
-                  <div className="flex items-center flex-1 min-w-0 h-11 lg:ml-1.5">
-                    <div className="relative flex-1 min-w-0">
-                      <Search
-                        className="hidden lg:block w-4 h-4 text-brand-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                        aria-hidden="true"
-                      />
-                      <input
-                        id="hero-search-input"
-                        type="search"
-                        value={searchTerm}
-                        onFocus={() => setSearchOpen(true)}
-                        onChange={(e) => {
-                          setSearchTerm(e.target.value);
-                          setSearchOpen(true);
-                        }}
-                        placeholder="Search items..."
-                        aria-label="Search marketplace listings"
-                        aria-expanded={searchOpen}
-                        aria-autocomplete="list"
-                        className="w-full h-11 pl-2.5 sm:pl-3 lg:pl-9 pr-1.5 bg-transparent text-brand-ink placeholder:text-brand-muted text-[12.5px] sm:text-[14.5px] focus:outline-none"
-                      />
-                    </div>
-
-                    <button
-                      type="submit"
-                      aria-label="Search listings"
-                      className="h-9 sm:h-10 lg:h-11 px-2.5 sm:px-3.5 lg:px-5 mr-1 lg:mr-0 rounded-xl bg-transparent lg:bg-brand-green hover:bg-brand-cream lg:hover:bg-[#086441] lg:dark:hover:bg-[#10B981] text-brand-ink lg:text-white lg:dark:text-[#071D15] font-bold text-sm inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
-                    >
-                      <Search className="w-[18px] h-[18px] lg:w-4 lg:h-4 stroke-[2.2] lg:stroke-[2.5]" aria-hidden="true" />
-                      <span className="hidden lg:inline">Search</span>
-                    </button>
-                  </div>
-                </form>
-
-              {/* Live Search Suggestions Dropdown */}
-              <AnimatePresence>
-                {searchOpen &&
-                  (searchSuggestions.intents.length > 0 || searchSuggestions.products.length > 0) && (
-                    <motion.div
-                      initial={{ opacity: 0, y: 6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: 6 }}
-                      transition={{ duration: 0.14 }}
-                      className="absolute left-0 right-0 mt-2 rounded-xl bg-brand-surface border border-brand-border shadow-[0_12px_32px_rgba(28,24,20,0.16)] overflow-hidden z-50 text-brand-ink"
-                    >
-                      {searchSuggestions.intents.length > 0 && (
-                        <div className="p-2.5 border-b border-brand-border space-y-0.5">
-                          <div className="px-2.5 py-1 flex items-center justify-between text-xs font-medium text-brand-muted">
-                            <span>{searchTerm.trim() ? 'Suggested filters' : 'Recent & popular'}</span>
-                            {!searchTerm.trim() && recentSearches.length > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => setRecentSearches(clearRecentSearches())}
-                                className="font-bold text-brand-green hover:underline cursor-pointer"
-                              >
-                                Clear
-                              </button>
-                            )}
-                          </div>
-                          {searchSuggestions.intents.map((intent) => (
-                            <button
-                              key={intent.id}
-                              type="button"
-                              onClick={() => handleApplySuggestion(intent)}
-                              className="w-full min-h-[42px] px-2.5 py-1.5 rounded-lg hover:bg-brand-cream flex items-center gap-2.5 text-left cursor-pointer transition-colors"
-                            >
-                              {intent.type === 'swatch' ? (
-                                <span
-                                  className="w-4 h-4 rounded border border-black/15 shrink-0"
-                                  style={{ backgroundColor: intent.swatch.hex }}
-                                  aria-hidden="true"
-                                />
-                              ) : intent.type === 'location' ? (
-                                <MapPin className="w-4 h-4 text-brand-green shrink-0" />
-                              ) : intent.type === 'query' && intent.subtitle === 'Recent search' ? (
-                                <Clock className="w-4 h-4 text-brand-muted shrink-0" />
-                              ) : (
-                                <Search className="w-4 h-4 text-brand-green shrink-0" />
-                              )}
-                              <div className="min-w-0">
-                                <p className="text-sm font-semibold text-brand-ink truncate">
-                                  {intent.label}
-                                </p>
-                                <p className="text-xs text-brand-muted truncate">{intent.subtitle}</p>
-                              </div>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-
-                      {searchSuggestions.products.length > 0 && (
-                        <div className="p-2.5 space-y-1">
-                          {searchSuggestions.products.slice(0, 4).map((item) => (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={() => {
-                                if (searchTerm.trim().length >= 2) {
-                                  setRecentSearches(saveRecentSearch(searchTerm, functionalConsent));
-                                }
-                                setSearchOpen(false);
-                                navigate(`/product/${item.id}`);
-                              }}
-                              className="w-full px-2.5 py-2 hover:bg-brand-cream flex items-center gap-3 text-left rounded-lg cursor-pointer transition-colors"
-                            >
-                              <div className="w-11 aspect-[4/5] rounded-md overflow-hidden bg-brand-stone shrink-0">
-                                <ProductMedia
-                                  imageUrl={item.images?.[0] || item.imageUrl}
-                                  garmentArt={item.garmentArt}
-                                  title={item.title}
-                                />
-                              </div>
-                              <div className="flex-1 min-w-0">
-                                <p className="text-sm font-semibold text-brand-ink truncate">
-                                  {item.title}
-                                </p>
-                                <p className="text-xs text-brand-muted truncate">
-                                  {resolveProductConditionGrade(item)} · Size {item.size} · {item.location}
-                                </p>
-                              </div>
-                              <span className="text-xs font-display font-bold text-brand-ink tabular-nums shrink-0">
-                                {formatCedi(item.price)}
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </motion.div>
-                  )}
-              </AnimatePresence>
-            </div>
-
-              {/* Popular Search Shortcuts — Desktop only to keep mobile hero ultra-compact */}
-              <div className="hidden lg:flex flex-wrap items-center gap-1.5 pt-0.5">
-                <span className="text-xs font-medium text-brand-muted mr-0.5 shrink-0">
-                  Popular:
-                </span>
-                {QUICK_SEARCH_CHIPS.slice(0, 5).map((chip) => (
-                  <button
-                    key={chip.label}
-                    type="button"
-                    onClick={() => handleApplyShowcaseFilter(chip.patch)}
-                    className="px-2.5 py-1 rounded-lg bg-brand-cream dark:bg-[#25223B] hover:bg-[#FEF08A] dark:hover:bg-[#3A2D0B] hover:text-[#16151C] dark:hover:text-[#FEF08A] border border-brand-border dark:border-[#3A355A] hover:border-[#FACC15] text-xs font-medium text-brand-ink transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    {chip.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Right Framed Editorial Photography Column — Desktop Split Only */}
-            <div className="hidden lg:block lg:col-span-5 relative rounded-r-3xl overflow-hidden bg-[#1D2B24]">
-              <img
-                src={vintageHeroImg}
-                alt="Curated rack of vintage and second-hand clothing"
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover object-center"
-              />
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#111218]/80 via-[#111218]/35 to-transparent"
-              />
-              {inStockCount > 0 && (
-                <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 text-xs text-white">
-                  <span className="font-mono font-bold tabular-nums px-2.5 py-1 rounded-md bg-[#FACC15] text-[#16151C]">
-                    {inStockCount} {inStockCount === 1 ? 'piece' : 'pieces'} in stock
-                  </span>
-                  <span className="font-medium text-white/95 drop-shadow-xs">
-                    GH₵ · Direct offers
-                  </span>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      </section>
-      )}
 
       {/* 2. Main 2-Column Marketplace Workspace */}
       <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3 sm:py-6 lg:py-8">
@@ -935,7 +1011,7 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
           {/* Sticky Desktop Left Rail: Categories + Filters */}
           <aside className="hidden lg:block w-68 shrink-0 sticky top-20 self-start space-y-5">
             {/* Categories Panel */}
-            <div className="bg-brand-surface border border-brand-border rounded-2xl p-3">
+            <div className="bg-brand-surface border-[1.5px] border-brand-border rounded-xl p-3">
               <div className="px-2 pb-2.5 mb-1.5 border-b border-brand-border flex items-center justify-between">
                 <h2 className="font-sans font-bold text-sm text-brand-ink">Categories</h2>
                 <span className="text-xs font-mono text-brand-muted tabular-nums">
@@ -949,14 +1025,14 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
                     type="button"
                     aria-pressed={category === 'All' && !maxPrice && !negotiableOnly}
                     onClick={() => handleApplyShowcaseFilter({ resetFirst: true })}
-                    className={`group w-full px-2 py-2 rounded-xl flex items-center gap-2.5 text-left transition-all duration-150 cursor-pointer ${
+                    className={`group w-full px-2 py-2 rounded-lg border-[1.5px] flex items-center gap-2.5 text-left transition-[border-color,background-color,color] duration-150 cursor-pointer ${
                       category === 'All' && !maxPrice && !negotiableOnly
-                        ? `${CATEGORY_THEMES.All.tileBg} ${CATEGORY_THEMES.All.accentText} font-bold`
-                        : 'text-brand-ink hover:bg-brand-cream font-medium'
+                        ? `${CATEGORY_THEMES.All.tileBg} ${CATEGORY_THEMES.All.accentText} border-brand-border-strong font-bold`
+                        : 'border-transparent text-brand-ink hover:bg-brand-surface-alt font-medium'
                     }`}
                   >
                     <span
-                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105 ${CATEGORY_THEMES.All.tileBg}`}
+                      className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105 ${CATEGORY_THEMES.All.tileBg}`}
                     >
                       <CategoryIllustration category="All" className="w-7 h-7" />
                     </span>
@@ -978,14 +1054,14 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
                         type="button"
                         aria-pressed={active}
                         onClick={() => handleApplyShowcaseFilter({ resetFirst: true, category: cat })}
-                        className={`group w-full px-2 py-2 rounded-xl flex items-center gap-2.5 text-left transition-all duration-150 cursor-pointer ${
+                        className={`group w-full px-2 py-2 rounded-lg border-[1.5px] flex items-center gap-2.5 text-left transition-[border-color,background-color,color] duration-150 cursor-pointer ${
                           active
-                            ? `${theme.tileBg} ${theme.accentText} font-bold`
-                            : 'text-brand-ink hover:bg-brand-cream font-medium'
+                            ? `${theme.tileBg} ${theme.accentText} border-brand-border-strong font-bold`
+                            : 'border-transparent text-brand-ink hover:bg-brand-surface-alt font-medium'
                         }`}
                       >
                         <span
-                          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-all duration-150 group-hover:scale-105 ${theme.tileBg} ${theme.tileHover}`}
+                          className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105 ${theme.tileBg} ${theme.tileHover}`}
                         >
                           <CategoryIllustration category={cat} className="w-7 h-7" />
                         </span>
@@ -1007,17 +1083,17 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
                   onClick={() =>
                     handleApplyShowcaseFilter({ resetFirst: true, maxPrice: '150', sortBy: 'lowest' })
                   }
-                  className={`group w-full px-2 py-2 rounded-xl flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
+                  className={`group w-full px-2 py-2 rounded-lg border-[1.5px] flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
                     maxPrice === '150'
-                      ? 'bg-[#FEF08A] dark:bg-[#3A2D0B] text-[#422006] dark:text-[#FEF08A] font-bold'
-                      : 'text-brand-ink hover:bg-[#FEFCE8] dark:hover:bg-[#2B220A] font-medium'
+                      ? 'bg-brand-mustard text-brand-mustard-fg border-brand-border-strong font-bold'
+                      : 'border-transparent text-brand-ink hover:bg-[var(--th-status-warning-bg)] font-medium'
                   }`}
                 >
-                  <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-[#FEF08A] dark:bg-[#47360D]">
+                  <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-[var(--th-status-warning-bg)]">
                     <CategoryIllustration category="Deals" className="w-6 h-6" />
                   </span>
                   <span className="flex-1 min-w-0 text-[13px] truncate">Under GH₵ 150</span>
-                  <span className="text-[11px] font-mono text-brand-muted tabular-nums shrink-0">
+                  <span className="text-[11px] font-mono tabular-nums shrink-0 opacity-80">
                     {under150Count}
                   </span>
                 </button>
@@ -1028,17 +1104,17 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
                   onClick={() =>
                     handleApplyShowcaseFilter({ resetFirst: true, negotiableOnly: true })
                   }
-                  className={`group w-full px-2 py-2 rounded-xl flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
+                  className={`group w-full px-2 py-2 rounded-lg border-[1.5px] flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
                     negotiableOnly
-                      ? 'bg-[#EDE9FE] dark:bg-[#2B1B4E] text-[#5B21B6] dark:text-[#D8B4FE] font-bold'
-                      : 'text-brand-ink hover:bg-[#F5F3FF] dark:hover:bg-[#21163B] font-medium'
+                      ? 'bg-brand-green-soft text-brand-primary-soft-ink border-brand-border-strong font-bold'
+                      : 'border-transparent text-brand-ink hover:bg-brand-surface-alt font-medium'
                   }`}
                 >
-                  <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-[#EDE9FE] dark:bg-[#35215F]">
+                  <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-brand-surface-alt">
                     <CategoryIllustration category="Offers" className="w-6 h-6" />
                   </span>
                   <span className="flex-1 min-w-0 text-[13px] truncate">Open to offers</span>
-                  <span className="text-[11px] font-mono text-brand-muted tabular-nums shrink-0">
+                  <span className="text-[11px] font-mono tabular-nums shrink-0 opacity-80">
                     {negotiableCount}
                   </span>
                 </button>
@@ -1046,7 +1122,7 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
             </div>
 
             {/* Filters Panel */}
-            <div className="bg-brand-surface border border-brand-border rounded-2xl p-4 space-y-5">
+            <div className="bg-brand-surface border-[1.5px] border-brand-border rounded-xl p-4 space-y-5">
               <div className="flex items-center justify-between">
                 <h2 className="font-sans font-semibold text-sm text-brand-ink">
                   Filters
@@ -1055,7 +1131,7 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
                   <button
                     type="button"
                     onClick={handleResetAll}
-                    className="text-xs font-medium text-brand-orange hover:underline cursor-pointer"
+                    className="text-xs font-semibold text-brand-terracotta hover:underline cursor-pointer"
                   >
                     Reset
                   </button>
@@ -1112,7 +1188,7 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
                     onChange={(e) => setMinPrice(e.target.value)}
                     placeholder="Min"
                     aria-label="Sidebar minimum price in GH₵"
-                    className="w-full h-9 rounded-lg border border-brand-border bg-brand-cream px-2.5 text-xs text-brand-ink tabular-nums focus:outline-none focus:border-brand-green"
+                    className="w-full h-9 rounded-lg border-[1.5px] border-brand-border bg-brand-cream px-2.5 text-xs text-brand-ink tabular-nums focus:border-brand-focus-ring"
                   />
                   <input
                     type="number"
@@ -1121,7 +1197,7 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
                     onChange={(e) => setMaxPrice(e.target.value)}
                     placeholder="Max"
                     aria-label="Sidebar maximum price in GH₵"
-                    className="w-full h-9 rounded-lg border border-brand-border bg-brand-cream px-2.5 text-xs text-brand-ink tabular-nums focus:outline-none focus:border-brand-green"
+                    className="w-full h-9 rounded-lg border-[1.5px] border-brand-border bg-brand-cream px-2.5 text-xs text-brand-ink tabular-nums focus:border-brand-focus-ring"
                   />
                 </div>
               </div>
@@ -1138,10 +1214,10 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
                       type="button"
                       aria-pressed={gender === g}
                       onClick={() => setGender(g)}
-                      className={`h-8 px-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                      className={`h-8 px-2 rounded-lg border-[1.5px] text-xs font-semibold transition-colors cursor-pointer ${
                         gender === g
-                          ? 'bg-brand-green text-white dark:text-[#0F1A14]'
-                          : 'bg-brand-cream text-brand-ink hover:bg-brand-stone'
+                          ? 'bg-brand-green text-brand-primary-fg border-brand-border-strong'
+                          : 'bg-brand-cream border-brand-border text-brand-ink hover:bg-brand-surface-alt'
                       }`}
                     >
                       {g}
@@ -1280,9 +1356,9 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
                       : { resetFirst: true, maxPrice: '150', sortBy: 'lowest' }
                   )
                 }
-                className={`min-h-[36px] px-3 py-1.5 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                className={`min-h-[40px] px-3 py-1.5 rounded-lg border-[1.5px] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   maxPrice === '150'
-                    ? 'border-brand-green bg-brand-green-soft text-brand-green-dark dark:text-[#A9D5BE]'
+                    ? 'border-brand-border-strong bg-brand-mustard text-brand-mustard-fg'
                     : 'border-brand-border bg-brand-surface text-brand-ink'
                 }`}
               >
@@ -1298,9 +1374,9 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
                       : { resetFirst: true, negotiableOnly: true }
                   )
                 }
-                className={`min-h-[36px] px-3 py-1.5 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                className={`min-h-[40px] px-3 py-1.5 rounded-lg border-[1.5px] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   negotiableOnly
-                    ? 'border-brand-green bg-brand-green-soft text-brand-green-dark dark:text-[#A9D5BE]'
+                    ? 'border-brand-border-strong bg-brand-green-soft text-brand-primary-soft-ink'
                     : 'border-brand-border bg-brand-surface text-brand-ink'
                 }`}
               >
@@ -1425,10 +1501,10 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
                     onClick={() => setFiltersDrawerOpen(true)}
                     aria-expanded={filtersDrawerOpen}
                     aria-controls="marketplace-filters-drawer"
-                    className={`lg:hidden min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold shrink-0 cursor-pointer transition-colors ${
+                    className={`lg:hidden min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-[1.5px] text-xs font-bold shrink-0 cursor-pointer transition-colors ${
                       activeFilterChips.length > 0
-                        ? 'border-brand-green bg-brand-green-soft text-brand-green-dark dark:text-[#A9D5BE]'
-                        : 'border-brand-border bg-brand-cream text-brand-ink hover:border-brand-green'
+                        ? 'border-brand-border-strong bg-brand-green-soft text-brand-primary-soft-ink'
+                        : 'border-brand-border bg-brand-cream text-brand-ink hover:border-brand-border-strong'
                     }`}
                   >
                     <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1491,7 +1567,7 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
                       type="button"
                       onClick={chip.onRemove}
                       aria-label={`Remove ${chip.label} filter`}
-                      className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-brand-surface border border-brand-border hover:border-brand-orange text-xs font-medium text-brand-ink cursor-pointer transition-colors"
+                      className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-brand-surface border-[1.5px] border-brand-border hover:border-brand-terracotta text-xs font-semibold text-brand-ink cursor-pointer transition-colors"
                     >
                       <span>{chip.label}</span>
                       <X className="w-3.5 h-3.5 text-brand-muted" aria-hidden="true" />
@@ -1500,7 +1576,7 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
                   <button
                     type="button"
                     onClick={handleResetAll}
-                    className="min-h-[34px] text-xs font-medium text-brand-orange hover:underline px-2 cursor-pointer"
+                    className="min-h-[36px] text-xs font-semibold text-brand-terracotta hover:underline px-2 cursor-pointer"
                   >
                     Clear all
                   </button>
@@ -1539,33 +1615,33 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
                   <button
                     type="button"
                     onClick={() => void refreshStorefrontCatalog()}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-brand-green hover:bg-[#086441] dark:hover:bg-[#10B981] text-white dark:text-[#071D15] text-sm font-bold transition-colors cursor-pointer"
+                    className="ui-btn-primary"
                   >
                     <RotateCcw className="w-4 h-4" />
                     Try again
                   </button>
                 </div>
               ) : catalogSource === 'supabase' && products.length === 0 ? (
-                <div className="rounded-2xl bg-brand-surface border border-brand-border p-8 sm:p-12 text-center space-y-3">
+                <div className="rounded-xl bg-brand-surface border-[1.5px] border-brand-border p-8 sm:p-12 text-center space-y-3">
                   <EmptyClosetIllustration className="w-28 h-24 mx-auto" />
                   <p className="font-display font-bold text-xl text-brand-ink">
                     No listings published yet
                   </p>
                   <p className="text-sm text-brand-muted max-w-md mx-auto leading-relaxed">
-                    Graded vintage and second-hand pieces will appear here as soon as sellers list them.
+                    Graded vintage and second-hand pieces will appear here as soon as our store publishes new drops.
                   </p>
                   <div className="pt-1">
                     <Link
-                      to="/seller/add"
-                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-brand-green hover:bg-[#086441] dark:hover:bg-[#10B981] text-white dark:text-[#071D15] text-sm font-bold transition-colors"
+                      to="/messages"
+                      className="ui-btn-primary"
                     >
-                      List the first piece
+                      Message our store
                       <ArrowRight className="w-4 h-4" aria-hidden="true" />
                     </Link>
                   </div>
                 </div>
               ) : filteredProducts.length === 0 ? (
-                <div className="rounded-2xl bg-brand-surface border border-brand-border p-8 sm:p-12 text-center space-y-3">
+                <div className="rounded-xl bg-brand-surface border-[1.5px] border-brand-border p-8 sm:p-12 text-center space-y-3">
                   <SearchEmptyIllustration className="w-22 h-22 mx-auto" />
                   <p className="font-display font-bold text-lg text-brand-ink">
                     No matching pieces found
@@ -1576,7 +1652,7 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
                   <button
                     type="button"
                     onClick={handleResetAll}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-brand-green hover:bg-[#086441] dark:hover:bg-[#10B981] text-white dark:text-[#071D15] text-sm font-bold transition-colors cursor-pointer"
+                    className="ui-btn-primary"
                   >
                     <RotateCcw className="w-4 h-4" />
                     Clear all filters
@@ -1601,7 +1677,7 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
                       <button
                         type="button"
                         onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
-                        className="min-h-[44px] px-7 py-2.5 rounded-lg border border-brand-border bg-brand-surface hover:border-brand-green hover:text-brand-green text-sm font-medium text-brand-ink transition-colors cursor-pointer tabular-nums"
+                        className="ui-btn-secondary !px-7 tabular-nums"
                       >
                         Load more ({remainingCount} remaining)
                       </button>
@@ -1622,37 +1698,8 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
         </div>
       </div>
 
-      {/* Bottom Seller Callout (Home mode only) */}
-      {mode === 'home' && (
-        <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-4 sm:pt-8">
-          <div className="rounded-2xl bg-[#065F46] dark:bg-[#0D3128] text-white px-6 py-7 sm:px-10 sm:py-9 flex flex-col md:flex-row md:items-center justify-between gap-6 border border-[#047857] dark:border-[#34D399]/25">
-            <div className="flex items-center gap-5 max-w-2xl">
-              <SellPromoIllustration className="hidden sm:block w-24 h-20 shrink-0" />
-              <div className="space-y-1.5">
-                <h2 className="font-display font-bold text-xl sm:text-2xl text-white">
-                  Turn unworn pieces into extra cash
-                </h2>
-                <p className="text-sm text-[#D1FAE5] leading-relaxed">
-                  Grade your garment (Minted, Slight use, Worn, or Thrift), price it in GH₵, and connect with buyers across Ghana via Mobile Money.
-                </p>
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-3 shrink-0">
-              <Link
-                to="/seller/add"
-                className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#FACC15] hover:bg-[#EAB308] text-[#16151C] font-bold text-sm inline-flex items-center justify-center transition-colors"
-              >
-                Start selling
-              </Link>
-              <Link
-                to="/sell"
-                className="min-h-[44px] px-4 py-2.5 rounded-xl border border-white/30 hover:bg-white/12 text-white text-sm font-semibold inline-flex items-center justify-center transition-colors"
-              >
-                How it works
-              </Link>
-            </div>
-          </div>
-        </section>
+      {/* Bottom Seller Callout closed */}
+        </>
       )}
 
       {/* Slide-Over Mobile/Tablet Filter Drawer */}
@@ -1671,19 +1718,20 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.16 }}
-              className="fixed inset-0 bg-black/55 backdrop-blur-[2px]"
+              className="fixed inset-0 bg-black/60"
               onClick={() => setFiltersDrawerOpen(false)}
               aria-hidden="true"
             />
             <motion.div
+              ref={filterPanelRef}
               key="filter-panel"
               initial={{ x: '100%' }}
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="relative ml-auto w-full max-w-sm bg-brand-surface h-full flex flex-col shadow-2xl border-l border-brand-border"
+              className="relative ml-auto w-full max-w-sm bg-brand-surface h-full flex flex-col border-l-[1.5px] border-brand-border-strong"
             >
-              <div className="px-5 py-4 border-b border-brand-border flex items-center justify-between shrink-0">
+              <div className="px-5 py-4 border-b-[1.5px] border-brand-border bg-brand-surface-alt flex items-center justify-between shrink-0">
                 <h2
                   id="filters-drawer-title"
                   className="font-display font-bold text-base text-brand-ink"
@@ -1695,7 +1743,7 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
                   type="button"
                   onClick={() => setFiltersDrawerOpen(false)}
                   aria-label="Close filters"
-                  className="w-10 h-10 flex items-center justify-center rounded-lg text-brand-ink hover:bg-brand-cream cursor-pointer"
+                  className="w-11 h-11 flex items-center justify-center rounded-[0.625rem] text-brand-ink hover:bg-brand-cream cursor-pointer transition-colors"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -1775,10 +1823,10 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
                         type="button"
                         aria-pressed={gender === g}
                         onClick={() => setGender(g)}
-                        className={`min-h-[40px] px-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                        className={`min-h-[44px] sm:min-h-[40px] px-2 rounded-lg border-[1.5px] text-xs font-bold transition-colors cursor-pointer ${
                           gender === g
-                            ? 'bg-brand-green text-white dark:text-[#071D15]'
-                            : 'bg-brand-cream text-brand-ink hover:bg-brand-stone'
+                            ? 'bg-brand-green text-brand-primary-fg border-brand-border-strong'
+                            : 'bg-brand-cream border-brand-border text-brand-ink hover:bg-brand-surface-alt'
                         }`}
                       >
                         {g}
@@ -1933,21 +1981,21 @@ export function MarketplaceBrowser({ mode = 'home' }: { mode?: 'home' | 'shop' }
                 </label>
               </div>
 
-              <div className="px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-brand-border flex gap-2.5 shrink-0 bg-brand-surface">
+              <div className="px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t-[1.5px] border-brand-border bg-brand-surface-alt flex gap-2.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => {
                     handleResetAll();
                     setFiltersDrawerOpen(false);
                   }}
-                  className="flex-1 min-h-[44px] rounded-lg border border-brand-border text-sm font-bold text-brand-ink hover:bg-brand-cream cursor-pointer transition-colors"
+                  className="ui-btn-secondary flex-1"
                 >
                   Reset
                 </button>
                 <button
                   type="button"
                   onClick={() => setFiltersDrawerOpen(false)}
-                  className="flex-1 min-h-[44px] rounded-xl bg-brand-green hover:bg-[#086441] dark:hover:bg-[#10B981] text-white dark:text-[#071D15] text-sm font-bold cursor-pointer transition-colors tabular-nums"
+                  className="ui-btn-primary flex-1 tabular-nums"
                 >
                   Show {filteredProducts.length}
                 </button>

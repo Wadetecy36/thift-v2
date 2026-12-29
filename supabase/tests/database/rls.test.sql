@@ -404,6 +404,11 @@ values
   ('firebase-seller-a', 'Shop A', 'Accra'),
   ('firebase-seller-b', 'Shop B', 'Kumasi');
 
+insert into public.seller_users (firebase_uid, is_active)
+values
+  ('firebase-seller-a', true),
+  ('firebase-seller-b', true);
+
 insert into public.listings (
   id,
   seller_id,

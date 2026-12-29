@@ -22,28 +22,28 @@ export function RecentlyViewedShelf({
 
   return (
     <section
-      className={`pt-4 border-t border-brand-border space-y-4 ${className}`}
+      className={`pt-6 border-t-2 border-brand-border space-y-4 ${className}`}
       aria-label={title}
     >
       <div className="flex items-baseline justify-between gap-2">
-        <h2 className="font-display font-bold text-lg sm:text-xl text-brand-ink">{title}</h2>
+        <h2 className="font-display font-bold text-xl sm:text-2xl text-brand-ink">{title}</h2>
         <button
           type="button"
           onClick={onClear}
-          className="text-xs font-medium text-brand-muted hover:text-brand-ink hover:underline transition-colors cursor-pointer"
+          className="text-xs font-bold text-brand-muted hover:text-brand-ink hover:underline transition-colors cursor-pointer"
         >
           Clear history
         </button>
       </div>
 
-      <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1 sm:grid sm:grid-cols-3 md:grid-cols-6 sm:overflow-visible sm:pb-0">
+      <div className="flex gap-3.5 overflow-x-auto no-scrollbar pb-1 sm:grid sm:grid-cols-3 md:grid-cols-6 sm:overflow-visible sm:pb-0">
         {items.slice(0, 6).map((item) => (
           <Link
             key={`recent-card-${item.id}`}
             to={`/product/${item.id}`}
-            className="group w-36 shrink-0 sm:w-auto flex flex-col rounded-xl bg-brand-surface border border-brand-border hover:border-brand-green overflow-hidden transition-colors"
+            className="group w-36 shrink-0 sm:w-auto flex flex-col gap-2"
           >
-            <div className="relative aspect-[4/4.5] bg-brand-stone overflow-hidden">
+            <div className="relative aspect-[4/5] rounded-xl bg-brand-surface-alt border-2 border-brand-border group-hover:border-brand-border-strong group-hover:shadow-[var(--th-shadow-sm)] overflow-hidden transition-[border-color,box-shadow] duration-150">
               <ProductMedia
                 imageUrl={item.images?.[0] || item.imageUrl}
                 garmentArt={item.garmentArt}
@@ -51,16 +51,16 @@ export function RecentlyViewedShelf({
                 className="w-full h-full group-hover:scale-[1.03] transition-transform duration-200"
               />
             </div>
-            <div className="p-2.5 space-y-1">
-              <p className="text-xs font-sans font-bold text-brand-ink tabular-nums">
-                {formatCedi(item.price)}
-              </p>
-              <p className="text-xs font-medium text-brand-ink group-hover:text-brand-green truncate transition-colors">
+            <div className="space-y-1 px-0.5">
+              <p className="font-display font-bold text-xs text-brand-ink group-hover:underline decoration-brand-mustard decoration-2 underline-offset-2 truncate">
                 {item.title}
+              </p>
+              <p className="text-xs font-sans font-extrabold text-brand-ink tabular-nums">
+                {formatCedi(item.price)}
               </p>
               <div className="flex items-center justify-between gap-1 pt-0.5">
                 <ConditionBadge grade={resolveProductConditionGrade(item)} size="xs" />
-                <span className="text-[10px] font-mono text-brand-muted truncate">{item.size}</span>
+                <span className="text-[10px] font-mono font-bold text-brand-ink border border-brand-border-strong/50 rounded px-1 truncate">{item.size}</span>
               </div>
             </div>
           </Link>

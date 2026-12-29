@@ -1,0 +1,143 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://thrifted.invalid/schemas/listing-transfer-manifest.schema.json",
+  "title": "THRIFTED production listing-transfer manifest",
+  "description": "Operator-authored input for scripts/listingTransfer.ts. Preflight evidence fields are filled from a read-only local/staging rehearsal or approved production preflight before forward/rollback SQL is built.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "manifestVersion",
+    "manifestId",
+    "environment",
+    "destinationUid",
+    "listings",
+    "images",
+    "expectedCounts"
+  ],
+  "properties": {
+    "manifestVersion": { "const": 1 },
+    "manifestId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{8,96}$"
+    },
+    "environment": { "enum": ["rehearsal", "production"] },
+    "destinationUid": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+    },
+    "listings": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "sourceSellerUid", "stock", "status"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "sourceSellerUid": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+          },
+          "stock": { "type": "integer", "minimum": 0, "maximum": 20 },
+          "status": { "enum": ["draft", "published", "paused", "removed"] },
+          "immutableSha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "SHA-256 of listings row minus seller_id and updated_at, captured by preflight.sql."
+          }
+        }
+      }
+    },
+    "images": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "listingId",
+          "position",
+          "sourcePath",
+          "destinationPath",
+          "contentType",
+          "bytes",
+          "sha256"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "listingId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "position": { "type": "integer", "minimum": 0, "maximum": 4 },
+          "sourcePath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "description": "<sourceSellerUid>/<listingId>/<uuid>.<ext> (legacy Supabase Storage layout) or <sourceSellerUid>/listings/<uuid>.<ext> (R2 layout)."
+          },
+          "destinationPath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "description": "<destinationUid>/listings/<same approved filename>."
+          },
+          "contentType": { "enum": ["image/jpeg", "image/png", "image/webp"] },
+          "bytes": { "type": "integer", "minimum": 1, "maximum": 5242880 },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "immutableSha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "SHA-256 of listing_images row minus storage_path and updated_at, captured by preflight.sql."
+          }
+        }
+      }
+    },
+    "expectedCounts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["listings", "images", "stockZeroListings"],
+      "properties": {
+        "listings": { "type": "integer", "minimum": 1 },
+        "images": { "type": "integer", "minimum": 1 },
+        "stockZeroListings": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "history": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Approved immutable/historical snapshot for every supported table. Required for production evidence.",
+      "properties": {
+        "orders": { "$ref": "#/$defs/historyEntry" },
+        "order_items": { "$ref": "#/$defs/historyEntry" },
+        "order_status_events": { "$ref": "#/$defs/historyEntry" },
+        "order_item_status_events": { "$ref": "#/$defs/historyEntry" },
+        "offers": { "$ref": "#/$defs/historyEntry" },
+        "offer_events": { "$ref": "#/$defs/historyEntry" },
+        "notifications": { "$ref": "#/$defs/historyEntry" },
+        "customer_conversations": { "$ref": "#/$defs/historyEntry" },
+        "conversation_messages": { "$ref": "#/$defs/historyEntry" },
+        "marketplace_conversations": { "$ref": "#/$defs/historyEntry" },
+        "marketplace_messages": { "$ref": "#/$defs/historyEntry" }
+      }
+    }
+  },
+  "$defs": {
+    "historyEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["count", "sha256"],
+      "properties": {
+        "count": { "type": "integer", "minimum": 0 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    }
+  }
+}

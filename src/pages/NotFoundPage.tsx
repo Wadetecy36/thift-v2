@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, Compass, Search, ShoppingBag, Store } from 'lucide-react';
+import { ArrowLeft, Compass, MessageSquare, Search, ShoppingBag } from 'lucide-react';
 import { ProductCard } from '../components/ProductCard';
 import { useMarketplace } from '../context/MarketplaceContext';
 import { Link, useRouter } from '../lib/router';
@@ -27,12 +27,12 @@ export function NotFoundPage() {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 sm:py-14 space-y-12">
       <section className="max-w-2xl mx-auto ui-card p-6 sm:p-10 text-center space-y-5">
-        <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-brand-green-soft text-brand-green mx-auto">
+        <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-brand-mustard text-brand-mustard-fg border-2 border-brand-border-strong shadow-[var(--th-shadow-sm)] mx-auto">
           <Compass className="w-7 h-7" aria-hidden="true" />
         </div>
 
         <div className="space-y-2">
-          <p className="text-xs font-bold uppercase tracking-widest text-brand-orange tabular-nums">
+          <p className="text-xs font-extrabold uppercase tracking-[0.08em] text-brand-terracotta tabular-nums">
             Error 404
           </p>
           <h1 className="font-display font-bold text-2xl sm:text-4xl text-brand-ink text-balance">
@@ -71,9 +71,9 @@ export function NotFoundPage() {
             <ShoppingBag className="w-4 h-4 text-brand-green" aria-hidden="true" />
             My Orders
           </Link>
-          <Link to="/seller/dashboard" className="ui-btn-secondary">
-            <Store className="w-4 h-4 text-brand-green" aria-hidden="true" />
-            Seller Hub
+          <Link to="/messages" className="ui-btn-secondary">
+            <MessageSquare className="w-4 h-4 text-brand-green" aria-hidden="true" />
+            Message store
           </Link>
         </div>
       </section>

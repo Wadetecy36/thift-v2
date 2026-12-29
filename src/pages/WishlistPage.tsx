@@ -65,12 +65,12 @@ export function WishlistPage() {
       </div>
 
       {similarRecommendations.length > 0 && (
-        <section className="pt-8 border-t border-brand-border space-y-4">
+        <section className="pt-8 border-t-2 border-brand-border space-y-4">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-display font-bold text-xl text-brand-ink">
               Similar to your saved finds
             </h2>
-            <Link to="/shop" className="text-xs font-semibold text-brand-green hover:underline">
+            <Link to="/shop" className="text-xs font-bold text-brand-green hover:underline">
               Explore all
             </Link>
           </div>

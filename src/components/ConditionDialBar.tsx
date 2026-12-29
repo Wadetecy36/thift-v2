@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { motion } from 'motion/react';
+import { useAccessibility } from '../context/AccessibilityContext';
 import { CONDITION_GRADE_META } from '../lib/conditionSystem';
 import type { ClothConditionGrade } from '../types/marketplace';
 import { ConditionBadge } from './ConditionBadge';
@@ -28,12 +29,12 @@ interface ConditionDialBarProps {
   onChangeConditions: (next: ClothConditionGrade[]) => void;
 }
 
-const STOP_ACCENT_HEX: Record<ClothConditionGrade | 'All', string> = {
+const STOP_ACCENT_TOKEN: Record<ClothConditionGrade | 'All', string> = {
   All: 'var(--th-primary)',
-  Thrift: '#EA580C',
-  Worn: '#D97706',
-  'Slight use': '#0284C7',
-  Minted: '#059669',
+  Thrift: 'var(--th-accent-terracotta)',
+  Worn: 'var(--th-accent-amber)',
+  'Slight use': 'var(--th-accent-blue)',
+  Minted: 'var(--th-accent-emerald)',
 };
 
 function inferDialState(selected: ClothConditionGrade[]): {
@@ -70,9 +71,15 @@ export function ConditionDialBar({
   totalCount,
   onChangeConditions,
 }: ConditionDialBarProps) {
+  const { preferences } = useAccessibility();
   const inferred = inferDialState(selectedConditions);
   const [preferredMode, setPreferredMode] = useState<DialMode>(inferred.mode);
   const [isDragging, setIsDragging] = useState(false);
+
+  const prefersReducedMotion =
+    preferences.reduceMotion ||
+    (typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
   const activeIndex = inferred.index;
   const activeMode: DialMode =
@@ -85,7 +92,7 @@ export function ConditionDialBar({
   const activeStop = DIAL_STOPS[activeIndex];
   const activeMeta = activeStop === 'All' ? null : CONDITION_GRADE_META[activeStop];
   const percent = (activeIndex / (DIAL_STOPS.length - 1)) * 100;
-  const accentColor = STOP_ACCENT_HEX[activeStop];
+  const accentColor = STOP_ACCENT_TOKEN[activeStop];
 
   const applyStop = (nextIndex: number, mode: DialMode) => {
     const stop = DIAL_STOPS[nextIndex];
@@ -126,7 +133,7 @@ export function ConditionDialBar({
         : `${activeStop} (${activeMeta?.stampCode}) — ${activeMeta?.shortTag}, ${matchingCount} pieces`;
 
   return (
-    <div className="rounded-2xl bg-brand-surface border border-brand-border px-3.5 py-2.5 sm:px-4 sm:py-3 space-y-1.5">
+    <div className="rounded-xl bg-brand-surface border-2 border-brand-border-strong shadow-[var(--th-shadow-sm)] px-3.5 py-2.5 sm:px-4 sm:py-3 space-y-2">
       {/* Header Row: Selected Grade Live Readout + Mode Switch */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
         <div className="flex items-center gap-2 flex-wrap min-w-0">
@@ -162,15 +169,15 @@ export function ConditionDialBar({
           <div
             role="group"
             aria-label="Condition matching mode"
-            className="inline-flex items-center p-0.5 rounded-lg bg-brand-cream border border-brand-border"
+            className="inline-flex items-center p-0.5 rounded-[0.5rem] bg-brand-surface-alt border-[1.5px] border-brand-border"
           >
             <button
               type="button"
               aria-pressed={activeMode === 'exact'}
               onClick={() => handleModeToggle('exact')}
-              className={`px-2.5 py-0.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+              className={`min-h-[30px] px-2.5 py-0.5 rounded-[0.375rem] text-[11px] font-semibold transition-colors cursor-pointer ${
                 activeMode === 'exact'
-                  ? 'bg-brand-surface text-brand-ink shadow-[0_1px_2px_rgba(28,24,20,0.08)]'
+                  ? 'bg-brand-surface text-brand-ink border border-brand-border-strong/25'
                   : 'text-brand-muted hover:text-brand-ink'
               }`}
             >
@@ -180,9 +187,9 @@ export function ConditionDialBar({
               type="button"
               aria-pressed={activeMode === 'atLeast'}
               onClick={() => handleModeToggle('atLeast')}
-              className={`px-2.5 py-0.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+              className={`min-h-[30px] px-2.5 py-0.5 rounded-[0.375rem] text-[11px] font-semibold transition-colors cursor-pointer ${
                 activeMode === 'atLeast'
-                  ? 'bg-brand-surface text-brand-ink shadow-[0_1px_2px_rgba(28,24,20,0.08)]'
+                  ? 'bg-brand-surface text-brand-ink border border-brand-border-strong/25'
                   : 'text-brand-muted hover:text-brand-ink'
               }`}
             >
@@ -194,7 +201,7 @@ export function ConditionDialBar({
             <button
               type="button"
               onClick={() => onChangeConditions([])}
-              className="text-xs font-medium text-brand-orange hover:underline cursor-pointer whitespace-nowrap"
+              className="min-h-[30px] px-1 text-xs font-semibold text-brand-terracotta hover:underline cursor-pointer whitespace-nowrap"
             >
               Reset
             </button>
@@ -216,7 +223,11 @@ export function ConditionDialBar({
                 left: `${fillLeft}%`,
                 width: `${fillWidth}%`,
               }}
-              transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+              transition={
+                prefersReducedMotion
+                  ? { duration: 0 }
+                  : { type: 'spring', stiffness: 420, damping: 34 }
+              }
             />
 
             {/* Precision Notch Detents */}
@@ -248,14 +259,18 @@ export function ConditionDialBar({
             {/* Physical-Style Draggable Dial Knob */}
             <motion.div
               aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-brand-surface border-[2.5px] flex items-center justify-center gap-[2px] shadow-[0_2px_8px_rgba(22,21,28,0.18)] dark:shadow-[0_2px_10px_rgba(0,0,0,0.55)]"
+              className="pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-brand-surface border-[2.5px] flex items-center justify-center gap-[2px] shadow-[var(--th-shadow-sm)]"
               style={{ borderColor: accentColor }}
               initial={false}
               animate={{
                 left: `${percent}%`,
-                scale: isDragging ? 1.15 : 1,
+                scale: isDragging && !prefersReducedMotion ? 1.12 : 1,
               }}
-              transition={{ type: 'spring', stiffness: 440, damping: 30 }}
+              transition={
+                prefersReducedMotion
+                  ? { duration: 0 }
+                  : { type: 'spring', stiffness: 440, damping: 30 }
+              }
             >
               <span
                 className="w-[1.5px] h-2 rounded-full opacity-55"
@@ -310,7 +325,7 @@ export function ConditionDialBar({
                 type="button"
                 onClick={() => applyStop(idx, activeMode)}
                 aria-pressed={isSelected}
-                className="group flex flex-col items-center gap-0.5 py-0.5 rounded-md text-center cursor-pointer focus-visible:outline-2 focus-visible:outline-brand-green transition-colors"
+                className="group flex flex-col items-center gap-0.5 min-h-[38px] justify-center py-1 rounded-[0.5rem] text-center cursor-pointer transition-colors"
               >
                 <span
                   className={`text-[11px] leading-tight transition-colors ${

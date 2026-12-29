@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Check, Eye, Handshake, Info, Lock, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 import { DEMO_SELLER_ID, useMarketplace } from '../context/MarketplaceContext';
+import { useSellerAuthorization } from '../hooks/useSellerAuthorization';
+import { resolveSellerRouteDecision } from '../lib/supabase/seller';
 import { formatCedi, formatRelativeDate } from '../lib/format';
 import { getOfferTurnDescriptor } from '../lib/marketplaceRules';
 import { Link } from '../lib/router';
@@ -33,6 +35,11 @@ export function SellerDashboardPage() {
     sellerCounterOffer,
   } = useMarketplace();
   const { user: firebaseUser, loading: authLoading, profile: firebaseProfile } = useFirebaseAuth();
+  const {
+    status: sellerStatus,
+    errorMessage: sellerAuthError,
+    refresh: refreshSellerAuth,
+  } = useSellerAuthorization();
 
   const [counterOpenId, setCounterOpenId] = useState<string | null>(null);
   const [counterDrafts, setCounterDrafts] = useState<Record<string, { amount: string; message: string }>>({});
@@ -41,23 +48,67 @@ export function SellerDashboardPage() {
   const [listingActionError, setListingActionError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<DashboardTab>('all');
 
-  if (catalogSource === 'supabase' && authLoading) {
+  const sellerDecision = resolveSellerRouteDecision({
+    authLoading,
+    user: firebaseUser,
+    sellerStatus,
+    errorMessage: sellerAuthError,
+    returnTarget: '/seller/dashboard',
+  });
+
+  if (sellerDecision.kind === 'loading') {
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-16 text-center">
-        <p role="status" className="text-sm font-medium text-brand-muted">Loading your seller portal...</p>
+        <p role="status" className="text-sm font-medium text-brand-muted">
+          Verifying store-management permissions…
+        </p>
       </div>
     );
   }
 
-  if (catalogSource === 'supabase' && !firebaseUser) {
+  if (sellerDecision.kind === 'redirect-login') {
     return (
       <div className="max-w-2xl mx-auto px-4 sm:px-6 py-14">
         <EmptyStateCard
           icon={Lock}
-          title="Seller Dashboard"
-          description="Sign in to publish items, upload garment photos, and manage your persistent marketplace listings."
-          primaryAction={{ label: 'Sign in to seller portal', to: '/login?next=%2Fseller%2Fdashboard' }}
-          secondaryAction={{ label: 'Learn about selling', to: '/sell' }}
+          title="Store Hub"
+          description="Sign in with the authorised store account to manage THRIFTED inventory, offers, and orders."
+          primaryAction={{ label: 'Sign in', to: sellerDecision.target }}
+          secondaryAction={{ label: 'Browse catalog', to: '/shop' }}
+        />
+      </div>
+    );
+  }
+
+  if (sellerDecision.kind === 'error') {
+    return (
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-14 space-y-4">
+        <EmptyStateCard
+          icon={Lock}
+          tone="danger"
+          title="Permission check unavailable"
+          description={sellerDecision.message}
+          primaryAction={{ label: 'Browse catalog', to: '/shop' }}
+        />
+        <div className="text-center">
+          <button type="button" onClick={refreshSellerAuth} className="ui-btn-secondary">
+            Retry verification
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (sellerDecision.kind === 'denied') {
+    return (
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-14">
+        <EmptyStateCard
+          icon={Lock}
+          tone="danger"
+          title="Store management restricted"
+          description="THRIFTED currently sells its own curated inventory. Public seller onboarding is closed, and this workspace is restricted to the authorised store account."
+          primaryAction={{ label: 'Browse catalog', to: '/shop' }}
+          secondaryAction={{ label: 'Message our store', to: '/messages' }}
         />
       </div>
     );

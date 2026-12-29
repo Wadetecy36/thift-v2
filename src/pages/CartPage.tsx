@@ -63,11 +63,11 @@ export function CartPage() {
   if (detailedItems.length === 0) {
     return (
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 space-y-12">
-        <div className="ui-card max-w-xl mx-auto px-6 py-10 sm:p-12 text-center space-y-4">
+        <div className="ui-card max-w-xl mx-auto px-6 py-10 sm:p-12 text-center space-y-4 shadow-[var(--th-shadow-sm)]">
           <EmptyCartIllustration className="w-32 h-26 mx-auto" />
           <h1 className="font-display font-extrabold text-2xl text-brand-ink">Your cart is empty</h1>
           <p className="text-sm text-brand-muted max-w-md mx-auto">
-            Browse clothing, shoes, bags, and vintage pieces listed by sellers across Ghana.
+            Browse curated clothing, shoes, bags, and vintage pieces from THRIFTED across Ghana.
           </p>
           <Link to="/" className="ui-btn-primary">
             Browse listings
@@ -111,7 +111,7 @@ export function CartPage() {
                 >
                   <Link
                     to={`/product/${product.id}`}
-                    className="w-24 sm:w-28 aspect-[4/5] rounded-xl overflow-hidden bg-brand-stone shrink-0"
+                    className="w-24 sm:w-28 aspect-[4/5] rounded-lg overflow-hidden bg-brand-stone border border-brand-border/60 shrink-0"
                   >
                     <ProductMedia
                       imageUrl={product.images?.[0] || product.imageUrl}
@@ -160,12 +160,12 @@ export function CartPage() {
 
                     <div className="pt-2 flex items-center justify-between gap-4 flex-wrap">
                       <div className="flex items-center gap-3">
-                        <div className="inline-flex items-center border border-brand-border rounded-lg bg-brand-cream">
+                        <div className="inline-flex items-center border-[1.5px] border-brand-border rounded-lg bg-brand-cream overflow-hidden">
                           <button
                             type="button"
                             onClick={() => updateCartQty(product.id, quantity - 1)}
                             aria-label={`Decrease quantity for ${product.title}`}
-                            className="w-11 h-11 sm:w-9 sm:h-9 text-sm font-semibold text-brand-ink hover:bg-brand-stone cursor-pointer"
+                            className="w-11 h-11 sm:w-9 sm:h-9 text-sm font-semibold text-brand-ink hover:bg-brand-surface-alt cursor-pointer transition-colors"
                           >
                             −
                           </button>
@@ -175,7 +175,7 @@ export function CartPage() {
                             disabled={quantity >= product.stock || Boolean(offerId)}
                             onClick={() => updateCartQty(product.id, quantity + 1)}
                             aria-label={`Increase quantity for ${product.title}`}
-                            className="w-11 h-11 sm:w-9 sm:h-9 text-sm font-semibold text-brand-ink hover:bg-brand-stone disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                            className="w-11 h-11 sm:w-9 sm:h-9 text-sm font-semibold text-brand-ink hover:bg-brand-surface-alt disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed transition-colors"
                           >
                             +
                           </button>
@@ -192,7 +192,7 @@ export function CartPage() {
                       <button
                         type="button"
                         onClick={() => removeFromCart(product.id)}
-                        className="min-h-[44px] sm:min-h-0 px-2 -mr-2 inline-flex items-center gap-1.5 text-xs font-medium text-brand-muted hover:text-brand-orange transition-colors cursor-pointer"
+                        className="min-h-[44px] sm:min-h-[36px] px-2.5 -mr-2 rounded-lg inline-flex items-center gap-1.5 text-xs font-semibold text-brand-muted hover:text-brand-terracotta hover:bg-[var(--th-accent-terracotta-soft)] transition-colors cursor-pointer"
                       >
                         <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
                         Remove

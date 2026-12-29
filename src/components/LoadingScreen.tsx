@@ -1,200 +1,158 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { animate, stagger, svg, utils } from 'animejs';
 import { useAccessibility } from '../context/AccessibilityContext';
 
 interface LoadingScreenProps {
   visible: boolean;
   onComplete: () => void;
-  /** Optional future video asset path when ready to swap in user's loading video */
+  /** Optional video asset path when swapping in a pre-rendered intro clip */
   videoSrc?: string;
 }
 
-/* ------------------------------------------------------------------ */
-/* Typography constants aligned with the site's design system          */
-/* ------------------------------------------------------------------ */
-
 const DISPLAY_FONT = '"Fraunces", "Iowan Old Style", "Palatino Linotype", Georgia, serif';
 const UI_FONT = '"DM Sans", system-ui, -apple-system, sans-serif';
-
-const WORDMARK = 'THRIFTED'.split('');
 const SLOGAN = 'Ghana’s curated thrift marketplace';
-const SLOGAN_WORDS = SLOGAN.split(' ');
 
-/* Timing (ms). Stage 1 → 2 → 3, ~3.4s end to end. */
-const COLLAPSE_AT = 1150; // wordmark has landed and held briefly
-const SLOGAN_AT = COLLAPSE_AT + 1040; // emblem has finished drawing
-const TOTAL_MS = SLOGAN_AT + 1250; // slogan lands + short hold
+/* Timing (ms) */
+const REVEAL_AT = 1500;
+const TOTAL_MS = 3400;
 const REDUCED_MS = 400;
-const NUDGE_PX = 34; // emblem lifts to make room for the slogan
 
-type Pausable = { pause: () => unknown };
+/* Garment silhouettes & palette */
+const TEE = 'M34 34L18 42L8 62L22 68L27 60V108H73V60L78 68L92 62L82 42L66 34Q50 48 34 34Z';
+const DRESS = 'M38 34L30 52L40 62L20 118H80L60 62L70 52L62 34Q50 46 38 34Z';
+const JACKET = 'M36 33L20 42L10 92L24 95L29 66V110H71V66L76 95L90 92L80 42L64 33L50 62Z';
 
-/**
- * Runs the whole 3-stage sequence against the DOM under `root`.
- * Returns a cleanup that cancels every timer and pauses every animation,
- * so React 19 StrictMode's mount → unmount → mount never double-plays or freezes.
- * Every tween uses explicit from-values, so a re-run always starts clean.
- */
-function playSequence(root: HTMLElement, finish: () => void): () => void {
-  const timers: number[] = [];
-  const anims: Pausable[] = [];
-  let cancelled = false;
+const GARMENTS = [
+  { d: TEE, fill: '#FACC15' }, // Yellow
+  { d: DRESS, fill: '#FB7185' }, // Pink
+  { d: JACKET, fill: '#F7F5F2' }, // Off-white
+  { d: DRESS, fill: '#34D399' }, // Green
+  { d: TEE, fill: '#FB923C' }, // Orange
+] as const;
 
-  const later = (fn: () => void, ms: number) => {
-    timers.push(
-      window.setTimeout(() => {
-        if (!cancelled) fn();
-      }, ms),
-    );
-  };
+const MIDDLE = 2;
 
-  const cleanup = () => {
-    cancelled = true;
-    timers.forEach((t) => window.clearTimeout(t));
-    anims.forEach((a) => a.pause());
-  };
-
-  const one = <T extends Element>(selector: string) => root.querySelector<T>(selector);
-  const many = <T extends Element>(selector: string) =>
-    Array.from(root.querySelectorAll<T>(selector));
-
-  const letters = many<HTMLElement>('[data-letter]');
-  const rises = many<HTMLElement>('[data-rise]');
-  const frames = many<HTMLElement>('[data-frame]');
-  const sloganWords = many<HTMLElement>('[data-slogan-word]');
-  const group = one<HTMLElement>('[data-emblem-group]');
-  const tile = one<HTMLElement>('[data-tile]');
-  const hook = one<SVGPathElement>('[data-hook]');
-  const shoulders = one<SVGPathElement>('[data-shoulders]');
-  const stitch = one<SVGLineElement>('[data-stitch]');
-  const rule = one<HTMLElement>('[data-rule]');
-  const progress = one<HTMLElement>('[data-progress]');
-
-  if (
-    letters.length === 0 ||
-    !group ||
-    !tile ||
-    !hook ||
-    !shoulders ||
-    !stitch ||
-    !rule ||
-    !progress
-  ) {
-    // Markup missing for some reason: never trap the visitor on the intro.
-    later(finish, REDUCED_MS);
-    return cleanup;
-  }
-
-  // Drawable proxies for the emblem strokes; start fully undrawn.
-  const hookD = svg.createDrawable(hook);
-  const shouldersD = svg.createDrawable(shoulders);
-  const stitchD = svg.createDrawable(stitch);
-  utils.set(hookD, { draw: '0 0' });
-  utils.set(shouldersD, { draw: '0 0' });
-  utils.set(stitchD, { draw: '0 0' });
-
-  /* Quiet bottom progress line runs the whole intro. */
-  anims.push(
-    animate(progress, {
-      scaleX: [0, 1],
-      duration: TOTAL_MS - 120,
-      ease: 'linear',
-    }),
+function Garment({ d, fill }: { d: string; fill: string }) {
+  return (
+    <svg viewBox="0 0 100 124" className="block w-full overflow-visible" fill="none">
+      <path
+        d="M50 24V15C50 12 58 12 58 7C58 -1 44 -1 43 7M50 24L22 42H78Z"
+        stroke="#F7F5F2"
+        strokeWidth="3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path d={d} fill={fill} />
+    </svg>
   );
+}
 
-  /* ---------------- Stage 1: wordmark only ---------------- */
-  anims.push(
-    // Hairline frames draw outward from the centre.
-    animate(frames, {
-      scaleX: [0, 1],
-      duration: 720,
-      delay: stagger(90),
-      ease: 'outExpo',
-    }),
-    // Letters rise out of their masks.
-    animate(rises, {
-      translateY: ['1.3em', '0em'],
-      duration: 600,
-      delay: stagger(48, { start: 140 }),
-      ease: 'outExpo',
-    }),
+function Rail({ still }: { still: boolean }) {
+  const [revealed, setRevealed] = useState(still);
+
+  useEffect(() => {
+    if (still) {
+      setRevealed(true);
+      return;
+    }
+    setRevealed(false);
+    const t = window.setTimeout(() => setRevealed(true), REVEAL_AT);
+    return () => window.clearTimeout(t);
+  }, [still]);
+
+  return (
+    <div aria-hidden="true" className="relative h-[340px] w-full max-w-[448px] sm:h-[360px]">
+      {/* Yellow hanging rail */}
+      <motion.div
+        className="absolute inset-x-0 top-[7px] h-[3px] origin-center rounded-full bg-[#FACC15]"
+        initial={still ? false : { scaleX: 0 }}
+        animate={{ scaleX: 1 }}
+        transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+      />
+
+      {/* Five garments: spring slide in, damped swing, outer 4 part away at REVEAL_AT */}
+      <div className="relative flex justify-center">
+        {GARMENTS.map((garment, i) => {
+          const isMiddle = i === MIDDLE;
+          return (
+            <motion.div
+              key={i}
+              className="w-[20%]"
+              animate={
+                revealed && !isMiddle
+                  ? { x: i < MIDDLE ? -420 : 420, opacity: 0 }
+                  : { x: 0, opacity: 1 }
+              }
+              transition={{ duration: 0.55, ease: [0.7, 0, 0.3, 1] }}
+            >
+              <motion.div
+                initial={still ? false : { x: 420, opacity: 0 }}
+                animate={{ x: 0, opacity: 1 }}
+                transition={{
+                  type: 'spring',
+                  stiffness: 170,
+                  damping: 22,
+                  delay: 0.2 + i * 0.1,
+                }}
+              >
+                <motion.div
+                  style={{ originX: 0.5, originY: 0.05 }}
+                  initial={still ? false : { rotate: 18 }}
+                  animate={{ rotate: still ? 0 : [18, -12, 7, -4, 2, 0] }}
+                  transition={{
+                    duration: 1.5,
+                    ease: 'easeInOut',
+                    delay: 0.3 + i * 0.1,
+                  }}
+                >
+                  <Garment d={garment.d} fill={garment.fill} />
+                </motion.div>
+              </motion.div>
+            </motion.div>
+          );
+        })}
+      </div>
+
+      {/* Hanging THRIFTED price tag */}
+      {revealed && (
+        <motion.div
+          className="absolute inset-x-0 top-[84px] flex flex-col items-center"
+          style={{ originY: 0 }}
+          initial={still ? false : { y: -30, opacity: 0, rotate: -14 }}
+          animate={{ y: 0, opacity: 1, rotate: 0 }}
+          transition={{ type: 'spring', stiffness: 130, damping: 8, delay: 0.15 }}
+        >
+          <span className="block h-[40px] w-px bg-[#F7F5F2]" />
+          <div className="relative rounded-xl bg-[#F7F5F2] px-6 pb-4 pt-7 text-[#064E3B] shadow-md">
+            <span className="absolute left-1/2 top-[10px] h-[10px] w-[10px] -translate-x-1/2 rounded-full bg-[#064E3B]" />
+            <span
+              className="block leading-none"
+              style={{
+                fontFamily: DISPLAY_FONT,
+                fontWeight: 600,
+                fontSize: 'clamp(1.9rem, 9vw, 2.75rem)',
+              }}
+            >
+              THRIFTED
+            </span>
+          </div>
+        </motion.div>
+      )}
+
+      {/* Ghana-focused slogan */}
+      {revealed && (
+        <motion.p
+          className="absolute inset-x-0 bottom-6 m-0 text-center text-base text-[#DCFCE7]"
+          initial={still ? false : { y: 14, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          transition={{ duration: 0.5, delay: 0.55, ease: 'easeOut' }}
+        >
+          {SLOGAN}
+        </motion.p>
+      )}
+    </div>
   );
-
-  /* ---------------- Stage 2: collapse into the emblem ---------------- */
-  const collapse = () => {
-    // Measure at the moment of collapse so late web-font swaps can't skew it.
-    const target = group.getBoundingClientRect();
-    const cx = target.left + target.width / 2;
-    const cy = target.top + target.height / 2;
-
-    const dx: number[] = [];
-    const dy: number[] = [];
-    letters.forEach((el, i) => {
-      const r = el.getBoundingClientRect();
-      dx[i] = cx - (r.left + r.width / 2);
-      dy[i] = cy - (r.top + r.height / 2);
-    });
-
-    // Every glyph is pulled to one point.
-    letters.forEach((el, i) => {
-      anims.push(
-        animate(el, {
-          translateX: dx[i] ?? 0,
-          translateY: dy[i] ?? 0,
-          scale: [1, 0.12],
-          opacity: [1, 0],
-          duration: 460,
-          ease: 'inExpo',
-        }),
-      );
-    });
-
-    anims.push(
-      animate(frames, {
-        scaleX: [1, 0],
-        opacity: [1, 0],
-        duration: 380,
-        ease: 'inExpo',
-      }),
-
-      // At the peak the point blooms into the ivory tile.
-      animate(tile, { opacity: [0, 1], duration: 60, delay: 380, ease: 'linear' }),
-      animate(tile, { scale: [0.06, 1], duration: 520, delay: 380, ease: 'outExpo' }),
-
-      // Hanger hook → shoulders → terracotta stitch, drawn in order.
-      animate(hook, { opacity: [0, 1], duration: 1, delay: 470 }),
-      animate(hookD, { draw: ['0 0', '0 1'], duration: 320, delay: 470, ease: 'outQuad' }),
-      animate(shoulders, { opacity: [0, 1], duration: 1, delay: 560 }),
-      animate(shouldersD, { draw: ['0 0', '0 1'], duration: 400, delay: 560, ease: 'outQuad' }),
-      animate(stitch, { opacity: [0, 1], duration: 1, delay: 820 }),
-      animate(stitchD, { draw: ['0 0', '0 1'], duration: 220, delay: 820, ease: 'outQuad' }),
-    );
-  };
-
-  /* ---------------- Stage 3: slogan underneath ---------------- */
-  const revealSlogan = () => {
-    anims.push(
-      animate(group, {
-        translateY: [0, -NUDGE_PX],
-        duration: 440,
-        ease: 'inOutQuart',
-      }),
-      animate(rule, { scaleX: [0, 1], duration: 420, delay: 140, ease: 'outExpo' }),
-      animate(sloganWords, {
-        translateY: ['1.2em', '0em'],
-        duration: 520,
-        delay: stagger(65, { start: 240 }),
-        ease: 'outExpo',
-      }),
-    );
-  };
-
-  later(collapse, COLLAPSE_AT);
-  later(revealSlogan, SLOGAN_AT);
-  later(finish, TOTAL_MS);
-
-  return cleanup;
 }
 
 export function LoadingScreen({ visible, onComplete, videoSrc }: LoadingScreenProps) {
@@ -202,16 +160,13 @@ export function LoadingScreen({ visible, onComplete, videoSrc }: LoadingScreenPr
   const systemReduced = useReducedMotion();
   const reduced = preferences.reduceMotion || Boolean(systemReduced);
 
-  const rootRef = useRef<HTMLDivElement>(null);
   const onCompleteRef = useRef(onComplete);
   const doneRef = useRef(false);
 
-  // Keep the latest callback without restarting the sequence when the parent re-renders.
   useEffect(() => {
     onCompleteRef.current = onComplete;
   }, [onComplete]);
 
-  // Fires at most once per showing, whether from the timer, Skip, or Escape.
   const finish = useCallback(() => {
     if (doneRef.current) return;
     doneRef.current = true;
@@ -226,210 +181,47 @@ export function LoadingScreen({ visible, onComplete, videoSrc }: LoadingScreenPr
       if (e.key === 'Escape') finish();
     };
     window.addEventListener('keydown', onKey);
-
-    let stop: () => void;
-    if (reduced) {
-      const t = window.setTimeout(finish, REDUCED_MS);
-      stop = () => window.clearTimeout(t);
-    } else if (videoSrc) {
-      const t = window.setTimeout(finish, TOTAL_MS);
-      stop = () => window.clearTimeout(t);
-    } else if (rootRef.current) {
-      stop = playSequence(rootRef.current, finish);
-    } else {
-      const t = window.setTimeout(finish, REDUCED_MS);
-      stop = () => window.clearTimeout(t);
-    }
+    const t = window.setTimeout(finish, reduced ? REDUCED_MS : TOTAL_MS);
 
     return () => {
       window.removeEventListener('keydown', onKey);
-      stop();
+      window.clearTimeout(t);
     };
-  }, [visible, reduced, videoSrc, finish]);
+  }, [visible, reduced, finish]);
 
   return (
     <AnimatePresence>
       {visible && (
         <motion.div
-          ref={rootRef}
           role="status"
           aria-label="Loading THRIFTED marketplace"
+          onClick={finish}
           initial={false}
           exit={
             reduced
               ? { opacity: 0, transition: { duration: 0.2, ease: 'easeOut' } }
               : { y: '-100%', transition: { duration: 0.65, ease: [0.76, 0, 0.24, 1] } }
           }
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-[#064E3B] px-6 text-[#F7F5F2] dark:bg-[#111218] dark:text-[#F5F4F9]"
+          className="fixed inset-0 z-50 flex cursor-pointer flex-col items-center justify-center overflow-hidden bg-[#064E3B] px-4 text-[#F7F5F2]"
           style={{ fontFamily: UI_FONT }}
         >
           <span className="sr-only">{SLOGAN}</span>
-
-          {videoSrc ? (
+          {videoSrc && !reduced ? (
             <video
               src={videoSrc}
               autoPlay
               muted
               playsInline
               onEnded={finish}
-              className="w-full max-w-md rounded-2xl object-cover"
+              className="w-full max-w-[448px] rounded-2xl object-cover"
             />
           ) : (
-            <div
-              aria-hidden="true"
-              className="relative grid h-[340px] w-full max-w-xl place-items-center"
-            >
-              {/* ---- Stage 1: wordmark ---- */}
-              <div
-                className="relative col-start-1 row-start-1 px-5 py-4"
-                style={{ visibility: reduced ? 'hidden' : 'visible' }}
-              >
-                <div
-                  data-frame
-                  className="absolute inset-x-0 top-0 flex items-center justify-between"
-                  style={{ transform: 'scaleX(0)' }}
-                >
-                  <i className="block size-1 bg-[#FB7185] dark:bg-[#FACC15]" />
-                  <i className="block h-px flex-1 bg-[#FACC15] dark:bg-[#34D399]" />
-                  <i className="block size-1 bg-[#FB7185] dark:bg-[#FACC15]" />
-                </div>
-
-                <div
-                  className="flex text-[#F7F5F2] dark:text-[#F5F4F9]"
-                  style={{
-                    fontFamily: DISPLAY_FONT,
-                    fontWeight: 600,
-                    fontSize: 'clamp(1.75rem, 8.5vw, 3.75rem)',
-                    lineHeight: 1.1,
-                  }}
-                >
-                  {WORDMARK.map((ch, i) => (
-                    <span
-                      key={i}
-                      data-letter
-                      className="inline-block overflow-hidden"
-                      style={{ padding: '0.1em 0.07em' }}
-                    >
-                      <span
-                        data-rise
-                        className="inline-block"
-                        style={{ transform: 'translateY(1.3em)' }}
-                      >
-                        {ch}
-                      </span>
-                    </span>
-                  ))}
-                </div>
-
-                <div
-                  data-frame
-                  className="absolute inset-x-0 bottom-0 flex items-center justify-between"
-                  style={{ transform: 'scaleX(0)' }}
-                >
-                  <i className="block size-1 bg-[#FB7185] dark:bg-[#FACC15]" />
-                  <i className="block h-px flex-1 bg-[#FACC15] dark:bg-[#34D399]" />
-                  <i className="block size-1 bg-[#FB7185] dark:bg-[#FACC15]" />
-                </div>
-              </div>
-
-              {/* ---- Stage 2: emblem (tile) ---- */}
-              <div
-                data-emblem-group
-                className="relative col-start-1 row-start-1 grid place-items-center"
-                style={{ transform: reduced ? `translateY(-${NUDGE_PX}px)` : 'translateY(0px)' }}
-              >
-                <div
-                  data-tile
-                  className="col-start-1 row-start-1"
-                  style={{
-                    opacity: reduced ? 1 : 0,
-                    transform: reduced ? 'none' : 'scale(0.06)',
-                  }}
-                >
-                  <svg width="96" height="96" viewBox="0 0 96 96" fill="none">
-                    <rect
-                      width="96"
-                      height="96"
-                      rx="24"
-                      className="fill-[#F7F5F2] dark:fill-[#34D399]"
-                    />
-                    <path
-                      data-hook
-                      d="M42 32.4C42 28.32 44.88 25.2 48.72 25.2C52.56 25.2 55.2 27.84 55.2 31.2C55.2 34.32 52.8 36.24 48 38.88"
-                      className="stroke-[#0B7D52] dark:stroke-[#0B1310]"
-                      strokeWidth="5.5"
-                      strokeLinecap="round"
-                      style={{ opacity: reduced ? 1 : 0 }}
-                    />
-                    <path
-                      data-shoulders
-                      d="M48 39.6L24 55.68C22.32 56.88 23.04 59.52 25.2 59.52H70.8C72.96 59.52 73.68 56.88 72 55.68L48 39.6Z"
-                      className="stroke-[#0B7D52] dark:stroke-[#0B1310]"
-                      strokeWidth="5.5"
-                      strokeLinejoin="round"
-                      style={{ opacity: reduced ? 1 : 0 }}
-                    />
-                    <line
-                      data-stitch
-                      x1="32.4"
-                      y1="70.8"
-                      x2="63.6"
-                      y2="70.8"
-                      className="stroke-[#E11D48] dark:stroke-[#181822]"
-                      strokeWidth="4.8"
-                      strokeLinecap="round"
-                      style={{ opacity: reduced ? 1 : 0 }}
-                    />
-                  </svg>
-                </div>
-              </div>
-
-              {/* ---- Stage 3: slogan under the emblem ---- */}
-              <div
-                className="absolute inset-x-0 flex flex-col items-center"
-                style={{ top: 'calc(50% + 58px)' }}
-              >
-                <span
-                  data-rule
-                  className="block h-px w-14 bg-[#FACC15] dark:bg-[#34D399]"
-                  style={{
-                    transform: reduced ? 'none' : 'scaleX(0)',
-                  }}
-                />
-                <p
-                  className="mt-4 flex max-w-[20rem] flex-wrap justify-center gap-x-[0.35em] text-center text-[0.9375rem] text-[#DCFCE7] dark:text-[#A7A5B8] sm:text-base"
-                  style={{ letterSpacing: '0.02em', lineHeight: 1.4 }}
-                >
-                  {SLOGAN_WORDS.map((word) => (
-                    <span key={word} className="inline-block overflow-hidden py-[0.15em]">
-                      <span
-                        data-slogan-word
-                        className="inline-block"
-                        style={{ transform: reduced ? 'none' : 'translateY(1.2em)' }}
-                      >
-                        {word}
-                      </span>
-                    </span>
-                  ))}
-                </p>
-              </div>
-            </div>
-          )}
-
-          {/* Quiet progress line */}
-          {!reduced && !videoSrc && (
-            <div className="absolute inset-x-0 bottom-0 flex justify-center pb-[calc(env(safe-area-inset-bottom)+1.5rem)]">
-              <div className="h-[2px] w-40 overflow-hidden bg-[#F7F5F2]/16 dark:bg-[#F5F4F9]/14">
-                <div
-                  data-progress
-                  className="h-full w-full origin-left bg-[#FACC15] dark:bg-[#34D399]"
-                  style={{ transform: 'scaleX(0)' }}
-                />
-              </div>
-            </div>
+            <Rail still={reduced} />
           )}
         </motion.div>
       )}
     </AnimatePresence>
   );
 }
+
+export default LoadingScreen;

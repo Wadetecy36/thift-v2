@@ -23,6 +23,15 @@ function statusToneClass(status: DiagnosticChannelStatus): string {
   return 'text-white/60';
 }
 
+function isRealtimeDebugEnabledInStorage(): boolean {
+  try {
+    return window.localStorage.getItem('thrifted_rt_debug') === '1';
+  } catch {
+    // Storage can be unavailable in restricted or privacy-focused browsing contexts.
+    return false;
+  }
+}
+
 /**
  * Development-only realtime diagnostics panel.
  * Returns null unconditionally in production builds and never renders PII, tokens, or payloads.
@@ -37,7 +46,7 @@ export function RealtimeDiagnosticsBadge() {
     import.meta.env.DEV &&
     typeof window !== 'undefined' &&
     (window.location.search.includes('rtdebug=1') ||
-      window.localStorage.getItem('thrifted_rt_debug') === '1');
+      isRealtimeDebugEnabledInStorage());
 
   useEffect(() => {
     if (!debugEnabled) return;

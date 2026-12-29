@@ -25,8 +25,8 @@ export default defineConfig(() => {
           short_name: 'THRIFTED',
           description:
             'Discover affordable pre-owned clothing, shoes, bags, and accessories from sellers across Ghana.',
-          theme_color: '#0B7D52',
-          background_color: '#F7F5F2',
+          theme_color: '#FBF6EA',
+          background_color: '#FBF6EA',
           display: 'standalone',
           orientation: 'portrait-primary',
           start_url: '/',
@@ -114,9 +114,39 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'vendor-react',
+                test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+                priority: 30,
+              },
+              {
+                name: 'vendor-firebase',
+                test: /node_modules[\\/](@firebase|firebase)[\\/]/,
+                priority: 25,
+              },
+              {
+                name: 'vendor-supabase',
+                test: /node_modules[\\/]@supabase[\\/]/,
+                priority: 25,
+              },
+              {
+                name: 'vendor-motion',
+                test: /node_modules[\\/](motion|motion-dom|motion-utils|framer-motion)[\\/]/,
+                priority: 20,
+              },
+            ],
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
-        '@': path.resolve(import.meta.dirname, '.'),
+        '@': path.resolve(import.meta.dirname, 'src'),
       },
     },
     server: {

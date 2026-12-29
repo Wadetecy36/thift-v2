@@ -1,0 +1,81 @@
+{
+  "manifestVersion": 1,
+  "manifestId": "local-rehearsal-20261227",
+  "environment": "rehearsal",
+  "destinationUid": "local-dest-uid-00000001",
+  "listings": [
+    {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "sourceSellerUid": "local-seller-01-uid-0000001",
+      "stock": 1,
+      "status": "published"
+    },
+    {
+      "id": "11111111-1111-4111-8111-111111111112",
+      "sourceSellerUid": "local-seller-02-uid-0000001",
+      "stock": 1,
+      "status": "published"
+    },
+    {
+      "id": "11111111-1111-4111-8111-111111111113",
+      "sourceSellerUid": "local-seller-03-uid-0000001",
+      "stock": 0,
+      "status": "published"
+    },
+    {
+      "id": "11111111-1111-4111-8111-111111111114",
+      "sourceSellerUid": "local-seller-03-uid-0000001",
+      "stock": 1,
+      "status": "published"
+    },
+    {
+      "id": "11111111-1111-4111-8111-111111111115",
+      "sourceSellerUid": "local-seller-03-uid-0000001",
+      "stock": 1,
+      "status": "published"
+    },
+    {
+      "id": "11111111-1111-4111-8111-111111111116",
+      "sourceSellerUid": "local-seller-03-uid-0000001",
+      "stock": 1,
+      "status": "published"
+    }
+  ],
+  "images": [
+    {
+      "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+      "listingId": "11111111-1111-4111-8111-111111111111",
+      "position": 0,
+      "sourcePath": "local-seller-01-uid-0000001/11111111-1111-4111-8111-111111111111/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1.webp",
+      "destinationPath": "local-dest-uid-00000001/listings/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1.webp",
+      "contentType": "image/webp",
+      "bytes": 44,
+      "sha256": "30aed0e0dac85c938d482469158bd18c6a669b5c7b450a2f745b13d0d8fd6d01"
+    },
+    {
+      "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2",
+      "listingId": "11111111-1111-4111-8111-111111111114",
+      "position": 0,
+      "sourcePath": "local-seller-03-uid-0000001/11111111-1111-4111-8111-111111111114/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2.webp",
+      "destinationPath": "local-dest-uid-00000001/listings/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2.webp",
+      "contentType": "image/webp",
+      "bytes": 52,
+      "sha256": "3b5552e1bbb71e92d56b4759fc7e7aab59febdec981dac44d2bf2a0c1231a7f0"
+    },
+    {
+      "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3",
+      "listingId": "11111111-1111-4111-8111-111111111116",
+      "position": 0,
+      "sourcePath": "local-seller-03-uid-0000001/listings/99999999-9999-4999-8999-999999999999.jpg",
+      "destinationPath": "local-dest-uid-00000001/listings/99999999-9999-4999-8999-999999999999.jpg",
+      "contentType": "image/jpeg",
+      "bytes": 36,
+      "sha256": "dff2ce0238f997956dd2ba1b24dfff4d0e9294936c37c04c09696f5f024f55fc"
+    }
+  ],
+  "expectedCounts": {
+    "listings": 6,
+    "images": 3,
+    "stockZeroListings": 1
+  }
+}

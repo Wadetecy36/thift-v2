@@ -30,7 +30,7 @@ export function AboutPage() {
       <PageHeader
         eyebrow="About THRIFTED"
         title="Built for everyday second-hand fashion across Ghana."
-        subtitle="THRIFTED connects students, young professionals, and independent thrift vendors across Accra, Madina, Osu, East Legon, Tema, Kasoa, Kumasi, Takoradi, and Cape Coast—making quality pre-owned clothing easy to browse by size, condition, and neighbourhood."
+        subtitle="THRIFTED is a curated second-hand and vintage clothing store serving shoppers across Accra, Madina, Osu, East Legon, Tema, Kasoa, Kumasi, Takoradi, and Cape Coast—making quality pre-owned pieces easy to browse by size, condition, and neighbourhood."
       />
 
       <div className="ui-card-muted px-4 py-3 text-xs sm:text-sm text-brand-muted leading-relaxed">
@@ -60,18 +60,18 @@ export function AboutPage() {
           <h2 className="font-display font-bold text-lg text-brand-ink">Ready to explore?</h2>
           <p className="text-sm text-brand-muted">
             {activeCount > 0
-              ? `Browse ${activeCount} available ${activeCount === 1 ? 'piece' : 'pieces'} or list an item yourself.`
+              ? `Browse ${activeCount} available ${activeCount === 1 ? 'piece' : 'pieces'} from our curated stock.`
               : catalogSource === 'supabase'
-                ? 'Explore the storefront or check back as new listings are published.'
-                : 'Explore the storefront or list an item yourself.'}
+                ? 'Explore the storefront or check back as new drops are published.'
+                : 'Explore the storefront or check back as new drops are published.'}
           </p>
         </div>
         <div className="flex flex-wrap gap-2.5">
           <Link to="/shop" className="ui-btn-primary">
             Shop finds
           </Link>
-          <Link to="/sell" className="ui-btn-secondary">
-            Start selling
+          <Link to="/messages" className="ui-btn-secondary">
+            Message store
           </Link>
           <Link to="/contact?topic=beta-feedback" className="ui-btn-secondary">
             Share feedback

@@ -14,7 +14,7 @@ interface ProductMediaProps {
 export function GarmentStudioSvg({
   garmentArt,
   cropMode = 'full',
-  bgColor = '#F1EFE7',
+  bgColor = 'var(--th-stone)',
 }: {
   garmentArt: GarmentArtSpec;
   cropMode?: 'full' | 'detail' | 'texture';
@@ -249,7 +249,7 @@ export function GarmentStudioSvg({
         rx="66"
         ry="8"
         fill="#000000"
-        opacity={bgColor === '#F1EFE7' ? 0.06 : 0.22}
+        opacity={bgColor === '#F1EFE7' || bgColor === 'var(--th-stone)' ? 0.08 : 0.22}
       />
       {renderShape()}
     </svg>
@@ -262,7 +262,7 @@ export function ProductMedia({
   title,
   className = '',
   cropMode = 'full',
-  loading = 'eager',
+  loading = 'lazy',
 }: ProductMediaProps) {
   const imgRef = useRef<HTMLImageElement>(null);
   const [imgError, setImgError] = useState(false);
