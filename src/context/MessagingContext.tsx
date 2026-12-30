@@ -33,7 +33,9 @@ import {
   getSupabaseMessagingService,
   getUnreadCountForViewer,
   hydrateConversationListingSnapshot,
+  isConversationParticipantOrStoreOwner,
   isMessagingAuthError,
+  isStoreSideViewer,
   isValidConversationUuid,
   mergeMarketplaceMessages,
   parseTimestampMs,
@@ -54,6 +56,7 @@ import {
   type ResolvedConversationListing,
   type SupabaseMessagingSubscriptionHandle,
 } from '../lib/supabase/messaging';
+import { checkCurrentSellerAuthorization } from '../lib/supabase/seller';
 import type { Product, Seller } from '../types/marketplace';
 import { useFirebaseAuth } from './FirebaseAuthContext';
 import { useMarketplace } from './MarketplaceContext';
@@ -154,12 +157,30 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
   const [extraSellersByUid, setExtraSellersByUid] = useState<Record<string, Seller>>({});
   const [extraListingsById, setExtraListingsById] = useState<Record<string, Product>>({});
 
+  const [storeOwnerAuthState, setStoreOwnerAuthState] = useState<{
+    uid: string | null;
+    authorized: boolean;
+    resolved: boolean;
+  }>({ uid: null, authorized: false, resolved: false });
+
+  const isAuthorizedStoreOwner = Boolean(
+    messagingEnabled &&
+      firebaseUid &&
+      storeOwnerAuthState.uid === firebaseUid &&
+      storeOwnerAuthState.authorized
+  );
+  const isStoreOwnerAuthResolved =
+    !messagingEnabled ||
+    !firebaseUid ||
+    (storeOwnerAuthState.uid === firebaseUid && storeOwnerAuthState.resolved);
+
   const identity = useMemo<MessagingIdentity | null>(
     () => (messagingEnabled && firebaseUid ? { firebaseUid } : null),
     [messagingEnabled, firebaseUid]
   );
 
   const identityRef = useRef<MessagingIdentity | null>(identity);
+  const isAuthorizedStoreOwnerRef = useRef(isAuthorizedStoreOwner);
   const authGenerationRef = useRef(0);
   const visibleConversationIdRef = useRef<string | null>(null);
   const conversationsRef = useRef<MarketplaceConversation[]>([]);
@@ -202,6 +223,7 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   identityRef.current = identity;
+  isAuthorizedStoreOwnerRef.current = isAuthorizedStoreOwner;
   conversationsRef.current = conversations;
   messagesRef.current = messagesByConversationId;
   messagesLoadedRef.current = messagesLoadedByConversationId;
@@ -346,20 +368,27 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
         }
         if (result.updatedCount > 0) {
           const nowIso = new Date().toISOString();
+          const conv = conversationsRef.current.find((c) => c.id === conversationId);
+          const isStoreSide = conv
+            ? isStoreSideViewer(conv, uid, isAuthorizedStoreOwnerRef.current)
+            : false;
           setMessagesByConversationId((prev) => {
             const list = prev[conversationId];
             if (!list) return prev;
             return {
               ...prev,
-              [conversationId]: list.map((msg) =>
-                msg.recipientUid === uid && msg.deliveryState === 'sent'
+              [conversationId]: list.map((msg) => {
+                const isIncoming =
+                  msg.recipientUid === uid ||
+                  (isStoreSide && Boolean(conv) && msg.senderUid === conv!.buyerUid);
+                return isIncoming && msg.deliveryState === 'sent'
                   ? {
                       ...msg,
                       deliveryState: 'delivered',
                       deliveredAt: msg.deliveredAt ?? nowIso,
                     }
-                  : msg
-              ),
+                  : msg;
+              }),
             };
           });
         }
@@ -374,6 +403,7 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
 
   const ackUnreadConversationsDelivery = useCallback(
     async (rows: readonly MarketplaceConversation[], uid: string, gen: number) => {
+      const storeOwner = isAuthorizedStoreOwnerRef.current;
       const candidates = selectConversationsNeedingDeliveryAck(
         rows,
         uid,
@@ -381,6 +411,7 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
         {
           maxConversations: 10,
           visibleConversationId: visibleConversationIdRef.current,
+          isAuthorizedStoreOwner: storeOwner,
         }
       );
 
@@ -388,7 +419,7 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
         if (authGenerationRef.current !== gen || identityRef.current?.firebaseUid !== uid) {
           return;
         }
-        const signature = buildDeliveryAckSignature(conv, uid);
+        const signature = buildDeliveryAckSignature(conv, uid, storeOwner);
         ackCheckedSignaturesRef.current.add(signature);
         await ackConversationDelivery(conv.id, uid, gen);
       }
@@ -403,18 +434,23 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
       if (!messagingEnabled || !activeIdentity || !conversationId) return;
 
       const uid = activeIdentity.firebaseUid;
+      const storeOwner = isAuthorizedStoreOwnerRef.current;
       const conv = conversationsRef.current.find((c) => c.id === conversationId);
-      const hasUnreadSummary = conv ? getUnreadCountForViewer(conv, uid) > 0 : true;
+      const isStoreSide = conv ? isStoreSideViewer(conv, uid, storeOwner) : false;
+      const isIncomingMessage = (m: ClientMarketplaceMessage) =>
+        m.recipientUid === uid ||
+        (isStoreSide && Boolean(conv) && m.senderUid === conv!.buyerUid);
+      const hasUnreadSummary = conv ? getUnreadCountForViewer(conv, uid, storeOwner) > 0 : true;
       const loadedMsgs = messagesRef.current[conversationId] ?? [];
       const hasUnreadLoaded = loadedMsgs.some(
-        (m) => m.recipientUid === uid && m.deliveryState !== 'read' && !m.optimistic
+        (m) => isIncomingMessage(m) && m.deliveryState !== 'read' && !m.optimistic
       );
       if (!hasUnreadSummary && !hasUnreadLoaded) return;
       if (readInFlightRef.current.has(conversationId)) return;
 
       readInFlightRef.current.add(conversationId);
       const readAtIso = new Date().toISOString();
-      const watermark = getLatestReadWatermark(conv, loadedMsgs, uid);
+      const watermark = getLatestReadWatermark(conv, loadedMsgs, uid, storeOwner);
       const watermarkMs = parseTimestampMs(watermark) || Date.now();
 
       try {
@@ -436,7 +472,7 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
           return {
             ...prev,
             [conversationId]: list.map((msg) =>
-              msg.recipientUid === uid && msg.deliveryState !== 'read' && !msg.optimistic
+              isIncomingMessage(msg) && msg.deliveryState !== 'read' && !msg.optimistic
                 ? {
                     ...msg,
                     deliveryState: 'read',
@@ -458,7 +494,7 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
                 buyerLastReadAt: watermark,
               };
             }
-            if (item.sellerUid === uid) {
+            if (isStoreSideViewer(item, uid, storeOwner)) {
               return {
                 ...item,
                 sellerUnreadCount: 0,
@@ -499,7 +535,10 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
       const promise = (async () => {
         try {
           const service = getSupabaseMessagingService();
-          const rows = await service.fetchConversations(100);
+          const storeOwner = isAuthorizedStoreOwnerRef.current;
+          const rows = storeOwner
+            ? await service.fetchConversations(100, { isAuthorizedStoreOwner: true })
+            : await service.fetchConversations(100);
           if (
             authGenerationRef.current !== gen ||
             identityRef.current?.firebaseUid !== activeIdentity.firebaseUid
@@ -516,7 +555,12 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
             return nextSnapshot;
           });
           setPendingUnreadMessages((prev) =>
-            reconcilePendingUnreadMessages(prev, nextSnapshot, activeIdentity.firebaseUid)
+            reconcilePendingUnreadMessages(
+              prev,
+              nextSnapshot,
+              activeIdentity.firebaseUid,
+              storeOwner
+            )
           );
           setInboxHydrated(true);
           initialInboxDoneRef.current = true;
@@ -648,11 +692,21 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
         const gen = authGenerationRef.current;
         if (visibleConversationIdRef.current === convId) {
           void markConversationAsReadRef.current(convId);
-        } else if (
-          uid &&
-          merged.some((m) => m.recipientUid === uid && m.deliveryState === 'sent' && !m.optimistic)
-        ) {
-          void ackConversationDeliveryRef.current(convId, uid, gen);
+        } else if (uid) {
+          const conv = conversationsRef.current.find((c) => c.id === convId);
+          const isStoreSide = conv
+            ? isStoreSideViewer(conv, uid, isAuthorizedStoreOwnerRef.current)
+            : false;
+          if (
+            merged.some((m) => {
+              const isIncoming =
+                m.recipientUid === uid ||
+                (isStoreSide && Boolean(conv) && m.senderUid === conv!.buyerUid);
+              return isIncoming && m.deliveryState === 'sent' && !m.optimistic;
+            })
+          ) {
+            void ackConversationDeliveryRef.current(convId, uid, gen);
+          }
         }
       },
       onError: (convId, message) => {
@@ -1032,11 +1086,50 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
     const activeIdentity = identityRef.current;
     if (!messagingEnabled || !activeIdentity) return;
 
+    const storeOwner = isAuthorizedStoreOwnerRef.current;
     const unreadConvs = conversationsRef.current.filter(
-      (c) => getUnreadCountForViewer(c, activeIdentity.firebaseUid) > 0
+      (c) => getUnreadCountForViewer(c, activeIdentity.firebaseUid, storeOwner) > 0
     );
     await Promise.allSettled(unreadConvs.map((c) => markConversationAsRead(c.id)));
   }, [messagingEnabled, markConversationAsRead]);
+
+  // Resolve single-store owner authorization from the database (never by email).
+  useEffect(() => {
+    if (!messagingEnabled || authLoading || !firebaseUid) {
+      setStoreOwnerAuthState({ uid: null, authorized: false, resolved: true });
+      return;
+    }
+
+    let active = true;
+    setStoreOwnerAuthState((prev) =>
+      prev.uid === firebaseUid && prev.resolved
+        ? prev
+        : { uid: firebaseUid, authorized: false, resolved: false }
+    );
+
+    void checkCurrentSellerAuthorization()
+      .then((result) => {
+        if (!active) return;
+        setStoreOwnerAuthState({
+          uid: firebaseUid,
+          authorized: result.status === 'authorized' && result.isAuthorizedSeller === true,
+          resolved: true,
+        });
+      })
+      .catch(() => {
+        if (!active) return;
+        // Fail closed: customer messaging remains available, store escalation stays off.
+        setStoreOwnerAuthState({
+          uid: firebaseUid,
+          authorized: false,
+          resolved: true,
+        });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [messagingEnabled, authLoading, firebaseUid, sessionAttempt]);
 
   // Reset & initialize messaging lifecycle strictly tied to Firebase Auth user.
   useEffect(() => {
@@ -1057,6 +1150,12 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
+    if (!isStoreOwnerAuthResolved) {
+      setSessionStatus('idle');
+      setSessionError(null);
+      return;
+    }
+
     const activeIdentity: MessagingIdentity = { firebaseUid: firebaseUser.uid };
     setSessionStatus('ready');
     setSessionError(null);
@@ -1072,6 +1171,7 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
 
     const subscription = subscribeToSupabaseMessaging({
       uid: firebaseUser.uid,
+      isAuthorizedStoreOwner,
       getIdToken: () => firebaseUser.getIdToken(false),
       onConversationChange: (_eventType, row) => {
         if (
@@ -1080,7 +1180,13 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
         ) {
           return;
         }
-        if (row.buyerUid !== firebaseUser.uid && row.sellerUid !== firebaseUser.uid) {
+        if (
+          !isConversationParticipantOrStoreOwner(
+            row,
+            firebaseUser.uid,
+            isAuthorizedStoreOwner
+          )
+        ) {
           return;
         }
 
@@ -1091,18 +1197,32 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
           return nextConversations;
         });
         setPendingUnreadMessages((prev) =>
-          reconcilePendingUnreadMessages(prev, nextConversations, firebaseUser.uid)
+          reconcilePendingUnreadMessages(
+            prev,
+            nextConversations,
+            firebaseUser.uid,
+            isAuthorizedStoreOwner
+          )
         );
 
         const isVisible = visibleConversationIdRef.current === row.id;
-        if (isVisible && getUnreadCountForViewer(row, firebaseUser.uid) > 0) {
+        const viewerUnread = getUnreadCountForViewer(
+          row,
+          firebaseUser.uid,
+          isAuthorizedStoreOwner
+        );
+        if (isVisible && viewerUnread > 0) {
           void markConversationAsRead(row.id);
         } else if (
           !isVisible &&
-          getUnreadCountForViewer(row, firebaseUser.uid) > 0 &&
+          viewerUnread > 0 &&
           row.lastMessageSenderUid !== firebaseUser.uid
         ) {
-          const signature = buildDeliveryAckSignature(row, firebaseUser.uid);
+          const signature = buildDeliveryAckSignature(
+            row,
+            firebaseUser.uid,
+            isAuthorizedStoreOwner
+          );
           if (!ackCheckedSignaturesRef.current.has(signature)) {
             ackCheckedSignaturesRef.current.add(signature);
             void ackConversationDelivery(row.id, firebaseUser.uid, gen);
@@ -1116,7 +1236,11 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
         ) {
           return;
         }
-        if (row.senderUid !== firebaseUser.uid && row.recipientUid !== firebaseUser.uid) {
+        if (
+          !isAuthorizedStoreOwner &&
+          row.senderUid !== firebaseUser.uid &&
+          row.recipientUid !== firebaseUser.uid
+        ) {
           return;
         }
 
@@ -1132,7 +1256,13 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
           };
         });
 
-        const isIncoming = row.recipientUid === firebaseUser.uid;
+        const conv = conversationsRef.current.find((c) => c.id === row.conversationId);
+        const isIncoming =
+          row.recipientUid === firebaseUser.uid ||
+          (isAuthorizedStoreOwner &&
+            (conv
+              ? conv.buyerUid !== firebaseUser.uid && row.senderUid === conv.buyerUid
+              : row.senderUid !== firebaseUser.uid));
         const isVisible = visibleConversationIdRef.current === row.conversationId;
 
         if (isIncoming && row.deliveryState !== 'read') {
@@ -1145,6 +1275,7 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
                 viewerUid: firebaseUser.uid,
                 conversations: conversationsRef.current,
                 visibleConversationId: visibleConversationIdRef.current,
+                isAuthorizedStoreOwner,
               })
             );
             if (row.deliveryState === 'sent') {
@@ -1154,9 +1285,7 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
         }
 
         // Refresh inbox if a brand-new conversation's first message arrived before the conversation row.
-        const conversationKnown = conversationsRef.current.some(
-          (c) => c.id === row.conversationId
-        );
+        const conversationKnown = Boolean(conv);
         if (!conversationKnown) {
           void runInboxFetch('new_conversation_message', activeIdentity, gen);
         }
@@ -1248,6 +1377,8 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
     messagingEnabled,
     authLoading,
     firebaseUser,
+    isAuthorizedStoreOwner,
+    isStoreOwnerAuthResolved,
     sessionAttempt,
     resetMessagingState,
     runInboxFetch,
@@ -1268,7 +1399,8 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
     return computeGlobalUnreadCount(
       conversations,
       identity.firebaseUid,
-      pendingUnreadMessages
+      pendingUnreadMessages,
+      isAuthorizedStoreOwner
     );
   }, [
     messagingEnabled,
@@ -1276,6 +1408,7 @@ export function MessagingProvider({ children }: { children: React.ReactNode }) {
     identity,
     conversations,
     pendingUnreadMessages,
+    isAuthorizedStoreOwner,
   ]);
 
   const getSellerMetadata = useCallback(

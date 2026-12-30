@@ -68,11 +68,12 @@ function conditionOptions(): Condition[] {
 }
 
 export function ProductForm({ scope, productId }: { scope: Scope; productId?: string }) {
-  const { state, hydrated } = useMarketplace()
+  const { adminData, ownerData, hydrated } = useMarketplace()
   const basePath = scope === 'admin' ? '/admin/products' : '/owner/inventory'
+  const scopedProducts = scope === 'admin' ? adminData.products : ownerData.products
 
   if (productId) {
-    const product = state.products.find((item) => item.id === productId)
+    const product = scopedProducts.find((item) => item.id === productId)
     if (!product) {
       if (!hydrated) {
         return (
@@ -258,10 +259,10 @@ function ProductFormFields({
     setFormError(undefined)
     try {
       if (product) {
-        await backend.updateProduct(product.id, payload)
+        await backend.updateProduct(product.id, payload, scope)
         toast(`Saved ${payload.name.trim()}`)
       } else {
-        const created = await backend.createProduct(payload)
+        const created = await backend.createProduct(payload, scope)
         toast(`Created ${created.name}${payload.published ? ' — live in the shop' : ' as a draft'}`)
       }
       router.push(basePath)
@@ -659,7 +660,7 @@ function ProductFormFields({
           confirmLabel="Delete listing"
           onConfirm={async () => {
             try {
-              await backend.deleteProduct(product.id)
+              await backend.deleteProduct(product.id, scope)
               toast(`Deleted ${product.name}`, 'info')
               router.push(basePath)
             } catch (error) {

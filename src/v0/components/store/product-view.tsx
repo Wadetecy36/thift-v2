@@ -21,6 +21,7 @@ import { productFromLegacy } from '@/v0/lib/mapping'
 import type { Product } from '@/v0/lib/types'
 import { cn } from '@/v0/lib/utils'
 import { CATEGORY_LABELS, formatDate, formatPrice, formatSize } from '@/v0/lib/format'
+import { canAccessAdmin, canAccessOwner } from '@/v0/lib/services/authorization'
 import { useMarketplace } from '@/v0/components/providers/marketplace-provider'
 import { useToast } from '@/v0/components/providers/toast-provider'
 import { ConditionBadge } from '@/v0/components/ui-kit/badge'
@@ -42,7 +43,7 @@ export function ProductView({ id }: { id: string }) {
   const [lookupError, setLookupError] = useState<string | null>(null)
 
   const session = state.session
-  const isStaff = session?.role === 'owner' || session?.role === 'admin'
+  const isStaff = canAccessOwner(session) || canAccessAdmin(session)
   const catalogProduct = state.products.find((item) => item.id === id)
   const product = catalogProduct ?? (fetchedProduct?.id === id ? fetchedProduct : undefined)
 
@@ -151,10 +152,9 @@ export function ProductView({ id }: { id: string }) {
   const discountPct = product.originalPrice
     ? Math.round((1 - product.price / product.originalPrice) * 100)
     : 0
-  const editHref =
-    session?.role === 'admin'
-      ? `/admin/products/${product.id}`
-      : `/owner/inventory/${product.id}`
+  const editHref = canAccessAdmin(session)
+    ? `/admin/products/${product.id}`
+    : `/owner/inventory/${product.id}`
 
   async function handleAddToCart() {
     if (!product) return
@@ -188,8 +188,8 @@ export function ProductView({ id }: { id: string }) {
       router.push(`/sign-in?next=/product/${encodeURIComponent(product.id)}`)
       return
     }
-    if (session.role !== 'customer') {
-      router.push(session.role === 'admin' ? '/admin/messages' : '/owner/messages')
+    if (isStaff) {
+      router.push(canAccessOwner(session) ? '/owner/messages' : '/admin/messages')
       return
     }
     setMessagingLoading(true)

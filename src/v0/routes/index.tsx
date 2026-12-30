@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { Suspense, lazy, type ReactNode } from 'react'
 import Link from '@/v0/shims/link'
 import { useSearchParams } from '@/v0/shims/navigation'
 
@@ -44,6 +44,25 @@ import { SellBand } from '@/v0/components/store/sell-band'
 import { ShopView } from '@/v0/components/store/shop-view'
 import { StoreShell } from '@/v0/components/store/store-shell'
 
+const AddProductPage = lazy(() =>
+  import('@/pages/AddProductPage').then((m) => ({ default: m.AddProductPage })),
+)
+const SellerDashboardPage = lazy(() =>
+  import('@/pages/SellerDashboardPage').then((m) => ({ default: m.SellerDashboardPage })),
+)
+
+function SellerRouteFallback() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="mx-auto flex min-h-[45vh] max-w-2xl items-center justify-center px-4 py-14 text-sm font-semibold text-muted-foreground"
+    >
+      Loading store workspace…
+    </div>
+  )
+}
+
 type PageKey = string
 
 const STORE_SINGLE = new Set(['/', '/shop', '/saved', '/cart', '/checkout', '/help'])
@@ -78,6 +97,7 @@ const ADMIN_SINGLE = new Set([
   '/admin/sellers',
   '/admin/settings',
 ])
+const SELLER_SINGLE = new Set(['/seller/add', '/seller/dashboard', '/seller/products'])
 
 function decodeParam(value: string): string {
   try {
@@ -98,7 +118,7 @@ function singleSegment(pathname: string, prefix: string): string | null {
 export function matchV0Page(pathname: string): PageKey | null {
   const path = pathname === '' ? '/' : pathname
   if (STORE_SINGLE.has(path) || AUTH_SINGLE.has(path) || ACCOUNT_SINGLE.has(path)) return path
-  if (OWNER_SINGLE.has(path) || ADMIN_SINGLE.has(path)) return path
+  if (OWNER_SINGLE.has(path) || ADMIN_SINGLE.has(path) || SELLER_SINGLE.has(path)) return path
   if (singleSegment(path, '/product/')) return 'product'
   if (singleSegment(path, '/checkout/success/')) return 'order-success'
   if (singleSegment(path, '/account/messages/')) return 'account-thread'
@@ -110,6 +130,7 @@ export function matchV0Page(pathname: string): PageKey | null {
   if (singleSegment(path, '/admin/messages/')) return 'admin-thread'
   if (singleSegment(path, '/admin/orders/')) return 'admin-order'
   if (singleSegment(path, '/admin/products/')) return 'admin-product-edit'
+  if (singleSegment(path, '/seller/edit/')) return 'seller-edit'
   return null
 }
 
@@ -223,6 +244,35 @@ export function V0Route({ pathname }: { pathname: string }) {
     return (
       <StoreShell>
         <HelpView />
+      </StoreShell>
+    )
+  }
+
+  // Seller routes inside global StoreShell so navigation and design stay consistent
+  if (path === '/seller/add') {
+    return (
+      <StoreShell>
+        <Suspense fallback={<SellerRouteFallback />}>
+          <AddProductPage />
+        </Suspense>
+      </StoreShell>
+    )
+  }
+  if (match === 'seller-edit') {
+    return (
+      <StoreShell>
+        <Suspense fallback={<SellerRouteFallback />}>
+          <AddProductPage editingProductId={singleSegment(path, '/seller/edit/') ?? ''} />
+        </Suspense>
+      </StoreShell>
+    )
+  }
+  if (path === '/seller/dashboard' || path === '/seller/products') {
+    return (
+      <StoreShell>
+        <Suspense fallback={<SellerRouteFallback />}>
+          <SellerDashboardPage />
+        </Suspense>
       </StoreShell>
     )
   }

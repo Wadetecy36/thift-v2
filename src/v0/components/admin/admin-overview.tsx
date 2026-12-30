@@ -31,8 +31,9 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000
 const ALL_STATUSES = Object.keys(ORDER_STATUS_LABELS) as OrderStatus[]
 
 export function AdminOverview() {
-  const { state } = useMarketplace()
-  const { orders, products, customers, notifications } = state
+  const { state, adminData } = useMarketplace()
+  const { orders, products } = adminData
+  const { customers, notifications } = state
 
   const delivered = orders.filter((order) => order.status === 'delivered')
   const revenue = delivered.reduce((sum, order) => sum + order.total, 0)

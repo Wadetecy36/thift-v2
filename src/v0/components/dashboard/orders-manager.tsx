@@ -28,16 +28,17 @@ const STATUSES: OrderStatus[] = [
 const PAYMENTS: PaymentStatus[] = ['unpaid', 'paid_on_delivery']
 
 export function OrdersManager({ scope }: { scope: 'owner' | 'admin' }) {
-  const { state } = useMarketplace()
+  const { adminData, ownerData } = useMarketplace()
   const basePath = scope === 'admin' ? '/admin/orders' : '/owner/orders'
+  const scopedOrders = scope === 'admin' ? adminData.orders : ownerData.orders
 
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<OrderStatus | 'all'>('all')
   const [payment, setPayment] = useState<PaymentStatus | 'all'>('all')
 
   const orders = useMemo(
-    () => [...state.orders].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-    [state.orders],
+    () => [...scopedOrders].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    [scopedOrders],
   )
 
   const filtered = useMemo(() => {

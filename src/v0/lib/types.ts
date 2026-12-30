@@ -267,6 +267,9 @@ export type SessionUser = {
   name: string
   email: string
   role: Role
+  /** Independent database-verified capabilities (both may be true for the same UID). */
+  isAdmin?: boolean
+  isStoreOwner?: boolean
 }
 
 export type CheckoutInput = {

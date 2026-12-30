@@ -1,33 +1,19 @@
 
 import Link from '@/v0/shims/link'
 import { usePathname } from '@/v0/shims/navigation'
-import { Heart, Home, LayoutGrid, ShoppingBag, User } from 'lucide-react'
 
 import { cn } from '@/v0/lib/utils'
 import { useMarketplace } from '@/v0/components/providers/marketplace-provider'
+import { buildMobileNavTabs } from './mobile-nav-tabs'
 
 export function MobileTabBar() {
   const pathname = usePathname()
-  const { state } = useMarketplace()
+  const { state, hasAuthenticatedUser } = useMarketplace()
   const session = state.session
   const cartCount = state.cart.reduce((sum, item) => sum + item.quantity, 0)
   const savedCount = state.savedIds.length
 
-  const accountHref = !session
-    ? '/sign-in'
-    : session.role === 'admin'
-      ? '/admin'
-      : session.role === 'owner'
-        ? '/owner'
-        : '/account'
-
-  const tabs = [
-    { href: '/', label: 'Home', icon: Home, count: 0 },
-    { href: '/shop', label: 'Shop', icon: LayoutGrid, count: 0 },
-    { href: '/saved', label: 'Saved', icon: Heart, count: savedCount },
-    { href: '/cart', label: 'Cart', icon: ShoppingBag, count: cartCount },
-    { href: accountHref, label: 'Account', icon: User, count: 0 },
-  ]
+  const tabs = buildMobileNavTabs({ session, cartCount, savedCount, hasAuthenticatedUser })
 
   return (
     <nav
@@ -39,7 +25,9 @@ export function MobileTabBar() {
           const active =
             tab.href === '/'
               ? pathname === '/'
-              : pathname === tab.href || pathname.startsWith(`${tab.href}/`)
+              : tab.href === '/seller/add'
+                ? pathname === '/seller/add' || pathname.startsWith('/seller/')
+                : pathname === tab.href || pathname.startsWith(`${tab.href}/`)
           const Icon = tab.icon
           return (
             <li key={tab.label}>

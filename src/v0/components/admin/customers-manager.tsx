@@ -13,18 +13,18 @@ import { inputClass } from '@/v0/components/ui-kit/field'
 import { PageHeading } from '@/v0/components/dashboard/page-heading'
 
 export function CustomersManager() {
-  const { state } = useMarketplace()
+  const { state, adminData } = useMarketplace()
   const [query, setQuery] = useState('')
 
   const customers = useMemo(() => {
     return state.customers.map((customer) => {
-      const orders = state.orders.filter((order) => order.customerId === customer.id)
+      const orders = adminData.orders.filter((order) => order.customerId === customer.id)
       const spent = orders
         .filter((order) => order.status !== 'cancelled')
         .reduce((sum, order) => sum + order.total, 0)
       return { customer, orderCount: orders.length, spent }
     })
-  }, [state.customers, state.orders])
+  }, [state.customers, adminData.orders])
 
   const filtered = useMemo(() => {
     const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean)

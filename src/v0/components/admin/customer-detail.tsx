@@ -14,7 +14,7 @@ import { OrderCard } from '@/v0/components/account/order-card'
 import { StatCard } from '@/v0/components/dashboard/stat-card'
 
 export function CustomerDetail({ customerId }: { customerId: string }) {
-  const { state, hydrated } = useMarketplace()
+  const { state, adminData, hydrated } = useMarketplace()
 
   const customer = state.customers.find((entry) => entry.id === customerId)
 
@@ -54,14 +54,14 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
     )
   }
 
-  const orders = state.orders
+  const orders = adminData.orders
     .filter((order) => order.customerId === customer.id)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   const delivered = orders.filter((order) => order.status === 'delivered')
   const spent = orders
     .filter((order) => order.status !== 'cancelled')
     .reduce((sum, order) => sum + order.total, 0)
-  const offers = state.offers
+  const offers = adminData.offers
     .filter((offer) => offer.customerId === customer.id)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 
@@ -153,7 +153,7 @@ export function CustomerDetail({ customerId }: { customerId: string }) {
             ) : (
               <ul className="mt-3 space-y-2.5">
                 {offers.map((offer) => {
-                  const product = state.products.find((item) => item.id === offer.productId)
+                  const product = adminData.products.find((item) => item.id === offer.productId)
                   return (
                     <li
                       key={offer.id}

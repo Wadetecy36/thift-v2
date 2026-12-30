@@ -499,7 +499,7 @@ export function conversationFromMarketplace(
 ): Conversation {
   const mapped: Message[] = messages.map((message) => ({
     id: message.id,
-    sender: message.senderUid === conversation.sellerUid ? 'store' : 'customer',
+    sender: message.senderUid !== conversation.buyerUid ? 'store' : 'customer',
     body: message.body,
     at: message.createdAt,
     read: Boolean(message.readAt) || message.deliveryState === 'read',
@@ -644,14 +644,22 @@ export function sessionFromFirebase(
   user: { uid: string; email: string | null; displayName: string | null },
   profile: { full_name?: string | null } | null,
   role: SessionUser['role'],
+  capabilities?: { isAdmin?: boolean; isStoreOwner?: boolean },
 ): SessionUser {
   const fallbackName = user.email?.split('@', 1)[0] ?? 'THRIFTED user'
-  return {
+  const base: SessionUser = {
     id: user.uid,
     name: profile?.full_name?.trim() || user.displayName?.trim() || fallbackName,
     email: user.email ?? '',
     role,
   }
+  if (typeof capabilities?.isAdmin === 'boolean') {
+    base.isAdmin = capabilities.isAdmin
+  }
+  if (typeof capabilities?.isStoreOwner === 'boolean') {
+    base.isStoreOwner = capabilities.isStoreOwner
+  }
+  return base
 }
 
 export function emptyState(session: SessionUser | null): ThriftedState {

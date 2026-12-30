@@ -26,7 +26,7 @@ const FILTERS: (OfferStatus | 'all')[] = [
 ]
 
 export function OffersManager({ scope }: { scope: 'owner' | 'admin' }) {
-  const { state, backend } = useMarketplace()
+  const { adminData, ownerData, backend } = useMarketplace()
   const { toast } = useToast()
   const [filter, setFilter] = useState<OfferStatus | 'all'>('all')
   const [busy, setBusy] = useState<string | null>(null)
@@ -35,9 +35,11 @@ export function OffersManager({ scope }: { scope: 'owner' | 'admin' }) {
   const [counterMessage, setCounterMessage] = useState('')
   const [counterError, setCounterError] = useState<string | undefined>(undefined)
 
+  const scoped = scope === 'admin' ? adminData : ownerData
+
   const offers = useMemo(
-    () => [...state.offers].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-    [state.offers],
+    () => [...scoped.offers].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    [scoped.offers],
   )
 
   const counts = useMemo(() => {
@@ -91,7 +93,7 @@ export function OffersManager({ scope }: { scope: 'owner' | 'admin' }) {
     setCounterError(undefined)
     setBusy(`counter-${counterTarget.id}`)
     try {
-      await backend.counterOffer(counterTarget.id, value, counterMessage || undefined)
+      await backend.counterOffer(counterTarget.id, value, counterMessage || undefined, scope)
       toast('Counteroffer sent to the customer')
       setCounterTarget(null)
     } catch (error) {
@@ -176,7 +178,7 @@ export function OffersManager({ scope }: { scope: 'owner' | 'admin' }) {
       ) : (
         <ul className="mt-4 space-y-3">
           {filtered.map((offer) => {
-            const product = state.products.find((item) => item.id === offer.productId)
+            const product = scoped.products.find((item) => item.id === offer.productId)
             const percent = Math.round((offer.amount / offer.askingPrice) * 100)
             const canRespond = scope === 'owner' && offer.status === 'pending'
             return (

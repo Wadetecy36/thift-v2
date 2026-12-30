@@ -193,6 +193,8 @@ async function createHarness() {
     [CONV_1_ID, { id: CONV_1_ID, buyer_uid: 'buyer_uid_1', seller_uid: 'seller_uid_1' }],
     [CONV_2_ID, { id: CONV_2_ID, buyer_uid: 'outsider_uid', seller_uid: 'seller_uid_1' }],
   ]);
+  const authorizedSellerUids = new Set<string>(['current_store_owner_uid']);
+  const adminUids = new Set<string>(['super_admin_readonly_uid']);
   const supabaseCalls: { url: string; apikey: string | null; auth: string | null }[] = [];
 
   const worker = createMediaWorker({
@@ -226,14 +228,38 @@ async function createHarness() {
         const idFilter = parsed.searchParams.get('id')?.replace(/^eq\./, '') ?? '';
         const row = conversations.get(idFilter);
 
-        // Emulate RLS policy: participants read marketplace conversations
-        if (row && callerUid && (row.buyer_uid === callerUid || row.seller_uid === callerUid)) {
+        // Emulate RLS policy: participants, authorised store owner, and read-only admin
+        if (
+          row &&
+          callerUid &&
+          (row.buyer_uid === callerUid ||
+            row.seller_uid === callerUid ||
+            (authorizedSellerUids.has(callerUid) && row.buyer_uid !== callerUid) ||
+            adminUids.has(callerUid))
+        ) {
           return new Response(JSON.stringify([row]), {
             status: 200,
             headers: { 'Content-Type': 'application/json' },
           });
         }
         return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (urlStr === `${TEST_SUPABASE_URL}/rest/v1/rpc/is_thrifted_authorized_seller`) {
+        const headers = new Headers(init?.headers);
+        const apikey = headers.get('apikey');
+        const auth = headers.get('authorization');
+        supabaseCalls.push({ url: urlStr, apikey, auth });
+
+        if (apikey !== TEST_SUPABASE_PUBLISHABLE_KEY || !auth?.startsWith('Bearer ')) {
+          return new Response(JSON.stringify({ message: 'Unauthorized' }), { status: 401 });
+        }
+
+        const callerUid = decodeJwtSubWithoutVerify(auth.slice('Bearer '.length));
+        return new Response(JSON.stringify(Boolean(callerUid && authorizedSellerUids.has(callerUid))), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
@@ -950,4 +976,61 @@ test('enforces strict CORS origin allowlist, method validation, rate limiting, a
   assert.equal(errRes.status, 500);
   const errBody = await errRes.text();
   assert.equal(errBody.includes('SECRET_INTERNAL_R2_CREDENTIAL_STACK'), false);
+});
+
+test('allows authorised store owner to sign historical conversation attachments while denying read-only super admin', async () => {
+  const h = await createHarness();
+  const buyerToken = await h.makeToken('buyer_uid_1');
+  const ownerToken = await h.makeToken('current_store_owner_uid');
+  const adminToken = await h.makeToken('super_admin_readonly_uid');
+  const attachmentBytes = createValidPngBytes();
+
+  // Buyer uploads attachment inside historical conversation referencing former seller_uid_1.
+  const uploadRes = await h.worker.fetch(
+    buildUploadRequest({
+      token: buyerToken,
+      origin: TEST_ORIGIN,
+      bytes: attachmentBytes,
+      mimeType: 'image/png',
+      purpose: 'messages',
+      conversationId: CONV_1_ID,
+    }),
+    h.env
+  );
+  assert.equal(uploadRes.status, 201);
+  const uploaded = (await uploadRes.json()) as { key: string };
+
+  // Authorised store owner passes RLS and is_thrifted_authorized_seller() RPC -> 200
+  const ownerSignRes = await h.worker.fetch(
+    new Request('https://media.staging.invalid/v1/media/sign', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${ownerToken}`,
+        Origin: TEST_ORIGIN,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ key: uploaded.key, conversationId: CONV_1_ID }),
+    }),
+    h.env
+  );
+  assert.equal(ownerSignRes.status, 200);
+  const ownerSigned = (await ownerSignRes.json()) as { signedUrl: string };
+  const ownerFetch = await h.worker.fetch(new Request(ownerSigned.signedUrl, { method: 'GET' }), h.env);
+  assert.equal(ownerFetch.status, 200);
+  assert.deepEqual(new Uint8Array(await ownerFetch.arrayBuffer()), attachmentBytes);
+
+  // Read-only Super Admin passes RLS SELECT but fails is_thrifted_authorized_seller() -> 403
+  const adminSignRes = await h.worker.fetch(
+    new Request('https://media.staging.invalid/v1/media/sign', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        Origin: TEST_ORIGIN,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ key: uploaded.key, conversationId: CONV_1_ID }),
+    }),
+    h.env
+  );
+  assert.equal(adminSignRes.status, 403);
 });

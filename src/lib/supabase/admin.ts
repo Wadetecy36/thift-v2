@@ -130,6 +130,39 @@ export function createAdminAuthorizationService(dependencies: AdminAuthorization
   });
 }
 
+export function classifyAdminAuthorizationError(error: unknown): string {
+  const record = error && typeof error === 'object' ? (error as Record<string, unknown>) : null;
+  const code = record && typeof record.code === 'string' ? record.code.trim() : '';
+  const status = record && typeof record.status === 'number' ? record.status : null;
+  const message =
+    record && typeof record.message === 'string'
+      ? record.message.toLowerCase()
+      : typeof error === 'string'
+        ? error.toLowerCase()
+        : '';
+
+  if (
+    code === 'PGRST202' ||
+    code === '42883' ||
+    (message.includes('is_thrifted_admin') &&
+      (message.includes('could not find the function') || message.includes('does not exist')))
+  ) {
+    return 'Administrator verification is unavailable because public.is_thrifted_admin() is not present on this database.';
+  }
+  if (
+    status === 401 ||
+    code === 'PGRST301' ||
+    code === 'PGRST302' ||
+    /jwt|token|unauthenticated|auth/.test(message)
+  ) {
+    return 'Your session token could not be verified for administrator permissions. Please sign out, sign back in, and retry verification.';
+  }
+  if (/failed to fetch|network|timeout|econnrefused|offline|fetch/.test(message)) {
+    return 'Unable to reach the administrator permission service due to a network error. Check your connection and retry verification.';
+  }
+  return 'Administrator permission verification failed unexpectedly. Please retry verification.';
+}
+
 const adminAuthorizationService = createAdminAuthorizationService({
   getCurrentUser: () => getFirebaseAuth().currentUser,
   backend: {

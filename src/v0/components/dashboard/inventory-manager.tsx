@@ -68,9 +68,10 @@ const iconButton =
   'inline-flex size-9 shrink-0 items-center justify-center rounded-md border-2 border-line bg-surface text-foreground transition-colors hover:bg-gold hover:text-ink disabled:pointer-events-none disabled:opacity-40'
 
 export function InventoryManager({ scope }: { scope: Scope }) {
-  const { state, backend } = useMarketplace()
+  const { adminData, ownerData, backend } = useMarketplace()
   const { toast } = useToast()
   const basePath = scope === 'admin' ? '/admin/products' : '/owner/inventory'
+  const scopedProducts = scope === 'admin' ? adminData.products : ownerData.products
 
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<Category | 'all'>('all')
@@ -78,25 +79,25 @@ export function InventoryManager({ scope }: { scope: Scope }) {
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null)
 
   const filtered = useMemo(() => {
-    return state.products.filter((product) => {
+    return scopedProducts.filter((product) => {
       if (category !== 'all' && product.category !== category) return false
       if (status !== 'all' && statusOf(product) !== status) return false
       if (query.trim() && !matchesProductQuery(product, query)) return false
       return true
     })
-  }, [state.products, category, status, query])
+  }, [scopedProducts, category, status, query])
 
   const counts = useMemo(() => {
     const result: Record<StatusKey, number> = {
-      all: state.products.length,
+      all: scopedProducts.length,
       published: 0,
       draft: 0,
       'sold-out': 0,
       archived: 0,
     }
-    for (const product of state.products) result[statusOf(product)] += 1
+    for (const product of scopedProducts) result[statusOf(product)] += 1
     return result
-  }, [state.products])
+  }, [scopedProducts])
 
   const hasFilters = query.trim() !== '' || category !== 'all' || status !== 'all'
 
@@ -108,7 +109,7 @@ export function InventoryManager({ scope }: { scope: Scope }) {
 
   async function togglePublished(product: Product) {
     try {
-      await backend.setProductPublished(product.id, !product.published)
+      await backend.setProductPublished(product.id, !product.published, scope)
       toast(
         product.published
           ? `Unpublished ${product.name} — hidden from the shop`
@@ -121,7 +122,7 @@ export function InventoryManager({ scope }: { scope: Scope }) {
 
   async function toggleArchived(product: Product) {
     try {
-      await backend.archiveProduct(product.id, !product.archived)
+      await backend.archiveProduct(product.id, !product.archived, scope)
       toast(
         product.archived
           ? `Restored ${product.name} as a draft — publish it when it is ready`
@@ -207,16 +208,16 @@ export function InventoryManager({ scope }: { scope: Scope }) {
       </div>
 
       <p aria-live="polite" className="mt-4 text-sm font-semibold text-muted-foreground">
-        Showing {filtered.length} of {state.products.length} listings
+        Showing {filtered.length} of {scopedProducts.length} listings
         {hasFilters ? ' (filtered)' : ''}
       </p>
 
       {filtered.length === 0 ? (
         <EmptyState
           icon={PackageSearch}
-          title={state.products.length === 0 ? 'No listings yet' : 'No listings match those filters'}
+          title={scopedProducts.length === 0 ? 'No listings yet' : 'No listings match those filters'}
           description={
-            state.products.length === 0
+            scopedProducts.length === 0
               ? 'Create your first product and it will appear in the shop the moment you publish it.'
               : 'Try a different status, category or search term.'
           }
@@ -450,7 +451,7 @@ export function InventoryManager({ scope }: { scope: Scope }) {
           if (!deleteTarget) return
           const name = deleteTarget.name
           try {
-            await backend.deleteProduct(deleteTarget.id)
+            await backend.deleteProduct(deleteTarget.id, scope)
             toast(`Deleted ${name}`)
           } catch (error) {
             toast(error instanceof Error ? error.message : 'Could not delete the listing.', 'error')

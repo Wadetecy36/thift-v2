@@ -45,14 +45,15 @@ const NEXT_OWNER: Record<OrderStatus, OrderStatus[]> = {
 }
 
 export function StaffOrderDetail({ scope, orderId }: { scope: Scope; orderId: string }) {
-  const { state, backend, hydrated } = useMarketplace()
+  const { state, adminData, ownerData, backend, hydrated } = useMarketplace()
   const { toast } = useToast()
   const [busy, setBusy] = useState<OrderStatus | null>(null)
   const [cancelOpen, setCancelOpen] = useState(false)
 
+  const scoped = scope === 'admin' ? adminData : ownerData
   const basePath = scope === 'admin' ? '/admin/orders' : '/owner/orders'
   const messagesBase = scope === 'admin' ? '/admin/messages' : '/owner/messages'
-  const order = state.orders.find((entry) => entry.id === orderId)
+  const order = scoped.orders.find((entry) => entry.id === orderId)
 
   if (!order) {
     if (!hydrated) {
@@ -92,8 +93,8 @@ export function StaffOrderDetail({ scope, orderId }: { scope: Scope; orderId: st
 
   const customer = state.customers.find((entry) => entry.id === order.customerId)
   const conversation =
-    state.conversations.find((entry) => entry.orderId === order.id) ??
-    state.conversations.find((entry) => entry.customerId === order.customerId)
+    scoped.conversations.find((entry) => entry.orderId === order.id) ??
+    scoped.conversations.find((entry) => entry.customerId === order.customerId)
   const nextStatuses = (scope === 'admin' ? NEXT_ADMIN : NEXT_OWNER)[order.status] ?? []
   const closed = nextStatuses.length === 0
   const orderLabel = order.reference || order.id

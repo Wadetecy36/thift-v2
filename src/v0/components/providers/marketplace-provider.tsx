@@ -106,7 +106,18 @@ import {
   sellerFromProfile,
   sessionFromFirebase,
 } from '@/v0/lib/mapping'
-import type { MarketplaceContextValue, ThriftedBackend } from '@/v0/lib/services/contracts'
+import type {
+  MarketplaceContextValue,
+  ScopedDashboardData,
+  ThriftedBackend,
+} from '@/v0/lib/services/contracts'
+import {
+  canAccessAdmin,
+  canAccessOwner,
+  resolveUserRoles,
+  type AdminAuthState,
+  type SellerAuthState,
+} from '@/v0/lib/services/authorization'
 import {
   createAddress,
   deleteAddress,
@@ -143,9 +154,19 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
 
   const [role, setRole] = useState<Role | null>(null)
   const [roleResolved, setRoleResolved] = useState(false)
+  const [roleError, setRoleError] = useState<string | null>(null)
+  const [adminAuthState, setAdminAuthState] = useState<AdminAuthState>({
+    status: 'unauthenticated',
+  })
+  const [sellerAuthState, setSellerAuthState] = useState<SellerAuthState>({
+    status: 'unauthenticated',
+  })
+  const [roleAttempt, setRoleAttempt] = useState(0)
   const [dataLoading, setDataLoading] = useState(false)
 
-  const [rawOrders, setRawOrders] = useState<CustomerOrder[]>([])
+  const [rawCustomerOrders, setRawCustomerOrders] = useState<CustomerOrder[]>([])
+  const [rawOwnerOrders, setRawOwnerOrders] = useState<CustomerOrder[]>([])
+  const [rawAdminOrders, setRawAdminOrders] = useState<CustomerOrder[]>([])
   const [sellerListings, setSellerListings] = useState<SellerListingRecord[]>([])
   const [adminItems, setAdminItems] = useState<AdminInventoryItem[]>([])
   const [adminOffers, setAdminOffers] = useState<LegacyOffer[]>([])
@@ -156,6 +177,10 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
     ReturnType<typeof sellerFromProfile>[]
   >([])
 
+  const retryRoleResolution = () => {
+    setRoleAttempt((count) => count + 1)
+  }
+
   /* ---------------------------------------------------------------------- */
   /* Role resolution — database RPCs, fail closed                            */
   /* ---------------------------------------------------------------------- */
@@ -164,55 +189,55 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
     let cancelled = false
     if (authLoading) {
       setRoleResolved(false)
+      setRoleError(null)
       return
     }
     if (!firebaseUser) {
       setRole(null)
+      setRoleError(null)
+      setAdminAuthState({ status: 'unauthenticated' })
+      setSellerAuthState({ status: 'unauthenticated' })
       setRoleResolved(true)
       return
     }
 
     setRoleResolved(false)
-    void (async () => {
-      let next: Role = 'customer'
-      try {
-        const adminResult = await checkCurrentAdminAuthorization()
-        if (adminResult.status === 'authorized') {
-          next = 'admin'
-        }
-      } catch {
-        // Fail closed: admin RPC errors never grant admin access.
-      }
-      if (next === 'customer') {
-        try {
-          const sellerResult = await checkCurrentSellerAuthorization()
-          if (sellerResult.status === 'authorized') {
-            next = 'owner'
-          }
-        } catch {
-          // Fail closed: seller RPC errors never grant owner access.
-        }
-      }
+    setRoleError(null)
+    void resolveUserRoles({
+      hasUser: true,
+      checkAdmin: checkCurrentAdminAuthorization,
+      checkSeller: checkCurrentSellerAuthorization,
+    }).then((resolved) => {
       if (cancelled) return
-      setRole(next)
+      setRole(resolved.role)
+      setRoleError(resolved.roleError)
+      setAdminAuthState(resolved.adminState)
+      setSellerAuthState(resolved.sellerState)
       setRoleResolved(true)
-    })()
+    })
 
     return () => {
       cancelled = true
     }
-  }, [authLoading, firebaseUser])
+  }, [authLoading, firebaseUser, roleAttempt])
 
   /* ---------------------------------------------------------------------- */
   /* Role-scoped data loads                                                  */
   /* ---------------------------------------------------------------------- */
 
+  const isAdmin = adminAuthState.status === 'authorized'
+  const isStoreOwner = sellerAuthState.status === 'authorized'
+
   useEffect(() => {
     if (authLoading) return
     if (!firebaseUser) {
-      setRawOrders([])
+      setRawCustomerOrders([])
+      setRawOwnerOrders([])
+      setRawAdminOrders([])
       setSellerListings([])
       setAdminItems([])
+      setAdminOffers([])
+      setAdminConversations([])
       setAddresses([])
       setSavedIds([])
       setSellerDirectory([])
@@ -225,69 +250,69 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
     setDataLoading(true)
     const tasks: Promise<void>[] = []
 
-    if (role === 'customer') {
+    if (!isAdmin && !isStoreOwner) {
       setSellerListings([])
+      setRawOwnerOrders([])
       setAdminItems([])
+      setRawAdminOrders([])
       setAdminOffers([])
       setAdminConversations([])
       setSellerDirectory([])
       tasks.push(
-        fetchCustomerOrders()
-          .then((rows) => {
-            if (!cancelled) setRawOrders(rows)
-          }),
-        fetchAddresses()
-          .then((rows) => {
-            if (!cancelled) setAddresses(rows)
-          }),
-        fetchFavoriteIds()
-          .then((ids) => {
-            if (!cancelled) setSavedIds(ids)
-          }),
-      )
-    } else if (role === 'owner') {
-      setAddresses([])
-      setSavedIds([])
-      setAdminItems([])
-      setAdminOffers([])
-      setAdminConversations([])
-      setSellerDirectory([])
-      tasks.push(
-        fetchSellerOwnListings()
-          .then((rows) => {
-            if (!cancelled) setSellerListings(rows)
-          }),
-        fetchSellerOrders()
-          .then((rows) => {
-            if (!cancelled) setRawOrders(rows)
-          }),
+        fetchCustomerOrders().then((rows) => {
+          if (!cancelled) setRawCustomerOrders(rows)
+        }),
+        fetchAddresses().then((rows) => {
+          if (!cancelled) setAddresses(rows)
+        }),
+        fetchFavoriteIds().then((ids) => {
+          if (!cancelled) setSavedIds(ids)
+        }),
       )
     } else {
+      setRawCustomerOrders([])
       setAddresses([])
       setSavedIds([])
-      setSellerListings([])
-      tasks.push(
-        fetchAdminInventory()
-          .then((rows) => {
+
+      if (isStoreOwner) {
+        tasks.push(
+          fetchSellerOwnListings().then((rows) => {
+            if (!cancelled) setSellerListings(rows)
+          }),
+          fetchSellerOrders().then((rows) => {
+            if (!cancelled) setRawOwnerOrders(rows)
+          }),
+        )
+      } else {
+        setSellerListings([])
+        setRawOwnerOrders([])
+      }
+
+      if (isAdmin) {
+        tasks.push(
+          fetchAdminInventory().then((rows) => {
             if (!cancelled) setAdminItems(rows)
           }),
-        fetchAdminOrders()
-          .then((rows) => {
-            if (!cancelled) setRawOrders(rows)
+          fetchAdminOrders().then((rows) => {
+            if (!cancelled) setRawAdminOrders(rows)
           }),
-        fetchSellerDirectory()
-          .then((rows) => {
+          fetchSellerDirectory().then((rows) => {
             if (!cancelled) setSellerDirectory(rows)
           }),
-        fetchAdminOffers()
-          .then((rows) => {
+          fetchAdminOffers().then((rows) => {
             if (!cancelled) setAdminOffers(rows)
           }),
-        fetchAdminConversations()
-          .then((rows) => {
+          fetchAdminConversations().then((rows) => {
             if (!cancelled) setAdminConversations(rows)
           }),
-      )
+        )
+      } else {
+        setAdminItems([])
+        setRawAdminOrders([])
+        setAdminOffers([])
+        setAdminConversations([])
+        setSellerDirectory([])
+      }
     }
 
     void Promise.allSettled(tasks).then((results) => {
@@ -303,7 +328,7 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true
     }
-  }, [authLoading, firebaseUser, role, roleResolved])
+  }, [authLoading, firebaseUser, role, roleResolved, isAdmin, isStoreOwner])
 
   /* ---------------------------------------------------------------------- */
   /* Projected state                                                         */
@@ -311,42 +336,84 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
 
   const session = useMemo<SessionUser | null>(() => {
     if (!firebaseUser || !role) return null
-    return sessionFromFirebase(firebaseUser, authProfile, role)
-  }, [firebaseUser, role, authProfile])
+    return sessionFromFirebase(firebaseUser, authProfile, role, {
+      isAdmin,
+      isStoreOwner,
+    })
+  }, [firebaseUser, role, authProfile, isAdmin, isStoreOwner])
 
-  const products = useMemo<Product[]>(() => {
-    if (role === 'owner') {
-      return sellerListings.map((record) => productFromSellerListing(record))
-    }
-    if (role === 'admin') {
-      return adminItems.map((item) => productFromAdminItem(item))
-    }
-    return legacy.products.map((product) => productFromLegacy(product))
-  }, [role, sellerListings, adminItems, legacy.products])
-
-  const productLookup = useMemo(
-    () => new Map(products.map((product) => [product.id, product])),
-    [products],
+  const storefrontProducts = useMemo<Product[]>(
+    () => legacy.products.map((product) => productFromLegacy(product)),
+    [legacy.products],
   )
 
-  const orders = useMemo<Order[]>(
+  const ownerProducts = useMemo<Product[]>(
+    () => sellerListings.map((record) => productFromSellerListing(record)),
+    [sellerListings],
+  )
+
+  const adminProducts = useMemo<Product[]>(
+    () => adminItems.map((item) => productFromAdminItem(item)),
+    [adminItems],
+  )
+
+  const products = useMemo<Product[]>(() => {
+    if (role === 'owner') return ownerProducts
+    if (role === 'admin') return adminProducts
+    return storefrontProducts
+  }, [role, ownerProducts, adminProducts, storefrontProducts])
+
+  const productLookup = useMemo(() => {
+    const lookup = new Map<string, Product>()
+    for (const product of storefrontProducts) lookup.set(product.id, product)
+    for (const product of ownerProducts) lookup.set(product.id, product)
+    for (const product of adminProducts) lookup.set(product.id, product)
+    return lookup
+  }, [storefrontProducts, ownerProducts, adminProducts])
+
+  const customerOrders = useMemo<Order[]>(
     () =>
-      rawOrders.map((order) =>
-        orderFromDb(
-          {
-            ...order,
-            order_items: order.order_items ?? [],
-          },
-          productLookup,
-        ),
+      rawCustomerOrders.map((order) =>
+        orderFromDb({ ...order, order_items: order.order_items ?? [] }, productLookup),
       ),
-    [rawOrders, productLookup],
+    [rawCustomerOrders, productLookup],
+  )
+
+  const ownerOrders = useMemo<Order[]>(
+    () =>
+      rawOwnerOrders.map((order) =>
+        orderFromDb({ ...order, order_items: order.order_items ?? [] }, productLookup),
+      ),
+    [rawOwnerOrders, productLookup],
+  )
+
+  const adminOrders = useMemo<Order[]>(
+    () =>
+      rawAdminOrders.map((order) =>
+        orderFromDb({ ...order, order_items: order.order_items ?? [] }, productLookup),
+      ),
+    [rawAdminOrders, productLookup],
+  )
+
+  const orders = useMemo<Order[]>(() => {
+    if (role === 'admin') return adminOrders
+    if (role === 'owner') return ownerOrders
+    return customerOrders
+  }, [role, adminOrders, ownerOrders, customerOrders])
+
+  const ownerOffers = useMemo<Offer[]>(
+    () => legacy.offers.map((offer) => offerFromLegacy(offer)),
+    [legacy.offers],
+  )
+
+  const adminOffersList = useMemo<Offer[]>(
+    () => adminOffers.map((offer) => offerFromLegacy(offer)),
+    [adminOffers],
   )
 
   const offers = useMemo<Offer[]>(
-    () =>
-      (role === 'admin' ? adminOffers : legacy.offers).map((offer) => offerFromLegacy(offer)),
-    [role, adminOffers, legacy.offers],
+    () => (role === 'admin' ? adminOffersList : ownerOffers),
+    [role, adminOffersList, ownerOffers],
   )
 
   const notifications = useMemo<V0Notification[]>(
@@ -363,21 +430,21 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
       phone: authProfile?.phone ?? '',
       city: authProfile?.default_location ?? '',
     }
-    if (role === 'admin') {
-      return customersFromOrders(orders, selfProfile)
+    if (isAdmin) {
+      return customersFromOrders(adminOrders, selfProfile)
     }
     return customersFromOrders([], selfProfile)
-  }, [firebaseUser, role, session, authProfile, orders])
+  }, [firebaseUser, role, isAdmin, session, authProfile, adminOrders])
 
-  const conversations = useMemo<Conversation[]>(() => {
+  const mapConversationList = (
+    sourceConversations: readonly MarketplaceConversation[],
+    viewerRole: 'customer' | 'owner' | 'admin',
+    referenceOrders: readonly Order[],
+  ): Conversation[] => {
     if (!firebaseUser || !role) return []
-    const viewerRole: 'customer' | 'owner' | 'admin' =
-      role === 'admin' ? 'admin' : role === 'owner' ? 'owner' : 'customer'
     const buyerNameById = new Map(
-      orders.map((order) => [order.customerId, order.customerName]),
+      referenceOrders.map((order) => [order.customerId, order.customerName]),
     )
-    const sourceConversations =
-      role === 'admin' ? adminConversations : messaging.conversations
     return sourceConversations.map((conversation) => {
       const existingListing = productLookup.get(conversation.listingId)
       return conversationFromMarketplace(
@@ -396,16 +463,62 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
         },
       )
     })
+  }
+
+  const adminConversationsList = useMemo<Conversation[]>(() => {
+    if (!isAdmin) return []
+    return mapConversationList(adminConversations, 'admin', adminOrders)
+  }, [isAdmin, firebaseUser, role, session, adminOrders, adminConversations, messaging.messagesByConversationId, productLookup])
+
+  const ownerConversationsList = useMemo<Conversation[]>(() => {
+    if (!isStoreOwner) return []
+    const ownerThreads = messaging.conversations.filter(
+      (conversation) => conversation.buyerUid !== firebaseUser?.uid,
+    )
+    return mapConversationList(
+      ownerThreads,
+      'owner',
+      ownerOrders.length > 0 ? ownerOrders : adminOrders,
+    )
+  }, [isStoreOwner, firebaseUser, role, session, ownerOrders, adminOrders, messaging.conversations, messaging.messagesByConversationId, productLookup])
+
+  const customerConversationsList = useMemo<Conversation[]>(() => {
+    if (!firebaseUser || !role) return []
+    return mapConversationList(messaging.conversations, 'customer', customerOrders)
+  }, [firebaseUser, role, session, customerOrders, messaging.conversations, messaging.messagesByConversationId, productLookup])
+
+  const conversations = useMemo<Conversation[]>(() => {
+    if (!firebaseUser || !role) return []
+    if (role === 'admin') return adminConversationsList
+    if (role === 'owner') return ownerConversationsList
+    return customerConversationsList
   }, [
     firebaseUser,
     role,
-    session,
-    orders,
-    adminConversations,
-    messaging.conversations,
-    messaging.messagesByConversationId,
-    productLookup,
+    adminConversationsList,
+    ownerConversationsList,
+    customerConversationsList,
   ])
+
+  const adminData = useMemo<ScopedDashboardData>(
+    () => ({
+      products: adminProducts,
+      orders: adminOrders,
+      offers: adminOffersList,
+      conversations: adminConversationsList,
+    }),
+    [adminProducts, adminOrders, adminOffersList, adminConversationsList],
+  )
+
+  const ownerData = useMemo<ScopedDashboardData>(
+    () => ({
+      products: ownerProducts,
+      orders: ownerOrders,
+      offers: ownerOffers,
+      conversations: ownerConversationsList,
+    }),
+    [ownerProducts, ownerOrders, ownerOffers, ownerConversationsList],
+  )
 
   const cart = useMemo(
     () =>
@@ -461,17 +574,11 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
   const hydrated =
     !authLoading &&
     (!firebaseUser || (roleResolved && !dataLoading)) &&
-    (role === 'owner' || role === 'admin' ? true : !legacy.catalogLoading)
+    (isAdmin || isStoreOwner ? true : !legacy.catalogLoading)
 
   /* ---------------------------------------------------------------------- */
   /* Backend helpers                                                         */
   /* ---------------------------------------------------------------------- */
-
-  async function refreshOrdersForRole(activeRole: Role): Promise<CustomerOrder[]> {
-    if (activeRole === 'admin') return fetchAdminOrders()
-    if (activeRole === 'owner') return fetchSellerOrders()
-    return fetchCustomerOrders()
-  }
 
   async function refreshOwnerListings(): Promise<void> {
     setSellerListings(await fetchSellerOwnListings())
@@ -479,6 +586,20 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
 
   async function refreshAdminListings(): Promise<void> {
     setAdminItems(await fetchAdminInventory())
+  }
+
+  async function refreshScopedInventories(executedScope: 'owner' | 'admin'): Promise<void> {
+    if (executedScope === 'owner') {
+      await refreshOwnerListings()
+      if (isAdmin) {
+        await refreshAdminListings().catch(() => undefined)
+      }
+    } else {
+      await refreshAdminListings()
+      if (isStoreOwner) {
+        await refreshOwnerListings().catch(() => undefined)
+      }
+    }
   }
 
   function buildImageMutation(
@@ -614,22 +735,28 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  function buildConversation(conversationId: string): Conversation {
+  function buildConversation(
+    conversationId: string,
+    viewerScope: 'customer' | 'owner' | 'admin' = role === 'owner'
+      ? 'owner'
+      : role === 'admin'
+        ? 'admin'
+        : 'customer',
+  ): Conversation {
     if (!firebaseUser || !role) {
       throw new Error('Sign in to view this conversation.')
     }
-    const raw = (role === 'admin' ? adminConversations : messaging.conversations).find(
-      (entry) => entry.id === conversationId,
-    )
+    const raw = (
+      viewerScope === 'admin' ? adminConversations : messaging.conversations
+    ).find((entry) => entry.id === conversationId)
     if (!raw) throw new Error('Conversation not found.')
-    const viewerRole: 'customer' | 'owner' | 'admin' =
-      role === 'admin' ? 'admin' : role === 'owner' ? 'owner' : 'customer'
     const product = productLookup.get(raw.listingId)
-    const buyerOrder = orders.find((order) => order.customerId === raw.buyerUid)
+    const refOrders = viewerScope === 'admin' ? adminOrders : ownerOrders.length > 0 ? ownerOrders : customerOrders
+    const buyerOrder = refOrders.find((order) => order.customerId === raw.buyerUid)
     return conversationFromMarketplace(
       raw,
       messaging.messagesByConversationId[conversationId] ?? [],
-      { uid: firebaseUser.uid, role: viewerRole, name: session?.name },
+      { uid: firebaseUser.uid, role: viewerScope, name: session?.name },
       {
         listingTitle: product?.name ?? raw.listingTitleSnapshot ?? undefined,
         customerName:
@@ -650,21 +777,21 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
     if (!current) {
       throw new Error('Sign in did not complete. Please try again.')
     }
-    // Authorisation always comes from database RPCs; failures fail closed to customer.
-    let resolvedRole: Role = 'customer'
-    try {
-      const adminResult = await checkCurrentAdminAuthorization()
-      if (adminResult.status === 'authorized') resolvedRole = 'admin'
-    } catch {
-      resolvedRole = 'customer'
-    }
-    if (resolvedRole === 'customer') {
-      try {
-        const sellerResult = await checkCurrentSellerAuthorization()
-        if (sellerResult.status === 'authorized') resolvedRole = 'owner'
-      } catch {
-        resolvedRole = 'customer'
-      }
+    const resolved = await resolveUserRoles({
+      hasUser: true,
+      checkAdmin: checkCurrentAdminAuthorization,
+      checkSeller: checkCurrentSellerAuthorization,
+    })
+    setRole(resolved.role)
+    setRoleError(resolved.roleError)
+    setAdminAuthState(resolved.adminState)
+    setSellerAuthState(resolved.sellerState)
+    setRoleResolved(true)
+    if (!resolved.role) {
+      throw new Error(
+        resolved.roleError ??
+          'Unable to verify your account permissions right now. Please try again.',
+      )
     }
     let profile = null
     try {
@@ -675,7 +802,8 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
     return sessionFromFirebase(
       current,
       profile ?? (fallbackName ? { full_name: fallbackName } : null),
-      resolvedRole,
+      resolved.role,
+      { isAdmin: resolved.isAdmin, isStoreOwner: resolved.isStoreOwner },
     )
   }
 
@@ -738,8 +866,12 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
       }
     },
 
-    async createProduct(input) {
-      if (role === 'admin') {
+    async createProduct(input, scope) {
+      const targetScope = scope ?? (canAccessAdmin(session) ? 'admin' : 'owner')
+      if (targetScope === 'admin') {
+        if (!canAccessAdmin(session)) {
+          throw new Error('Only the super admin can create admin products.')
+        }
         const categoryId = await resolveAdminCategoryId(input.category)
         const mutation = buildImageMutation(input, undefined)
         if (!mutation || mutation.newFiles.length === 0) {
@@ -749,25 +881,29 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
           toAdminProductInput(input, categoryId),
           mutation,
         )
-        await refreshAdminListings()
+        await refreshScopedInventories('admin')
         return productFromAdminItem(created)
       }
-      if (role === 'owner') {
+      if (canAccessOwner(session)) {
         const mutation = buildImageMutation(input, undefined)
         if (!mutation || mutation.newFiles.length === 0) {
           throw new Error('Add at least one photo before creating this listing.')
         }
         const created = await publishSellerListing(toSellerListingInput(input), mutation)
-        await refreshOwnerListings()
+        await refreshScopedInventories('owner')
         return productFromSellerListing(created)
       }
-      throw new Error('Only the store owner or admin can create listings.')
+      throw new Error('Only an authorised store owner or admin can create listings.')
     },
 
-    async updateProduct(id, input) {
+    async updateProduct(id, input, scope) {
       const existingProduct = productLookup.get(id)
       if (!existingProduct) throw new Error('Listing not found.')
-      if (role === 'admin') {
+      const targetScope = scope ?? (canAccessAdmin(session) ? 'admin' : 'owner')
+      if (targetScope === 'admin') {
+        if (!canAccessAdmin(session)) {
+          throw new Error('Only the super admin can edit admin products.')
+        }
         const existingItem = adminItems.find((item) => item.id === id)
         const categoryId = await resolveAdminCategoryId(input.category)
         const mutation = buildImageMutation(input, existingProduct.imageRecords)
@@ -776,73 +912,92 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
           toAdminProductInput(input, categoryId, existingItem),
           mutation,
         )
-        await refreshAdminListings()
+        await refreshScopedInventories('admin')
         return productFromAdminItem(updated)
       }
-      if (role === 'owner') {
-        const mutation = buildImageMutation(input, existingProduct.imageRecords)
+      if (canAccessOwner(session)) {
+        const ownerProduct = ownerProducts.find((item) => item.id === id) ?? existingProduct
+        const mutation = buildImageMutation(input, ownerProduct.imageRecords)
         const updated = await updateSellerListing(
           id,
           toSellerListingInput(input),
           mutation,
         )
-        await refreshOwnerListings()
+        await refreshScopedInventories('owner')
         return productFromSellerListing(updated)
       }
-      throw new Error('Only the store owner or admin can edit listings.')
+      throw new Error('Only an authorised store owner or admin can edit listings.')
     },
 
-    async setProductPublished(id, published) {
-      const current = productLookup.get(id)
+    async setProductPublished(id, published, scope) {
+      const targetScope = scope ?? (canAccessAdmin(session) ? 'admin' : 'owner')
+      const current =
+        (targetScope === 'owner'
+          ? ownerProducts.find((item) => item.id === id)
+          : adminProducts.find((item) => item.id === id)) ?? productLookup.get(id)
       if (!current) throw new Error('Listing not found.')
-      if (role === 'owner') {
+      if (targetScope === 'owner') {
+        if (!canAccessOwner(session)) {
+          throw new Error('Only an authorised store owner can change store listing visibility.')
+        }
         if (current.published === published) return
         if (published && current.stock < 1) {
           throw new Error('Set stock to at least 1 before publishing this listing.')
         }
         await toggleSellerListingAvailability(id)
-        await refreshOwnerListings()
+        await refreshScopedInventories('owner')
         return
       }
-      if (role === 'admin') {
+      if (canAccessAdmin(session)) {
         await updateAdminProductStatus(id, published ? 'published' : 'paused')
-        await refreshAdminListings()
+        await refreshScopedInventories('admin')
         return
       }
-      throw new Error('Only the store owner or admin can change listing visibility.')
+      throw new Error('Only an authorised store owner or admin can change listing visibility.')
     },
 
-    async archiveProduct(id, archived) {
-      const current = productLookup.get(id)
+    async archiveProduct(id, archived, scope) {
+      const targetScope = scope ?? (canAccessAdmin(session) ? 'admin' : 'owner')
+      const current =
+        (targetScope === 'owner'
+          ? ownerProducts.find((item) => item.id === id)
+          : adminProducts.find((item) => item.id === id)) ?? productLookup.get(id)
       if (!current) throw new Error('Listing not found.')
-      if (role === 'owner') {
+      if (targetScope === 'owner') {
+        if (!canAccessOwner(session)) {
+          throw new Error('Only an authorised store owner can archive store listings.')
+        }
         await updateSellerListing(
           id,
           toSellerInputFromProduct(current, archived ? 'paused' : 'draft'),
         )
-        await refreshOwnerListings()
+        await refreshScopedInventories('owner')
         return
       }
-      if (role === 'admin') {
+      if (canAccessAdmin(session)) {
         await updateAdminProductStatus(id, archived ? 'paused' : 'draft')
-        await refreshAdminListings()
+        await refreshScopedInventories('admin')
         return
       }
-      throw new Error('Only the store owner or admin can archive listings.')
+      throw new Error('Only an authorised store owner or admin can archive listings.')
     },
 
-    async deleteProduct(id) {
-      if (role === 'admin') {
+    async deleteProduct(id, scope) {
+      const targetScope = scope ?? (canAccessAdmin(session) ? 'admin' : 'owner')
+      if (targetScope === 'admin') {
+        if (!canAccessAdmin(session)) {
+          throw new Error('Only the super admin can delete admin listings.')
+        }
         await deleteAdminProduct(id)
-        await refreshAdminListings()
+        await refreshScopedInventories('admin')
         return
       }
-      if (role === 'owner') {
+      if (canAccessOwner(session)) {
         await deleteSellerListing(id)
-        await refreshOwnerListings()
+        await refreshScopedInventories('owner')
         return
       }
-      throw new Error('Only the store owner or admin can delete listings.')
+      throw new Error('Only an authorised store owner or admin can delete listings.')
     },
 
     async addToCart(productId, quantity) {
@@ -944,7 +1099,7 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
       }
       legacy.clearCart()
       try {
-        setRawOrders(await fetchCustomerOrders())
+        setRawCustomerOrders(await fetchCustomerOrders())
       } catch {
         // Keep the placed order response even if the list refresh fails.
       }
@@ -955,7 +1110,8 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
       if (!firebaseUser) {
         throw new Error('Sign in to update this order.')
       }
-      if (role !== actor) {
+      const allowed = actor === 'admin' ? canAccessAdmin(session) : canAccessOwner(session)
+      if (!allowed) {
         throw new Error('You do not have permission to update this order.')
       }
       const dbStatus = orderStatusToDb(status)
@@ -977,7 +1133,12 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
         updated = await fetchSellerOrderById(orderId)
       }
       try {
-        setRawOrders(await refreshOrdersForRole(actor === 'owner' ? 'owner' : 'admin'))
+        if (isAdmin) {
+          setRawAdminOrders(await fetchAdminOrders())
+        }
+        if (isStoreOwner) {
+          setRawOwnerOrders(await fetchSellerOrders())
+        }
       } catch {
         // Fall through with the targeted order fetch below.
       }
@@ -1003,7 +1164,9 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
       if (!firebaseUser) {
         throw new Error('Sign in to respond to this offer.')
       }
-      if (role !== actor) {
+      const allowed =
+        actor === 'owner' ? canAccessOwner(session) : role === 'customer'
+      if (!allowed) {
         throw new Error('You do not have permission to respond to this offer.')
       }
       let result: LegacyOffer
@@ -1017,18 +1180,33 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
         result = await closeListingOffer(offerId, action)
       }
       await legacy.refreshOffers().catch(() => undefined)
+      if (isAdmin) {
+        setAdminOffers(await fetchAdminOffers().catch(() => adminOffers))
+      }
       return offerFromLegacy(result)
     },
 
-    async counterOffer(offerId, amount, message) {
+    async counterOffer(offerId, amount, message, actor) {
       if (!firebaseUser) {
         throw new Error('Sign in to send a counteroffer.')
       }
-      if (role !== 'customer' && role !== 'owner') {
+      if (actor === 'admin') {
+        throw new Error('Admins can review offers only and cannot send counteroffers.')
+      }
+      const allowed =
+        actor === 'owner'
+          ? canAccessOwner(session)
+          : actor === 'customer'
+            ? role === 'customer'
+            : role === 'customer' || canAccessOwner(session)
+      if (!allowed) {
         throw new Error('Admins can review offers only and cannot send counteroffers.')
       }
       const result = await counterListingOffer(offerId, amount, message)
       await legacy.refreshOffers().catch(() => undefined)
+      if (isAdmin) {
+        setAdminOffers(await fetchAdminOffers().catch(() => adminOffers))
+      }
       return offerFromLegacy(result)
     },
 
@@ -1041,30 +1219,72 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
       return offerFromLegacy(result)
     },
 
-    async sendMessage(conversationId, body, _sender, options) {
+    async sendMessage(conversationId, body, sender, options) {
       if (!firebaseUser) {
         throw new Error('Sign in to send messages.')
       }
-      if (role === 'admin') {
+      const targetScope =
+        options?.scope ??
+        (sender === 'customer'
+          ? 'customer'
+          : canAccessOwner(session) && !canAccessAdmin(session)
+            ? 'owner'
+            : role === 'admin'
+              ? 'admin'
+              : 'owner')
+
+      if (targetScope === 'admin') {
         throw new Error('Admins can review conversations but cannot send messages.')
       }
+      if (targetScope === 'owner' && !canAccessOwner(session)) {
+        throw new Error(
+          'Only an enrolled active store owner (verified via is_thrifted_authorized_seller()) can reply in store conversations.',
+        )
+      }
+      if (targetScope === 'customer') {
+        const conv = messaging.conversations.find((entry) => entry.id === conversationId)
+        if (!conv || conv.buyerUid !== firebaseUser.uid) {
+          throw new Error('Customers can only send messages in their own conversations.')
+        }
+      }
+
       const sent = await messaging.sendConversationMessage(conversationId, body, {
         attachmentFile: options?.attachmentFile ?? null,
       })
       if (!sent) throw new Error('Write a message or attach a photo before sending.')
-      return buildConversation(conversationId)
+      if (isAdmin) {
+        void fetchAdminConversations()
+          .then((rows) => setAdminConversations(rows))
+          .catch(() => undefined)
+      }
+      return buildConversation(conversationId, targetScope)
     },
 
-    async markConversationRead(conversationId) {
+    async markConversationRead(conversationId, reader, scope) {
       if (!firebaseUser) return
       try {
         await messaging.loadConversationMessages(conversationId)
       } catch {
         // Loading errors surface separately in the workspace state.
       }
-      // Admin moderation is read-only; never mutate unread counters or read markers.
-      if (role === 'admin') return
+      const targetScope =
+        scope ??
+        (reader === 'customer'
+          ? 'customer'
+          : role === 'admin' && !canAccessOwner(session)
+            ? 'admin'
+            : 'owner')
+
+      // Admin moderation oversight is strictly read-only; never mutate unread counters or read markers.
+      if (targetScope === 'admin') return
+      if (targetScope === 'owner' && !canAccessOwner(session)) return
+
       await messaging.markConversationAsRead(conversationId)
+      if (isAdmin) {
+        void fetchAdminConversations()
+          .then((rows) => setAdminConversations(rows))
+          .catch(() => undefined)
+      }
     },
 
     async loadConversationMessages(conversationId) {
@@ -1145,8 +1365,15 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
     <MarketplaceContext.Provider
       value={{
         state,
+        adminData,
+        ownerData,
         backend,
         hydrated,
+        hasAuthenticatedUser: Boolean(firebaseUser),
+        roleError,
+        adminAuthState,
+        sellerAuthState,
+        retryRoleResolution,
         catalogLoading: legacy.catalogLoading,
         catalogError: legacy.catalogError,
         catalogSource: legacy.catalogSource,

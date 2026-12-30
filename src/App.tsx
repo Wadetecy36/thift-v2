@@ -3,9 +3,6 @@ import { CheckCircle2, Info, X } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { CookieConsentBanner } from './components/CookieConsentBanner';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { Footer } from './components/Footer';
-import { Header } from './components/Header';
-import { MobileBottomNav } from './components/MobileBottomNav';
 import { NotificationToastStack } from './components/NotificationToastStack';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAUpdateBanner } from './components/PWAUpdateBanner';
@@ -46,6 +43,7 @@ import { HomePage } from './pages/HomePage';
 import { ShopPage } from './pages/ShopPage';
 import { MarketplaceProvider as V0MarketplaceProvider } from './v0/components/providers/marketplace-provider';
 import { ToastProvider as V0ToastProvider } from './v0/components/providers/toast-provider';
+import { StoreShell } from './v0/components/store/store-shell';
 import { V0Route, isV0Route } from './v0/routes';
 
 const AddProductPage = lazy(() =>
@@ -225,7 +223,7 @@ function shouldShowInitialSplash(): boolean {
 
 function AppRoutes() {
   const { pathname } = useRouter();
-  const { openAccessibilityModal, isModalOpen: isAccessibilityModalOpen } = useAccessibility();
+  const { isModalOpen: isAccessibilityModalOpen } = useAccessibility();
   const { preferencesOpen } = useConsent();
   const { catalogSource, offerModalProductId } = useMarketplace();
   const [showSplash, setShowSplash] = useState(shouldShowInitialSplash);
@@ -321,20 +319,13 @@ function AppRoutes() {
     return <NotFoundPage />;
   };
 
-  const skipToMain = (e: React.MouseEvent<HTMLAnchorElement>) => {
-    e.preventDefault();
-    const el = document.getElementById('main-content');
-    if (el) {
-      el.focus();
-      el.scrollIntoView();
-    }
-  };
-
-  const hasStickyPageBar = pathname.startsWith('/product/') || pathname === '/checkout';
   const v0Route = isV0Route(pathname);
 
   return (
     <>
+      <div role="status" aria-live="polite" className="sr-only">
+        {routeAnnouncement}
+      </div>
       {splashRequested && (
         <Suspense fallback={null}>
           <LoadingScreen visible={showSplash} onComplete={handleSplashComplete} />
@@ -345,54 +336,13 @@ function AppRoutes() {
           <V0Route pathname={pathname} />
         </div>
       ) : (
-        <div
-          className={`min-h-screen flex flex-col bg-brand-cream text-brand-ink transition-colors duration-200 ${
-            hasStickyPageBar
-              ? 'pb-[calc(4.75rem+env(safe-area-inset-bottom))] md:pb-0'
-              : 'pb-[calc(3.75rem+env(safe-area-inset-bottom))] md:pb-0'
-          }`}
-        >
-          {/* Skip Links for Keyboard & Screen Reader Users */}
-          <div className="sr-only focus-within:not-sr-only focus-within:fixed focus-within:top-2 focus-within:left-2 focus-within:z-[60] focus-within:flex focus-within:flex-wrap focus-within:gap-2">
-            <a
-              href="#main-content"
-              onClick={skipToMain}
-              className="min-h-[44px] inline-flex items-center px-4 py-2 rounded-lg bg-[#16151C] dark:bg-[#232634] text-[#F5F4F9] border border-white/15 text-sm font-bold shadow-lg"
-            >
-              Skip to main content
-            </a>
-            <button
-              type="button"
-              onClick={openAccessibilityModal}
-              className="min-h-[44px] inline-flex items-center px-4 py-2 rounded-lg bg-brand-green text-white text-sm font-bold shadow-lg cursor-pointer"
-            >
-              Accessibility options
-            </button>
-          </div>
-
-          <div role="status" aria-live="polite" className="sr-only">
-            {routeAnnouncement}
-          </div>
-
-          {pathname === '/admin' ? (
+        <StoreShell>
+          <div key={pathname || '/'}>
             <Suspense fallback={<RouteLoadingFallback />}>
-              <AdminDashboardPage />
+              {renderPage()}
             </Suspense>
-          ) : (
-            <>
-              <Header />
-              <main id="main-content" tabIndex={-1} className="flex-1 focus:outline-none">
-                <div key={pathname || '/'}>
-                  <Suspense fallback={<RouteLoadingFallback />}>
-                    {renderPage()}
-                  </Suspense>
-                </div>
-              </main>
-              <Footer />
-              {!hasStickyPageBar && <MobileBottomNav />}
-            </>
-          )}
-        </div>
+          </div>
+        </StoreShell>
       )}
       {offerModalMounted && (
         <Suspense fallback={null}>

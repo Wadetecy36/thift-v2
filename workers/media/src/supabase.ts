@@ -163,11 +163,42 @@ export async function verifyConversationParticipant(params: {
   }
 
   if (row.buyer_uid !== params.viewerUid && row.seller_uid !== params.viewerUid) {
-    throw new WorkerHttpError({
-      status: 403,
-      code: 'forbidden_conversation_access',
-      message: 'You are not a participant in this conversation.',
-    });
+    let sellerCheckResponse: Response;
+    try {
+      sellerCheckResponse = await fetchImpl(`${url}/rest/v1/rpc/is_thrifted_authorized_seller`, {
+        method: 'POST',
+        headers: {
+          apikey: publishableKey,
+          Authorization: `Bearer ${params.firebaseIdToken}`,
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: '{}',
+      });
+    } catch {
+      throw new WorkerHttpError({
+        status: 503,
+        code: 'conversation_verification_unavailable',
+        message: 'Unable to verify store owner authorization right now.',
+      });
+    }
+
+    let isAuthorizedSeller = false;
+    if (sellerCheckResponse.ok) {
+      try {
+        isAuthorizedSeller = (await sellerCheckResponse.json()) === true;
+      } catch {
+        isAuthorizedSeller = false;
+      }
+    }
+
+    if (!isAuthorizedSeller || row.buyer_uid === params.viewerUid) {
+      throw new WorkerHttpError({
+        status: 403,
+        code: 'forbidden_conversation_access',
+        message: 'You are not a participant in this conversation.',
+      });
+    }
   }
 
   return {

@@ -374,17 +374,40 @@ export function upsertConversationRecord(
   return sortConversationsDesc([merged, ...filtered]);
 }
 
+export function isStoreSideViewer(
+  conversation: Pick<MarketplaceConversation, 'buyerUid' | 'sellerUid'>,
+  viewerUid: string,
+  isAuthorizedStoreOwner = false
+): boolean {
+  if (!viewerUid) return false;
+  if (conversation.sellerUid === viewerUid) return true;
+  return isAuthorizedStoreOwner && conversation.buyerUid !== viewerUid;
+}
+
+export function isConversationParticipantOrStoreOwner(
+  conversation: Pick<MarketplaceConversation, 'buyerUid' | 'sellerUid'>,
+  viewerUid: string,
+  isAuthorizedStoreOwner = false
+): boolean {
+  if (!viewerUid) return false;
+  return (
+    conversation.buyerUid === viewerUid ||
+    isStoreSideViewer(conversation, viewerUid, isAuthorizedStoreOwner)
+  );
+}
+
 export function getUnreadCountForViewer(
   conversation: Pick<
     MarketplaceConversation,
     'buyerUid' | 'sellerUid' | 'buyerUnreadCount' | 'sellerUnreadCount'
   >,
-  viewerUid: string
+  viewerUid: string,
+  isAuthorizedStoreOwner = false
 ): number {
   if (conversation.buyerUid === viewerUid) {
     return Math.max(0, Number(conversation.buyerUnreadCount) || 0);
   }
-  if (conversation.sellerUid === viewerUid) {
+  if (isStoreSideViewer(conversation, viewerUid, isAuthorizedStoreOwner)) {
     return Math.max(0, Number(conversation.sellerUnreadCount) || 0);
   }
   return 0;
@@ -395,12 +418,13 @@ export function getLastReadAtForViewer(
     MarketplaceConversation,
     'buyerUid' | 'sellerUid' | 'buyerLastReadAt' | 'sellerLastReadAt'
   >,
-  viewerUid: string
+  viewerUid: string,
+  isAuthorizedStoreOwner = false
 ): string | null {
   if (conversation.buyerUid === viewerUid) {
     return conversation.buyerLastReadAt ?? null;
   }
-  if (conversation.sellerUid === viewerUid) {
+  if (isStoreSideViewer(conversation, viewerUid, isAuthorizedStoreOwner)) {
     return conversation.sellerLastReadAt ?? null;
   }
   return null;
@@ -454,25 +478,37 @@ export function recordPendingUnreadMessage(
     message: Pick<
       MarketplaceMessage,
       'id' | 'createdAt' | 'conversationId' | 'recipientUid' | 'deliveryState'
-    >;
+    > & { senderUid?: string };
     viewerUid: string;
     conversations: readonly MarketplaceConversation[];
     visibleConversationId: string | null;
+    isAuthorizedStoreOwner?: boolean;
     nowMs?: number;
   }
 ): PendingUnreadMessage[] {
   const { message, viewerUid, conversations, visibleConversationId } = params;
+  const isAuthorizedStoreOwner = Boolean(params.isAuthorizedStoreOwner);
   if (!message.id || !message.conversationId) return [...pending];
-  if (message.recipientUid !== viewerUid) return [...pending];
+
+  const conv = conversations.find((c) => c.id === message.conversationId);
+  const isDirectRecipient = message.recipientUid === viewerUid;
+  const isStoreIncoming =
+    isAuthorizedStoreOwner &&
+    conv !== undefined &&
+    conv.buyerUid !== viewerUid &&
+    (message.senderUid ? message.senderUid === conv.buyerUid : message.recipientUid !== viewerUid);
+
+  if (!isDirectRecipient && !isStoreIncoming) return [...pending];
   if (message.deliveryState === 'read') return [...pending];
   if (visibleConversationId === message.conversationId) return [...pending];
   if (pending.some((item) => item.messageId === message.id)) return [...pending];
 
   const createdAtMs = parseTimestampMs(message.createdAt) || params.nowMs || Date.now();
-  const conv = conversations.find((c) => c.id === message.conversationId);
   if (conv) {
     const convLastMessageAtMs = parseTimestampMs(conv.lastMessageAt);
-    const viewerLastReadAtMs = parseTimestampMs(getLastReadAtForViewer(conv, viewerUid));
+    const viewerLastReadAtMs = parseTimestampMs(
+      getLastReadAtForViewer(conv, viewerUid, isAuthorizedStoreOwner)
+    );
     if (convLastMessageAtMs >= createdAtMs || viewerLastReadAtMs >= createdAtMs) {
       return [...pending];
     }
@@ -482,7 +518,7 @@ export function recordPendingUnreadMessage(
         messageId: message.id,
         conversationId: message.conversationId,
         createdAtMs,
-        baselineUnread: getUnreadCountForViewer(conv, viewerUid),
+        baselineUnread: getUnreadCountForViewer(conv, viewerUid, isAuthorizedStoreOwner),
         baselineLastMessageAtMs: convLastMessageAtMs,
       },
     ];
@@ -503,7 +539,8 @@ export function recordPendingUnreadMessage(
 export function reconcilePendingUnreadMessages(
   pending: readonly PendingUnreadMessage[],
   conversations: readonly MarketplaceConversation[],
-  viewerUid: string
+  viewerUid: string,
+  isAuthorizedStoreOwner = false
 ): PendingUnreadMessage[] {
   if (pending.length === 0) return [];
   const byId = new Map<string, MarketplaceConversation>();
@@ -516,8 +553,10 @@ export function reconcilePendingUnreadMessages(
     if (!conv) return true;
 
     const lastMessageAtMs = parseTimestampMs(conv.lastMessageAt);
-    const viewerLastReadAtMs = parseTimestampMs(getLastReadAtForViewer(conv, viewerUid));
-    const serverUnread = getUnreadCountForViewer(conv, viewerUid);
+    const viewerLastReadAtMs = parseTimestampMs(
+      getLastReadAtForViewer(conv, viewerUid, isAuthorizedStoreOwner)
+    );
+    const serverUnread = getUnreadCountForViewer(conv, viewerUid, isAuthorizedStoreOwner);
 
     if (lastMessageAtMs >= entry.createdAtMs) return false;
     if (viewerLastReadAtMs >= entry.createdAtMs) return false;
@@ -547,9 +586,15 @@ export function prunePendingUnreadForConversation(
 export function computeGlobalUnreadCount(
   conversations: readonly MarketplaceConversation[],
   viewerUid: string,
-  pending: readonly PendingUnreadMessage[] = []
+  pending: readonly PendingUnreadMessage[] = [],
+  isAuthorizedStoreOwner = false
 ): number {
-  const reconciled = reconcilePendingUnreadMessages(pending, conversations, viewerUid);
+  const reconciled = reconcilePendingUnreadMessages(
+    pending,
+    conversations,
+    viewerUid,
+    isAuthorizedStoreOwner
+  );
   const pendingByConv = new Map<string, PendingUnreadMessage[]>();
   for (const entry of reconciled) {
     const list = pendingByConv.get(entry.conversationId);
@@ -565,7 +610,7 @@ export function computeGlobalUnreadCount(
 
   for (const conv of conversations) {
     seenConvIds.add(conv.id);
-    const serverUnread = getUnreadCountForViewer(conv, viewerUid);
+    const serverUnread = getUnreadCountForViewer(conv, viewerUid, isAuthorizedStoreOwner);
     const convPending = pendingByConv.get(conv.id);
     if (convPending && convPending.length > 0) {
       const minBaseline = Math.min(...convPending.map((item) => item.baselineUnread));
@@ -623,9 +668,10 @@ export function buildDeliveryAckSignature(
     MarketplaceConversation,
     'id' | 'lastMessageAt' | 'buyerUid' | 'sellerUid' | 'buyerUnreadCount' | 'sellerUnreadCount'
   >,
-  viewerUid: string
+  viewerUid: string,
+  isAuthorizedStoreOwner = false
 ): string {
-  const unread = getUnreadCountForViewer(conversation, viewerUid);
+  const unread = getUnreadCountForViewer(conversation, viewerUid, isAuthorizedStoreOwner);
   return `${conversation.id}|${conversation.lastMessageAt ?? ''}|${unread}`;
 }
 
@@ -633,19 +679,24 @@ export function selectConversationsNeedingDeliveryAck(
   conversations: readonly MarketplaceConversation[],
   viewerUid: string,
   checkedSignatures: ReadonlySet<string>,
-  options?: { maxConversations?: number; visibleConversationId?: string | null }
+  options?: {
+    maxConversations?: number;
+    visibleConversationId?: string | null;
+    isAuthorizedStoreOwner?: boolean;
+  }
 ): MarketplaceConversation[] {
   const max = options?.maxConversations ?? MAX_DELIVERY_ACK_BATCH;
   const visibleId = options?.visibleConversationId ?? null;
+  const isAuthorizedStoreOwner = Boolean(options?.isAuthorizedStoreOwner);
   const selected: MarketplaceConversation[] = [];
 
   for (const conv of conversations) {
     if (selected.length >= max) break;
     if (conv.id === visibleId) continue;
-    const unread = getUnreadCountForViewer(conv, viewerUid);
+    const unread = getUnreadCountForViewer(conv, viewerUid, isAuthorizedStoreOwner);
     if (unread <= 0) continue;
     if (conv.lastMessageSenderUid && conv.lastMessageSenderUid === viewerUid) continue;
-    const signature = buildDeliveryAckSignature(conv, viewerUid);
+    const signature = buildDeliveryAckSignature(conv, viewerUid, isAuthorizedStoreOwner);
     if (checkedSignatures.has(signature)) continue;
     selected.push(conv);
   }
@@ -654,16 +705,31 @@ export function selectConversationsNeedingDeliveryAck(
 }
 
 export function getLatestReadWatermark(
-  conversation: Pick<MarketplaceConversation, 'lastMessageAt'> | null | undefined,
-  messages: readonly Pick<ClientMarketplaceMessage, 'createdAt' | 'recipientUid' | 'optimistic'>[],
-  viewerUid: string
+  conversation: Pick<MarketplaceConversation, 'lastMessageAt'> &
+    Partial<Pick<MarketplaceConversation, 'buyerUid' | 'sellerUid'>> | null | undefined,
+  messages: readonly (Pick<ClientMarketplaceMessage, 'createdAt' | 'recipientUid' | 'optimistic'> & {
+    senderUid?: string;
+  })[],
+  viewerUid: string,
+  isAuthorizedStoreOwner = false
 ): string {
   let latestMs = parseTimestampMs(conversation?.lastMessageAt);
   let latestIso = conversation?.lastMessageAt ?? null;
+  const isStoreViewer =
+    conversation?.buyerUid && conversation?.sellerUid
+      ? isStoreSideViewer(
+          { buyerUid: conversation.buyerUid, sellerUid: conversation.sellerUid },
+          viewerUid,
+          isAuthorizedStoreOwner
+        )
+      : false;
 
   for (const msg of messages) {
     if (msg.optimistic) continue;
-    if (msg.recipientUid !== viewerUid) continue;
+    const isIncoming =
+      msg.recipientUid === viewerUid ||
+      (isStoreViewer && Boolean(conversation?.buyerUid) && msg.senderUid === conversation?.buyerUid);
+    if (!isIncoming) continue;
     const ms = parseTimestampMs(msg.createdAt);
     if (ms >= latestMs && msg.createdAt) {
       latestMs = ms;
@@ -932,7 +998,11 @@ export function createConversationMessageLoadRunner(
 export type FirebaseMessagingIdentity = Pick<User, 'uid'>;
 
 export interface SupabaseMessagingBackend {
-  listConversations(viewerUid: string, limit: number): Promise<DbMarketplaceConversationRow[]>;
+  listConversations(
+    viewerUid: string,
+    limit: number,
+    options?: { isAuthorizedStoreOwner?: boolean }
+  ): Promise<DbMarketplaceConversationRow[]>;
   listMessagesPage(
     conversationId: string,
     options: { limit: number; before?: MessageHistoryCursor | null }
@@ -999,13 +1069,20 @@ export function createSupabaseMessagingService(
   }
 
   return {
-    async fetchConversations(limit = 100): Promise<MarketplaceConversation[]> {
+    async fetchConversations(
+      limit = 100,
+      options?: { isAuthorizedStoreOwner?: boolean }
+    ): Promise<MarketplaceConversation[]> {
       const user = await requireAuthenticatedSession();
       const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 200);
       const reqId = nextMessagingRequestId();
 
       try {
-        const rows = await dependencies.backend.listConversations(user.uid, safeLimit);
+        const rows = options?.isAuthorizedStoreOwner
+          ? await dependencies.backend.listConversations(user.uid, safeLimit, {
+              isAuthorizedStoreOwner: true,
+            })
+          : await dependencies.backend.listConversations(user.uid, safeLimit);
         const mapped = sortConversationsDesc(rows.map((row) => mapDbConversationToApp(row)));
         logMessagingDiagnostic('supabase.inbox.fetched', {
           reqId,
@@ -1283,12 +1360,17 @@ export function getSupabaseMessagingService() {
       return currentUser.getIdToken(false);
     },
     backend: {
-      async listConversations(viewerUid, limit) {
-        const quotedUid = quotePostgrestFilterValue(viewerUid);
-        const { data, error } = await getSupabaseClient()
+      async listConversations(viewerUid, limit, options) {
+        let query = getSupabaseClient()
           .from('marketplace_conversations')
-          .select('*')
-          .or(`buyer_uid.eq.${quotedUid},seller_uid.eq.${quotedUid}`)
+          .select('*');
+
+        if (!options?.isAuthorizedStoreOwner) {
+          const quotedUid = quotePostgrestFilterValue(viewerUid);
+          query = query.or(`buyer_uid.eq.${quotedUid},seller_uid.eq.${quotedUid}`);
+        }
+
+        const { data, error } = await query
           .order('last_message_at', { ascending: false, nullsFirst: false })
           .order('created_at', { ascending: false })
           .order('id', { ascending: false })
@@ -1407,6 +1489,7 @@ export type SupabaseMessagingRealtimeEventType = 'INSERT' | 'UPDATE';
 
 export interface SupabaseMessagingRealtimeHandlers {
   uid: string;
+  isAuthorizedStoreOwner?: boolean;
   getIdToken: () => Promise<string | null>;
   onConversationChange: (
     eventType: SupabaseMessagingRealtimeEventType,
@@ -1445,6 +1528,8 @@ export function createSupabaseMessagingSubscriber(client: RealtimeClientLike) {
     let disposed = false;
     let activeChannel: RealtimeChannelLike | null = null;
 
+    const isAuthorizedStoreOwner = Boolean(handlers.isAuthorizedStoreOwner);
+
     const handleConversationPayload = (payload: {
       eventType: string;
       new?: Record<string, unknown>;
@@ -1459,7 +1544,13 @@ export function createSupabaseMessagingSubscriber(client: RealtimeClientLike) {
 
       const row = payload.new as unknown as DbMarketplaceConversationRow;
       if (typeof row.id !== 'string' || !UUID_REGEX.test(row.id)) return;
-      if (row.buyer_uid !== cleanUid && row.seller_uid !== cleanUid) return;
+      if (
+        !isAuthorizedStoreOwner &&
+        row.buyer_uid !== cleanUid &&
+        row.seller_uid !== cleanUid
+      ) {
+        return;
+      }
 
       realtimeDiagnostics.recordEventReceived(
         'messaging',
@@ -1482,7 +1573,13 @@ export function createSupabaseMessagingSubscriber(client: RealtimeClientLike) {
 
       const row = payload.new as unknown as DbMarketplaceMessageRow;
       if (typeof row.id !== 'string' || !UUID_REGEX.test(row.id)) return;
-      if (row.sender_uid !== cleanUid && row.recipient_uid !== cleanUid) return;
+      if (
+        !isAuthorizedStoreOwner &&
+        row.sender_uid !== cleanUid &&
+        row.recipient_uid !== cleanUid
+      ) {
+        return;
+      }
 
       realtimeDiagnostics.recordEventReceived(
         'messaging',
@@ -1498,63 +1595,84 @@ export function createSupabaseMessagingSubscriber(client: RealtimeClientLike) {
         await client.realtime.setAuth(token);
         if (disposed) return;
 
-        const channel = client
-          .channel(`messaging:${cleanUid}`)
-          .on(
-            'postgres_changes',
-            {
-              event: '*',
-              schema: 'public',
-              table: 'marketplace_conversations',
-              filter: `buyer_uid=eq.${cleanUid}`,
-            },
-            handleConversationPayload
-          )
-          .on(
-            'postgres_changes',
-            {
-              event: '*',
-              schema: 'public',
-              table: 'marketplace_conversations',
-              filter: `seller_uid=eq.${cleanUid}`,
-            },
-            handleConversationPayload
-          )
-          .on(
-            'postgres_changes',
-            {
-              event: '*',
-              schema: 'public',
-              table: 'marketplace_messages',
-              filter: `recipient_uid=eq.${cleanUid}`,
-            },
-            handleMessagePayload
-          )
-          .on(
-            'postgres_changes',
-            {
-              event: '*',
-              schema: 'public',
-              table: 'marketplace_messages',
-              filter: `sender_uid=eq.${cleanUid}`,
-            },
-            handleMessagePayload
-          )
-          .subscribe((status, err) => {
-            if (disposed) return;
-            if (
-              status === 'SUBSCRIBED' ||
-              status === 'CHANNEL_ERROR' ||
-              status === 'TIMED_OUT' ||
-              status === 'CLOSED'
-            ) {
-              realtimeDiagnostics.recordSubscriptionStatus('messaging', status);
-              handlers.onStatusChange?.(status);
-            }
-            if (err) {
-              handlers.onError?.(err);
-            }
-          });
+        const baseChannel = client.channel(`messaging:${cleanUid}`);
+        const subscribedChannel = isAuthorizedStoreOwner
+          ? baseChannel
+              .on(
+                'postgres_changes',
+                {
+                  event: '*',
+                  schema: 'public',
+                  table: 'marketplace_conversations',
+                },
+                handleConversationPayload
+              )
+              .on(
+                'postgres_changes',
+                {
+                  event: '*',
+                  schema: 'public',
+                  table: 'marketplace_messages',
+                },
+                handleMessagePayload
+              )
+          : baseChannel
+              .on(
+                'postgres_changes',
+                {
+                  event: '*',
+                  schema: 'public',
+                  table: 'marketplace_conversations',
+                  filter: `buyer_uid=eq.${cleanUid}`,
+                },
+                handleConversationPayload
+              )
+              .on(
+                'postgres_changes',
+                {
+                  event: '*',
+                  schema: 'public',
+                  table: 'marketplace_conversations',
+                  filter: `seller_uid=eq.${cleanUid}`,
+                },
+                handleConversationPayload
+              )
+              .on(
+                'postgres_changes',
+                {
+                  event: '*',
+                  schema: 'public',
+                  table: 'marketplace_messages',
+                  filter: `recipient_uid=eq.${cleanUid}`,
+                },
+                handleMessagePayload
+              )
+              .on(
+                'postgres_changes',
+                {
+                  event: '*',
+                  schema: 'public',
+                  table: 'marketplace_messages',
+                  filter: `sender_uid=eq.${cleanUid}`,
+                },
+                handleMessagePayload
+              );
+
+        const channel = subscribedChannel.subscribe((status, err) => {
+          if (disposed) return;
+          if (
+            status === 'SUBSCRIBED' ||
+            status === 'CHANNEL_ERROR' ||
+            status === 'TIMED_OUT' ||
+            status === 'CLOSED'
+          ) {
+            realtimeDiagnostics.recordSubscriptionStatus('messaging', status);
+            handlers.onStatusChange?.(status);
+          }
+          if (err) {
+            handlers.onError?.(err);
+          }
+        });
 
         if (disposed) {
           await client.removeChannel(channel);

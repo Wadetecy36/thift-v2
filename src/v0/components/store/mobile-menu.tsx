@@ -4,6 +4,7 @@ import { Dialog } from '@base-ui/react/dialog'
 import { ArrowRight, Heart, LayoutGrid, LogOut, X } from 'lucide-react'
 
 import { CATEGORIES, CATEGORY_LABELS } from '@/v0/lib/format'
+import { canAccessAdmin, canAccessOwner } from '@/v0/lib/services/authorization'
 import { Logo } from '@/v0/components/brand/brand-logo'
 import { useMarketplace } from '@/v0/components/providers/marketplace-provider'
 import { useToast } from '@/v0/components/providers/toast-provider'
@@ -52,12 +53,12 @@ export function MobileMenu() {
                   <Link href="/account" onClick={close} className="text-sm font-extrabold underline decoration-2 underline-offset-4 hover:decoration-gold">
                     My account
                   </Link>
-                  {session.role === 'owner' && (
+                  {canAccessOwner(session) && (
                     <Link href="/owner" onClick={close} className="text-sm font-extrabold underline decoration-2 underline-offset-4 hover:decoration-gold">
                       Owner dashboard
                     </Link>
                   )}
-                  {session.role === 'admin' && (
+                  {canAccessAdmin(session) && (
                     <Link href="/admin" onClick={close} className="text-sm font-extrabold underline decoration-2 underline-offset-4 hover:decoration-gold">
                       Super admin
                     </Link>
@@ -140,7 +141,13 @@ export function MobileMenu() {
               Help, delivery &amp; returns
               <ArrowRight className="size-4" aria-hidden="true" />
             </Link>
-            {session?.role === 'admin' && (
+            {canAccessOwner(session) && (
+              <Link href="/owner/messages" onClick={close} className="flex items-center gap-2.5 rounded-lg px-2 py-2 text-[15px] font-extrabold hover:bg-line/10">
+                Store Owner inbox
+                <ArrowRight className="size-4" aria-hidden="true" />
+              </Link>
+            )}
+            {canAccessAdmin(session) && (
               <Link href="/admin" onClick={close} className="flex items-center gap-2.5 rounded-lg px-2 py-2 text-[15px] font-extrabold hover:bg-line/10">
                 THRIFTED HQ
                 <ArrowRight className="size-4" aria-hidden="true" />

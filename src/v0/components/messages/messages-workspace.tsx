@@ -8,6 +8,7 @@ import { validateMediaFile } from '@/lib/media/client'
 import { cn } from '@/v0/lib/utils'
 import { formatDateTime, formatDay } from '@/v0/lib/format'
 import type { Conversation } from '@/v0/lib/types'
+import { canAccessOwner } from '@/v0/lib/services/authorization'
 import { useMarketplace } from '@/v0/components/providers/marketplace-provider'
 import { useToast } from '@/v0/components/providers/toast-provider'
 import { CountBadge } from '@/v0/components/ui-kit/badge'
@@ -19,9 +20,10 @@ import { Skeleton } from '@/v0/components/ui-kit/skeleton'
 type Scope = 'customer' | 'owner' | 'admin'
 
 export function MessagesWorkspace({ scope, activeId }: { scope: Scope; activeId?: string }) {
-  const { state, backend, hydrated } = useMarketplace()
+  const { state, adminData, ownerData, backend, hydrated } = useMarketplace()
   const { toast } = useToast()
   const session = state.session
+  const canSwitchToOwner = scope === 'admin' && canAccessOwner(session)
   const [body, setBody] = useState('')
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null)
   const [attachmentError, setAttachmentError] = useState<string | null>(null)
@@ -38,13 +40,26 @@ export function MessagesWorkspace({ scope, activeId }: { scope: Scope; activeId?
   const reader = scope === 'customer' ? 'customer' : 'store'
   const sender = scope === 'customer' ? 'customer' : 'store'
 
+  const scopedConversations =
+    scope === 'admin'
+      ? adminData.conversations
+      : scope === 'owner'
+        ? ownerData.conversations
+        : state.conversations
+  const scopedOrders =
+    scope === 'admin'
+      ? adminData.orders
+      : scope === 'owner'
+        ? ownerData.orders
+        : state.orders
+
   const visible = useMemo(() => {
-    const all = [...state.conversations].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    const all = [...scopedConversations].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     if (scope === 'customer') {
       return session?.role === 'customer' ? all.filter((c) => c.customerId === session.id) : []
     }
     return all
-  }, [state.conversations, scope, session])
+  }, [scopedConversations, scope, session])
 
   const active = activeId ? visible.find((conversation) => conversation.id === activeId) : undefined
   const activeMessageCount = active?.messages.length ?? 0
@@ -55,11 +70,11 @@ export function MessagesWorkspace({ scope, activeId }: { scope: Scope; activeId?
   }, [hydrated, active?.id, backend])
 
   useEffect(() => {
-    if (!hydrated || !active) return
-    void backend.markConversationRead(active.id, reader)
+    if (!hydrated || !active || scope === 'admin') return
+    void backend.markConversationRead(active.id, reader, scope)
     // Only re-run when the open thread or its message count changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hydrated, active?.id, activeMessageCount, reader])
+  }, [hydrated, active?.id, activeMessageCount, reader, scope])
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'nearest' })
@@ -97,10 +112,10 @@ export function MessagesWorkspace({ scope, activeId }: { scope: Scope; activeId?
 
   async function handleSend(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!active || (body.trim().length === 0 && !attachmentFile)) return
+    if (!active || scope === 'admin' || (body.trim().length === 0 && !attachmentFile)) return
     setSending(true)
     try {
-      await backend.sendMessage(active.id, body, sender, { attachmentFile })
+      await backend.sendMessage(active.id, body, sender, { attachmentFile, scope })
       setBody('')
       setAttachmentFile(null)
       setAttachmentError(null)
@@ -112,7 +127,7 @@ export function MessagesWorkspace({ scope, activeId }: { scope: Scope; activeId?
   }
 
   const activeOrder = active?.orderId
-    ? state.orders.find((order) => order.id === active.orderId)
+    ? scopedOrders.find((order) => order.id === active.orderId)
     : undefined
   const orderHref = activeOrder
     ? scope === 'customer'
@@ -125,7 +140,11 @@ export function MessagesWorkspace({ scope, activeId }: { scope: Scope; activeId?
   const header = (
     <header className={cn(activeId && 'hidden lg:block')}>
       <p className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-green-text">
-        {scope === 'customer' ? 'Messages' : 'Customer communication'}
+        {scope === 'customer'
+          ? 'Messages'
+          : scope === 'admin'
+            ? 'Platform oversight'
+            : 'Store owner inbox'}
       </p>
       <h1 className="mt-1 font-display text-3xl font-extrabold tracking-[-0.025em] sm:text-4xl">
         {scope === 'customer' ? 'Messages' : 'Customer messages'}
@@ -133,7 +152,9 @@ export function MessagesWorkspace({ scope, activeId }: { scope: Scope; activeId?
       <p className="mt-2 max-w-xl text-[15px] font-medium leading-relaxed text-muted-foreground">
         {scope === 'customer'
           ? 'Ask about a piece, a delivery or an offer. The store replies from the THRIFTED stall.'
-          : 'Authorised store conversations with customers. Replies appear in the customer’s account.'}
+          : scope === 'admin'
+            ? 'Read-only oversight of customer conversations across the store. Replies are sent from the Store Owner inbox.'
+            : 'Authorised store conversations with customers. Replies appear in the customer’s account.'}
       </p>
     </header>
   )
@@ -351,9 +372,20 @@ export function MessagesWorkspace({ scope, activeId }: { scope: Scope; activeId?
               </ol>
 
               {scope === 'admin' ? (
-                <p className="border-t-2 border-line/10 p-4 text-xs font-semibold text-muted-foreground">
-                  Admin view is read-only. The buyer and authorised store owner reply in this thread.
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t-2 border-line/10 p-4">
+                  <p className="text-xs font-semibold text-muted-foreground">
+                    Super Admin view is read-only. The buyer and authorised store owner reply in
+                    this thread.
+                  </p>
+                  {canSwitchToOwner && (
+                    <Link
+                      href={`/owner/messages/${active.id}`}
+                      className={buttonStyles({ variant: 'outline', size: 'sm' })}
+                    >
+                      Reply as Store Owner
+                    </Link>
+                  )}
+                </div>
               ) : (
                 <form onSubmit={handleSend} className="border-t-2 border-line/10 p-4">
                   <label

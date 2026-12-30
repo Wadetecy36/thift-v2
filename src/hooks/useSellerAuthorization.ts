@@ -3,6 +3,7 @@ import { useFirebaseAuth } from '../context/FirebaseAuthContext';
 import { useMarketplace } from '../context/MarketplaceContext';
 import {
   checkCurrentSellerAuthorization,
+  classifySellerAuthorizationError,
   SellerAuthorizationStatus,
 } from '../lib/supabase/seller';
 
@@ -47,12 +48,10 @@ export function useSellerAuthorization() {
         if (cancelled) return;
         setStatus(res.status);
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (cancelled) return;
         setStatus('error');
-        setErrorMessage(
-          'We could not verify your store-management permissions right now. Please try again.'
-        );
+        setErrorMessage(classifySellerAuthorizationError(err));
       });
 
     return () => {

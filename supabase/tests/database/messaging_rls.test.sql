@@ -17,6 +17,11 @@ values
   ('firebase-msg-seller-b', 'Msg Shop B', 'Kumasi')
 on conflict (user_id) do nothing;
 
+insert into public.seller_users (firebase_uid, is_active)
+values
+  ('firebase-msg-seller-a', true)
+on conflict (firebase_uid) do update set is_active = excluded.is_active;
+
 insert into public.listings (
   id,
   seller_id,

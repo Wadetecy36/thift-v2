@@ -82,19 +82,15 @@ export function SellerDashboardPage() {
 
   if (sellerDecision.kind === 'error') {
     return (
-      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-14 space-y-4">
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-14">
         <EmptyStateCard
           icon={Lock}
           tone="danger"
           title="Permission check unavailable"
           description={sellerDecision.message}
-          primaryAction={{ label: 'Browse catalog', to: '/shop' }}
+          primaryAction={{ label: 'Retry verification', onClick: refreshSellerAuth }}
+          secondaryAction={{ label: 'Browse catalog', to: '/shop' }}
         />
-        <div className="text-center">
-          <button type="button" onClick={refreshSellerAuth} className="ui-btn-secondary">
-            Retry verification
-          </button>
-        </div>
       </div>
     );
   }
@@ -106,7 +102,7 @@ export function SellerDashboardPage() {
           icon={Lock}
           tone="danger"
           title="Store management restricted"
-          description="THRIFTED currently sells its own curated inventory. Public seller onboarding is closed, and this workspace is restricted to the authorised store account."
+          description="This Firebase account is not enrolled as an active store seller (public.seller_users via is_thrifted_authorized_seller). Store inventory management requires active seller enrollment for this UID and is verified separately from administrator status."
           primaryAction={{ label: 'Browse catalog', to: '/shop' }}
           secondaryAction={{ label: 'Message our store', to: '/messages' }}
         />

@@ -28,6 +28,7 @@ import { useToast } from '@/v0/components/providers/toast-provider'
 import { ThemeToggle } from '@/v0/components/providers/theme-toggle'
 import { HeaderBrandOrBack } from '@/v0/components/brand/header-brand-or-back'
 import { Logo } from '@/v0/components/brand/brand-logo'
+import { MobileTabBar } from '@/v0/components/store/mobile-tab-bar'
 import { CountBadge } from '@/v0/components/ui-kit/badge'
 import { AuthGate } from './auth-gate'
 
@@ -43,7 +44,7 @@ type NavItem = {
 export function DashboardShell({ scope, children }: { scope: Scope; children: ReactNode }) {
   const pathname = usePathname()
   const router = useRouter()
-  const { state, hydrated, backend } = useMarketplace()
+  const { state, adminData, ownerData, hydrated, backend } = useMarketplace()
   const { toast } = useToast()
   const [drawerOpen, setDrawerOpen] = useState(false)
 
@@ -51,12 +52,17 @@ export function DashboardShell({ scope, children }: { scope: Scope; children: Re
   const rootPath = scope === 'admin' ? '/admin' : '/owner'
   const authorized =
     hydrated && (scope === 'admin' ? canAccessAdmin(session) : canAccessOwner(session))
+  const hasBothRoles = hydrated && canAccessAdmin(session) && canAccessOwner(session)
+  const switchWorkspaceHref = scope === 'admin' ? '/owner' : '/admin'
+  const switchWorkspaceLabel =
+    scope === 'admin' ? 'Switch to Store Owner' : 'Switch to Super Admin'
 
-  const toFulfil = state.orders.filter((order) =>
+  const scoped = scope === 'admin' ? adminData : ownerData
+  const toFulfil = scoped.orders.filter((order) =>
     ['pending', 'confirmed', 'packed'].includes(order.status),
   ).length
-  const pendingOffers = state.offers.filter((offer) => offer.status === 'pending').length
-  const unreadCustomerMessages = state.conversations.reduce(
+  const pendingOffers = scoped.offers.filter((offer) => offer.status === 'pending').length
+  const unreadCustomerMessages = scoped.conversations.reduce(
     (sum, conversation) =>
       sum +
       (typeof conversation.unreadCount === 'number'
@@ -168,6 +174,15 @@ export function DashboardShell({ scope, children }: { scope: Scope; children: Re
               <p className="truncate text-xs font-semibold text-muted-foreground">{session.email}</p>
             </div>
           )}
+          {hasBothRoles && (
+            <Link
+              href={switchWorkspaceHref}
+              className="flex items-center gap-2 rounded-lg border-2 border-line/20 bg-surface-raised px-3 py-2 text-sm font-bold text-foreground transition-colors hover:border-line hover:bg-gold hover:text-ink"
+            >
+              <Store className="size-4" aria-hidden="true" />
+              {switchWorkspaceLabel}
+            </Link>
+          )}
           <Link
             href="/"
             className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold text-foreground transition-colors hover:bg-line/10"
@@ -226,14 +241,23 @@ export function DashboardShell({ scope, children }: { scope: Scope; children: Re
             </p>
           </div>
           <div className="flex items-center gap-2">
+            {hasBothRoles && (
+              <Link
+                href={switchWorkspaceHref}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border-2 border-line bg-surface px-3 text-xs font-extrabold text-foreground transition-colors hover:bg-gold hover:text-ink"
+              >
+                <Store className="size-3.5" aria-hidden="true" />
+                {switchWorkspaceLabel}
+              </Link>
+            )}
             <span className="inline-flex items-center rounded-full border border-line/40 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.12em] text-muted-foreground">
-              {scope === 'admin' ? 'Admin access' : 'Owner access'}
+              {scope === 'admin' ? 'Admin oversight' : 'Owner access'}
             </span>
             <ThemeToggle />
           </div>
         </header>
 
-        <main id="main" className="flex-1 px-4 pb-12 pt-5 sm:px-6 lg:px-8 lg:pt-7">
+        <main id="main" className="flex-1 px-4 pb-24 pt-5 sm:px-6 md:pb-12 lg:px-8 lg:pt-7">
           <div className="mx-auto w-full max-w-6xl">
             {authorized ? children : <AuthGate scope={scope} />}
           </div>
@@ -275,6 +299,16 @@ export function DashboardShell({ scope, children }: { scope: Scope; children: Re
                 <span className="text-sm font-bold text-muted-foreground">Appearance</span>
                 <ThemeToggle />
               </div>
+              {hasBothRoles && (
+                <Link
+                  href={switchWorkspaceHref}
+                  onClick={() => setDrawerOpen(false)}
+                  className="flex items-center gap-2 rounded-lg border-2 border-line/20 bg-surface-raised px-3 py-2 text-sm font-bold text-foreground transition-colors hover:border-line hover:bg-gold hover:text-ink"
+                >
+                  <Store className="size-4" aria-hidden="true" />
+                  {switchWorkspaceLabel}
+                </Link>
+              )}
               <Link
                 href="/"
                 onClick={() => setDrawerOpen(false)}
@@ -295,6 +329,8 @@ export function DashboardShell({ scope, children }: { scope: Scope; children: Re
           </Dialog.Popup>
         </Dialog.Portal>
       </Dialog.Root>
+
+      <MobileTabBar />
     </div>
   )
 }

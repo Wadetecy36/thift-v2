@@ -29,6 +29,7 @@ import type {
   SessionUser,
   ThriftedState,
 } from '../types'
+import type { AdminAuthState, SellerAuthState } from './authorization'
 
 export type RegisterInput = {
   name: string
@@ -55,11 +56,11 @@ export interface AuthService {
 }
 
 export interface CatalogService {
-  createProduct(input: ProductInput): Promise<Product>
-  updateProduct(id: string, input: ProductInput): Promise<Product>
-  setProductPublished(id: string, published: boolean): Promise<void>
-  archiveProduct(id: string, archived?: boolean): Promise<void>
-  deleteProduct(id: string): Promise<void>
+  createProduct(input: ProductInput, scope?: StaffRole): Promise<Product>
+  updateProduct(id: string, input: ProductInput, scope?: StaffRole): Promise<Product>
+  setProductPublished(id: string, published: boolean, scope?: StaffRole): Promise<void>
+  archiveProduct(id: string, archived?: boolean, scope?: StaffRole): Promise<void>
+  deleteProduct(id: string, scope?: StaffRole): Promise<void>
 }
 
 export interface CartService {
@@ -74,6 +75,7 @@ export interface CartService {
 }
 
 export type OfferActor = 'customer' | 'owner' | 'admin'
+export type MessagingScope = 'customer' | 'owner' | 'admin'
 
 export interface OrderService {
   placeOrder(input: CheckoutInput): Promise<Order>
@@ -87,7 +89,12 @@ export interface OfferService {
     decision: Extract<Offer['status'], 'accepted' | 'rejected'>,
     actor: OfferActor,
   ): Promise<Offer>
-  counterOffer(offerId: string, amount: number, message?: string): Promise<Offer>
+  counterOffer(
+    offerId: string,
+    amount: number,
+    message?: string,
+    actor?: OfferActor,
+  ): Promise<Offer>
   withdrawOffer(offerId: string): Promise<Offer>
 }
 
@@ -96,9 +103,13 @@ export interface MessagingService {
     conversationId: string,
     body: string,
     sender: MessageReader,
-    options?: { attachmentFile?: File | null },
+    options?: { attachmentFile?: File | null; scope?: MessagingScope },
   ): Promise<Conversation>
-  markConversationRead(conversationId: string, reader: MessageReader): Promise<void>
+  markConversationRead(
+    conversationId: string,
+    reader: MessageReader,
+    scope?: MessagingScope,
+  ): Promise<void>
   /** Loads message history for a conversation into the projected state. */
   loadConversationMessages(conversationId: string): Promise<void>
   /**
@@ -131,10 +142,24 @@ export type ThriftedServices = AuthService &
 
 export type ThriftedBackend = ThriftedServices
 
+export type ScopedDashboardData = {
+  products: Product[]
+  orders: Order[]
+  offers: Offer[]
+  conversations: Conversation[]
+}
+
 export type MarketplaceContextValue = {
   state: ThriftedState
+  adminData: ScopedDashboardData
+  ownerData: ScopedDashboardData
   backend: ThriftedBackend
   hydrated: boolean
+  hasAuthenticatedUser: boolean
+  roleError: string | null
+  adminAuthState: AdminAuthState
+  sellerAuthState: SellerAuthState
+  retryRoleResolution: () => void
   catalogLoading: boolean
   catalogError: string | null
   catalogSource: 'supabase' | 'local'

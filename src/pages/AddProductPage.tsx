@@ -339,19 +339,15 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
 
   if (sellerDecision.kind === 'error') {
     return (
-      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-14 space-y-4">
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 py-14">
         <EmptyStateCard
           icon={Lock}
           tone="danger"
           title="Permission check unavailable"
           description={sellerDecision.message}
-          primaryAction={{ label: 'Browse marketplace', to: '/shop' }}
+          primaryAction={{ label: 'Retry verification', onClick: refreshSellerAuth }}
+          secondaryAction={{ label: 'Browse marketplace', to: '/shop' }}
         />
-        <div className="text-center">
-          <button type="button" onClick={refreshSellerAuth} className="ui-btn-secondary">
-            Retry verification
-          </button>
-        </div>
       </div>
     );
   }
@@ -363,7 +359,7 @@ export function AddProductPage({ editingProductId }: { editingProductId?: string
           icon={Lock}
           tone="danger"
           title="Store management restricted"
-          description="THRIFTED currently sells its own curated inventory. Public listing creation is disabled, and only the authorised store account can publish or edit items."
+          description="This Firebase account is not enrolled as an active store seller (public.seller_users via is_thrifted_authorized_seller). Listing creation requires active seller enrollment for this UID and is verified separately from administrator status."
           primaryAction={{ label: 'Browse marketplace', to: '/shop' }}
           secondaryAction={{ label: 'Message our store', to: '/messages' }}
         />

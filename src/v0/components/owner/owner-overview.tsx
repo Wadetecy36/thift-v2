@@ -11,8 +11,8 @@ import { OfferStatusBadge, OrderStatusBadge } from '@/v0/components/ui-kit/badge
 import { textLinkClass } from '@/v0/components/ui-kit/button'
 
 export function OwnerOverview() {
-  const { state } = useMarketplace()
-  const { products, orders, offers, conversations } = state
+  const { ownerData } = useMarketplace()
+  const { products, orders, offers, conversations } = ownerData
 
   const live = products.filter((product) => product.published && !product.archived)
   const drafts = products.filter((product) => !product.published && !product.archived).length

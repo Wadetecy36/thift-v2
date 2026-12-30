@@ -6,6 +6,7 @@ import { Heart, Menu, MessageCircle, ShoppingBag, User } from 'lucide-react'
 import { useMessaging } from '@/context/MessagingContext'
 import { cn } from '@/v0/lib/utils'
 import { CATEGORIES, CATEGORY_LABELS } from '@/v0/lib/format'
+import { canAccessAdmin, canAccessOwner } from '@/v0/lib/services/authorization'
 import { useMarketplace } from '@/v0/components/providers/marketplace-provider'
 import { ThemeToggle } from '@/v0/components/providers/theme-toggle'
 import { CountBadge } from '@/v0/components/ui-kit/badge'
@@ -18,20 +19,27 @@ const actionLink =
 
 export function StoreHeader() {
   const pathname = usePathname()
-  const { state, catalogLoading, catalogError } = useMarketplace()
+  const { state, adminData, ownerData, hasAuthenticatedUser, catalogLoading, catalogError } =
+    useMarketplace()
   const { unreadMessagesCount } = useMessaging()
   const { setMenuOpen } = useStoreChrome()
   const session = state.session
+  const isAdmin = canAccessAdmin(session)
+  const isOwner = canAccessOwner(session)
 
   const liveProducts = state.products.filter((product) => product.published && !product.archived)
   const hideCounts = (catalogLoading || Boolean(catalogError)) && liveProducts.length === 0
   const cartCount = state.cart.reduce((sum, item) => sum + item.quantity, 0)
   const savedCount = state.savedIds.length
+  const staffConversations = isOwner
+    ? ownerData.conversations
+    : isAdmin
+      ? adminData.conversations
+      : null
   const unreadMessages = !session
     ? 0
-    : session.role === 'customer'
-      ? unreadMessagesCount
-      : state.conversations.reduce(
+    : staffConversations
+      ? staffConversations.reduce(
           (sum, conversation) =>
             sum +
             (typeof conversation.unreadCount === 'number'
@@ -39,25 +47,28 @@ export function StoreHeader() {
               : conversation.messages.filter((m) => m.sender === 'customer' && !m.read).length),
           0,
         )
+      : unreadMessagesCount
 
-  const messagesHref =
-    session?.role === 'admin'
+  const messagesHref = isOwner
+    ? '/owner/messages'
+    : isAdmin
       ? '/admin/messages'
-      : session?.role === 'owner'
-        ? '/owner/messages'
-        : session
-          ? '/account/messages'
-          : '/sign-in?next=%2Faccount%2Fmessages'
+      : session || hasAuthenticatedUser
+        ? '/account/messages'
+        : '/sign-in?next=%2Faccount%2Fmessages'
 
-  const accountHref =
-    session?.role === 'admin'
-      ? '/admin'
-      : session?.role === 'owner'
-        ? '/owner'
-        : session
-          ? '/account'
-          : '/sign-in'
-  const accountLabel = session ? session.name.split(' ')[0] : 'Sign in'
+  const accountHref = isAdmin
+    ? '/admin'
+    : isOwner
+      ? '/owner'
+      : session || hasAuthenticatedUser
+        ? '/account'
+        : '/sign-in'
+  const accountLabel = session
+    ? session.name.split(' ')[0]
+    : hasAuthenticatedUser
+      ? 'Account'
+      : 'Sign in'
 
   return (
     <>

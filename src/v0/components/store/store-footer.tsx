@@ -3,6 +3,7 @@ import Link from '@/v0/shims/link'
 import { Clock, Mail, MapPin, Phone } from 'lucide-react'
 
 import { CATEGORIES, CATEGORY_LABELS } from '@/v0/lib/format'
+import { canAccessAdmin, canAccessOwner } from '@/v0/lib/services/authorization'
 import { useMarketplace } from '@/v0/components/providers/marketplace-provider'
 import { Logo } from '@/v0/components/brand/brand-logo'
 
@@ -119,19 +120,21 @@ export function StoreFooter() {
               Your account
             </h2>
             <ul className="mt-3.5 space-y-2.5">
-              {session?.role === 'admin' ? (
+              {canAccessAdmin(session) && (
                 <li>
                   <Link href="/admin" className={footerLink}>
                     Super admin dashboard
                   </Link>
                 </li>
-              ) : session?.role === 'owner' ? (
+              )}
+              {canAccessOwner(session) && (
                 <li>
                   <Link href="/owner" className={footerLink}>
                     Store owner dashboard
                   </Link>
                 </li>
-              ) : (
+              )}
+              {!canAccessAdmin(session) && !canAccessOwner(session) && (
                 <li>
                   <Link href={session ? '/account' : '/sign-in'} className={footerLink}>
                     {session ? 'My account' : 'Sign in'}

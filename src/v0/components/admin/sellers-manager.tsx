@@ -8,7 +8,7 @@ import { Pill } from '@/v0/components/ui-kit/badge'
 import { PageHeading } from '@/v0/components/dashboard/page-heading'
 
 export function SellersManager() {
-  const { state } = useMarketplace()
+  const { state, adminData } = useMarketplace()
 
   return (
     <div>
@@ -44,7 +44,7 @@ export function SellersManager() {
           </thead>
           <tbody className="divide-y-2 divide-line/10">
             {state.sellers.map((seller) => {
-              const owned = state.products.filter((product) => product.sellerId === seller.id)
+              const owned = adminData.products.filter((product) => product.sellerId === seller.id)
               const liveOwned = owned.filter((product) => product.published && !product.archived)
               return (
                 <tr key={seller.id}>
