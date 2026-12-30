@@ -17,14 +17,16 @@ values
   ('firebase-msg-owner-former', 'Former Store Seller', '+233240000902', 'Accra'),
   ('firebase-msg-customer-1', 'Buyer One', '+233240000903', 'Kumasi'),
   ('firebase-msg-customer-2', 'Buyer Two', '+233240000904', 'Tema'),
-  ('firebase-msg-thirdparty', 'Unrelated Third Party', '+233240000905', 'Takoradi')
+  ('firebase-msg-thirdparty', 'Unrelated Third Party', '+233240000905', 'Takoradi'),
+  ('DXKaXE98rVNVhAgPApxIZDdNgNJ2', 'Super Admin', '+233240000906', 'Accra')
 on conflict (id) do nothing;
 
 insert into public.seller_profiles (user_id, shop_name, location)
 values
   ('firebase-msg-owner-current', 'THRIFTED Store', 'Accra'),
   ('firebase-msg-owner-former', 'Legacy THRIFTED', 'Accra'),
-  ('firebase-msg-thirdparty', 'Third Party Stall', 'Takoradi')
+  ('firebase-msg-thirdparty', 'Third Party Stall', 'Takoradi'),
+  ('DXKaXE98rVNVhAgPApxIZDdNgNJ2', 'THRIFTED Admin Uploads', 'Accra')
 on conflict (user_id) do nothing;
 
 insert into public.seller_users (firebase_uid, is_active, notes)
@@ -41,7 +43,7 @@ values
   -- 1. Transferred listing (now owned by current store owner; historical chat references former seller)
   (
     '30000000-0000-0000-0000-000000000301',
-    'firebase-msg-owner-current',
+    'firebase-msg-owner-former',
     (select id from public.categories where slug = 'vintage'),
     'Transferred Vintage Denim Jacket',
     'Inventory transferred to current store owner.',
@@ -77,6 +79,14 @@ values
   -- Unrelated third-party conversation
   ('40000000-0000-0000-0000-000000000403', 'firebase-msg-customer-2', 'firebase-msg-thirdparty', '30000000-0000-0000-0000-000000000303')
 on conflict (id) do nothing;
+
+-- Complete the inventory transfer after seeding the historical conversation so
+-- the listing owner matches the historical seller required by the conversation
+-- insert trigger, while final listing ownership remains the current store owner.
+update public.listings
+   set seller_id = 'firebase-msg-owner-current'
+ where id = '30000000-0000-0000-0000-000000000301'
+   and seller_id <> 'firebase-msg-owner-current';
 
 insert into public.marketplace_messages (id, conversation_id, sender_uid, body)
 values
