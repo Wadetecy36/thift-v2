@@ -245,10 +245,10 @@ interface MarketplaceContextValue {
   openOfferModal: (productId: string) => void;
   closeOfferModal: () => void;
   setSelectedLocation: (loc: GhanaLocation | 'All Ghana') => void;
-  addToCart: (productId: string, qty?: number) => boolean;
+  addToCart: (productId: string, qty?: number, selectedSize?: string, maxSizeStock?: number) => boolean;
   addOfferToCart: (offerId: string) => boolean;
-  updateCartQty: (productId: string, qty: number) => void;
-  removeFromCart: (productId: string) => void;
+  updateCartQty: (productId: string, qty: number, selectedSize?: string) => void;
+  removeFromCart: (productId: string, selectedSize?: string) => void;
   clearCart: () => void;
   toggleWishlist: (productId: string) => void;
   isInWishlist: (productId: string) => boolean;
@@ -1276,7 +1276,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   );
 
   const addToCart = useCallback(
-    (productId: string, qty = 1): boolean => {
+    (productId: string, qty = 1, selectedSize?: string, maxSizeStock?: number): boolean => {
       const product = products.find((p) => p.id === productId);
       if (!product || product.stock <= 0 || product.active === false) {
         showToast('This item is currently sold out.', 'error');
@@ -1294,28 +1294,41 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
         offers
       );
 
-      const existing = cart.find((item) => item.productId === productId);
-      const currentQty = existing ? existing.quantity : 0;
+      const normalizedSize = selectedSize?.trim() || undefined;
+      const sizeKey = (normalizedSize ?? '').toLowerCase();
+      const matchesLine = (item: CartItem) =>
+        item.productId === productId && (item.selectedSize?.trim() || '').toLowerCase() === sizeKey;
 
-      if (buyerAcceptedOffer && (currentQty >= 1 || qty > 1)) {
+      const existing = cart.find(matchesLine);
+      const currentLineQty = existing ? existing.quantity : 0;
+      const otherLinesQty = cart
+        .filter((item) => item.productId === productId && !matchesLine(item))
+        .reduce((sum, item) => sum + item.quantity, 0);
+
+      if (buyerAcceptedOffer && (currentLineQty >= 1 || otherLinesQty >= 1 || qty > 1)) {
         showToast('Agreed offer pricing applies to 1 unit.', 'info');
         return false;
       }
 
-      const nextQty = currentQty + qty;
+      const nextLineQty = currentLineQty + qty;
+      if (typeof maxSizeStock === 'number' && maxSizeStock >= 0 && nextLineQty > maxSizeStock) {
+        showToast(`Only ${maxSizeStock} in stock for size ${normalizedSize ?? ''}.`.trim(), 'info');
+        return false;
+      }
 
-      if (nextQty > product.stock) {
+      if (otherLinesQty + nextLineQty > product.stock) {
         showToast(`Only ${product.stock} in stock for this item.`, 'info');
         return false;
       }
 
       setCart((prev) => {
-        if (existing) {
+        if (prev.some(matchesLine)) {
           return prev.map((item) =>
-            item.productId === productId
+            matchesLine(item)
               ? {
                   ...item,
-                  quantity: nextQty,
+                  quantity: nextLineQty,
+                  selectedSize: normalizedSize ?? item.selectedSize,
                   agreedPrice: buyerAcceptedOffer?.agreedPrice ?? item.agreedPrice,
                   offerId: buyerAcceptedOffer?.id ?? item.offerId,
                 }
@@ -1327,6 +1340,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
           {
             productId,
             quantity: qty,
+            ...(normalizedSize ? { selectedSize: normalizedSize } : {}),
             agreedPrice: buyerAcceptedOffer?.agreedPrice,
             offerId: buyerAcceptedOffer?.id,
           },
@@ -1339,7 +1353,12 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
           'success'
         );
       } else {
-        showToast(`Added "${product.title}" to cart.`, 'success');
+        showToast(
+          normalizedSize
+            ? `Added "${product.title}" (${normalizedSize}) to cart.`
+            : `Added "${product.title}" to cart.`,
+          'success'
+        );
       }
       return true;
     },
@@ -1393,32 +1412,52 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
   );
 
   const updateCartQty = useCallback(
-    (productId: string, qty: number) => {
+    (productId: string, qty: number, selectedSize?: string) => {
       const product = products.find((p) => p.id === productId);
       if (!product) return;
+      const hasSizeFilter = selectedSize !== undefined;
+      const targetSizeKey = (selectedSize?.trim() || '').toLowerCase();
+      const matchesLine = (item: CartItem) =>
+        item.productId === productId &&
+        (!hasSizeFilter || (item.selectedSize?.trim() || '').toLowerCase() === targetSizeKey);
+
       if (qty <= 0) {
-        setCart((prev) => prev.filter((item) => item.productId !== productId));
+        setCart((prev) => prev.filter((item) => !matchesLine(item)));
         return;
       }
-      const cartItem = cart.find((c) => c.productId === productId);
+      const cartItem = cart.find(matchesLine);
       if (cartItem?.offerId && qty > 1) {
         showToast('Agreed offer pricing applies to 1 unit.', 'info');
         return;
       }
-      const clamped = Math.min(qty, Math.max(1, product.stock));
-      if (qty > product.stock) {
+      const otherLinesQty = cart
+        .filter((item) => item.productId === productId && !matchesLine(item))
+        .reduce((sum, item) => sum + item.quantity, 0);
+      const maxForLine = Math.max(1, product.stock - otherLinesQty);
+      const clamped = Math.min(qty, maxForLine);
+      if (qty > maxForLine) {
         showToast(`Maximum available stock is ${product.stock}.`, 'info');
       }
       setCart((prev) =>
-        prev.map((item) => (item.productId === productId ? { ...item, quantity: clamped } : item))
+        prev.map((item) => (matchesLine(item) ? { ...item, quantity: clamped } : item))
       );
     },
     [cart, products, showToast]
   );
 
   const removeFromCart = useCallback(
-    (productId: string) => {
-      setCart((prev) => prev.filter((item) => item.productId !== productId));
+    (productId: string, selectedSize?: string) => {
+      const hasSizeFilter = selectedSize !== undefined;
+      const targetSizeKey = (selectedSize?.trim() || '').toLowerCase();
+      setCart((prev) =>
+        prev.filter(
+          (item) =>
+            !(
+              item.productId === productId &&
+              (!hasSizeFilter || (item.selectedSize?.trim() || '').toLowerCase() === targetSizeKey)
+            )
+        )
+      );
       showToast('Item removed from cart.', 'info');
     },
     [showToast]

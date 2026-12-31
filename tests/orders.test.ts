@@ -101,3 +101,44 @@ test('checkout payload rejects invalid quantities, prices and duplicate listings
     /only appear once/
   );
 });
+
+test('checkout payload allows distinct sizes of the same listing while rejecting duplicate sizes or offers', () => {
+  assert.deepEqual(
+    buildCodOrderItems([
+      { listingId: LISTING_ID, quantity: 2, unitPriceGhs: 120, selectedSize: 'M' },
+      { listingId: LISTING_ID, quantity: 1, unitPriceGhs: 120, selectedSize: 'L' },
+    ]),
+    [
+      {
+        listing_id: LISTING_ID,
+        quantity: 2,
+        expected_unit_price_pesewas: 12000,
+        selected_size: 'M',
+      },
+      {
+        listing_id: LISTING_ID,
+        quantity: 1,
+        expected_unit_price_pesewas: 12000,
+        selected_size: 'L',
+      },
+    ]
+  );
+
+  assert.throws(
+    () =>
+      buildCodOrderItems([
+        { listingId: LISTING_ID, quantity: 1, unitPriceGhs: 120, selectedSize: 'M' },
+        { listingId: LISTING_ID, quantity: 1, unitPriceGhs: 120, selectedSize: 'm' },
+      ]),
+    /listing and size combination can only appear once/
+  );
+
+  assert.throws(
+    () =>
+      buildCodOrderItems([
+        { listingId: LISTING_ID, quantity: 1, unitPriceGhs: 120, selectedSize: 'M', offerId: OFFER_ID, agreedPrice: 100 },
+        { listingId: LISTING_ID, quantity: 1, unitPriceGhs: 120, selectedSize: 'L', offerId: OFFER_ID, agreedPrice: 100 },
+      ]),
+    /accepted offer can only appear once/
+  );
+});

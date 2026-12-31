@@ -28,6 +28,10 @@ import { ProductForm } from '@/v0/components/dashboard/product-form'
 import { StoreSettingsForm } from '@/v0/components/dashboard/store-settings-form'
 import { MessagesWorkspace } from '@/v0/components/messages/messages-workspace'
 import { OwnerOverview } from '@/v0/components/owner/owner-overview'
+import { DropsManager } from '@/v0/components/owner/drops-manager'
+import { IntakeManager } from '@/v0/components/owner/intake-manager'
+import { SettlementsManager } from '@/v0/components/owner/settlements-manager'
+import { SuppliersManager } from '@/v0/components/owner/suppliers-manager'
 import { CartView } from '@/v0/components/store/cart-view'
 import { CategoryTiles } from '@/v0/components/store/category-tiles'
 import { CheckoutView } from '@/v0/components/store/checkout-view'
@@ -78,12 +82,16 @@ const ACCOUNT_SINGLE = new Set([
 ])
 const OWNER_SINGLE = new Set([
   '/owner',
+  '/owner/drops',
+  '/owner/intake',
   '/owner/inventory',
   '/owner/inventory/new',
   '/owner/messages',
   '/owner/offers',
   '/owner/orders',
   '/owner/settings',
+  '/owner/settlements',
+  '/owner/suppliers',
 ])
 const ADMIN_SINGLE = new Set([
   '/admin',
@@ -327,6 +335,10 @@ export function V0Route({ pathname }: { pathname: string }) {
   if (path.startsWith('/owner')) {
     let page: ReactNode = null
     if (path === '/owner') page = <OwnerOverview />
+    else if (path === '/owner/suppliers') page = <SuppliersManager />
+    else if (path === '/owner/intake') page = <IntakeManager />
+    else if (path === '/owner/drops') page = <DropsManager />
+    else if (path === '/owner/settlements') page = <SettlementsManager />
     else if (path === '/owner/inventory') page = <InventoryManager scope="owner" />
     else if (path === '/owner/inventory/new') page = <ProductForm scope="owner" />
     else if (match === 'owner-product-edit') {

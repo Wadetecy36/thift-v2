@@ -78,7 +78,16 @@ export function CheckoutView() {
   )
   const deliveryFee = subtotal >= settings.freeDeliveryOver ? 0 : settings.deliveryFee
   const total = subtotal + deliveryFee
-  const hasStockIssue = lines.some((line) => line.product.stock < line.item.quantity)
+  const totalQtyByProduct = new Map<string, number>()
+  for (const line of lines) {
+    totalQtyByProduct.set(
+      line.product.id,
+      (totalQtyByProduct.get(line.product.id) ?? 0) + line.item.quantity,
+    )
+  }
+  const hasStockIssue = lines.some(
+    (line) => line.product.stock < (totalQtyByProduct.get(line.product.id) ?? line.item.quantity),
+  )
 
   function setField<K extends keyof FormValues>(key: K, value: FormValues[K]) {
     setValues((current) => ({ ...current, [key]: value }))
@@ -433,14 +442,14 @@ export function CheckoutView() {
             {lines.map(({ item, product }) => {
               const price = priceFor(item, product.price)
               return (
-                <li key={product.id} className="flex items-start gap-3">
+                <li key={`${product.id}::${item.selectedSize ?? ''}`} className="flex items-start gap-3">
                   <span className="relative block h-16 w-13 shrink-0 overflow-hidden rounded-md border-2 border-line/15 bg-line/5">
                     <Image src={product.image} alt="" fill sizes="52px" className="object-cover" />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-bold">{product.name}</span>
                     <span className="block text-xs font-semibold text-muted-foreground">
-                      {formatSize(product.size)} · Qty {item.quantity}
+                      {formatSize(item.selectedSize ?? product.size)} · Qty {item.quantity}
                       {item.offerId ? ' · accepted offer' : ''}
                     </span>
                   </span>

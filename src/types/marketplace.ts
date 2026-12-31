@@ -93,6 +93,8 @@ export interface Product {
   garmentArt: GarmentArtSpec;
   isUserListing?: boolean;
   active?: boolean;
+  listingType?: 'single' | 'multi_stock';
+  sizeStock?: { sizeLabel: string; stockQuantity: number }[];
 }
 
 export type OfferStatus =
@@ -150,6 +152,7 @@ export interface SellerChatMessage {
 export interface CartItem {
   productId: string;
   quantity: number;
+  selectedSize?: string;
   agreedPrice?: number;
   offerId?: string;
 }

@@ -56,6 +56,10 @@ export type Product = {
   published: boolean
   archived: boolean
   collection?: CollectionId
+  /** Inventory type: 'single' (one-of-one thrift piece, fixed qty 1) or 'multi_stock'. */
+  listingType?: 'single' | 'multi_stock'
+  /** Available sizes & quantities for multi-stock listings (never contains supplier/cost info). */
+  sizeStock?: { sizeLabel: string; stockQuantity: number }[]
 }
 
 export type ProductInput = {
@@ -83,6 +87,8 @@ export type ProductInput = {
 export type CartItem = {
   productId: string
   quantity: number
+  /** Selected size for multi-stock items. */
+  selectedSize?: string
   /** Agreed offer price in GHS when an accepted offer is in the cart. */
   agreedPrice?: number
   /** Accepted offer id used to price the order server-side. */

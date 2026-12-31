@@ -1426,7 +1426,7 @@ reset role;
 set local role anon;
 select set_config(
   'request.jwt.claims',
-  '{"sub":"firebase-seller-a","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
+  '{"sub":"firebase-ordinary-customer","iss":"https://securetoken.google.com/thrifted-173b8","aud":"thrifted-173b8"}',
   true
 );
 select is(

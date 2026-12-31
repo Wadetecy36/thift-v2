@@ -176,6 +176,26 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
   const [sellerDirectory, setSellerDirectory] = useState<
     ReturnType<typeof sellerFromProfile>[]
   >([])
+  const [selectedSizes, setSelectedSizes] = useState<Record<string, string>>(() => {
+    try {
+      const raw = typeof window !== 'undefined' ? window.localStorage.getItem('thrifted_cart_sizes') : null
+      if (!raw) return {}
+      const parsed = JSON.parse(raw)
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, string>)
+        : {}
+    } catch {
+      return {}
+    }
+  })
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('thrifted_cart_sizes', JSON.stringify(selectedSizes))
+    } catch {
+      // Ignore storage quota errors for optional size selections.
+    }
+  }, [selectedSizes])
 
   const retryRoleResolution = () => {
     setRoleAttempt((count) => count + 1)
@@ -525,10 +545,11 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
       legacy.cart.map((item) => ({
         productId: item.productId,
         quantity: item.quantity,
+        selectedSize: item.selectedSize ?? selectedSizes[item.productId],
         agreedPrice: item.agreedPrice,
         offerId: item.offerId,
       })),
-    [legacy.cart],
+    [legacy.cart, selectedSizes],
   )
 
   const state = useMemo<ThriftedState>(() => {
@@ -1000,23 +1021,40 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
       throw new Error('Only an authorised store owner or admin can delete listings.')
     },
 
-    async addToCart(productId, quantity) {
-      const added = legacy.addToCart(productId, quantity ?? 1)
+    async addToCart(productId, quantity, selectedSize, maxSizeStock) {
+      const normalizedSize = selectedSize?.trim() || undefined
+      const added = legacy.addToCart(productId, quantity ?? 1, normalizedSize, maxSizeStock)
       if (!added) {
         throw new Error('This piece is not available to add to your cart right now.')
       }
+      // Clear legacy single-size map entry once size is stored on the cart line itself.
+      setSelectedSizes((prev) => {
+        if (!(productId in prev)) return prev
+        const next = { ...prev }
+        delete next[productId]
+        return next
+      })
     },
 
-    async setCartQuantity(productId, quantity) {
-      legacy.updateCartQty(productId, quantity)
+    async setCartQuantity(productId, quantity, selectedSize) {
+      legacy.updateCartQty(productId, quantity, selectedSize)
     },
 
-    async removeFromCart(productId) {
-      legacy.removeFromCart(productId)
+    async removeFromCart(productId, selectedSize) {
+      legacy.removeFromCart(productId, selectedSize)
+      if (!selectedSize) {
+        setSelectedSizes((prev) => {
+          if (!(productId in prev)) return prev
+          const next = { ...prev }
+          delete next[productId]
+          return next
+        })
+      }
     },
 
     async clearCart() {
       legacy.clearCart()
+      setSelectedSizes({})
     },
 
     async addOfferToCart(offerId) {
@@ -1066,11 +1104,13 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
         if (!product) {
           throw new Error('One or more pieces in your cart are no longer available.')
         }
+        const selectedSize = item.selectedSize ?? selectedSizes[item.productId]
         if (item.offerId) {
           return {
             listingId: item.productId,
             quantity: item.quantity,
             unitPriceGhs: product.price,
+            selectedSize,
             offerId: item.offerId,
             agreedPrice: item.agreedPrice ?? product.price,
           }
@@ -1079,6 +1119,7 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
           listingId: item.productId,
           quantity: item.quantity,
           unitPriceGhs: product.price,
+          selectedSize,
         }
       })
       const instructions =
@@ -1098,6 +1139,7 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
         full = { ...created, order_items: [] }
       }
       legacy.clearCart()
+      setSelectedSizes({})
       try {
         setRawCustomerOrders(await fetchCustomerOrders())
       } catch {

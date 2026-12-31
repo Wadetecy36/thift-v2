@@ -25,6 +25,7 @@ export interface CodCheckoutItem {
   listingId: string;
   quantity: number;
   unitPriceGhs: number;
+  selectedSize?: string;
   offerId?: string;
   agreedPrice?: number;
 }
@@ -56,18 +57,32 @@ export function buildCodOrderItems(items: readonly CodCheckoutItem[]): Json {
     throw new Error('An order must contain between one and fifty items.');
   }
 
-  const seenListingIds = new Set<string>();
+  const seenLineKeys = new Set<string>();
+  const seenOfferIds = new Set<string>();
   return items.map((item) => {
     if (!UUID_PATTERN.test(item.listingId)) {
       throw new Error('One or more cart items are not linked to a live listing.');
     }
-    if (seenListingIds.has(item.listingId)) {
-      throw new Error('A listing can only appear once in the order.');
+    const normalizedSize = item.selectedSize?.trim() || '';
+    const lineKey = `${item.listingId.toLowerCase()}::${normalizedSize.toLowerCase()}`;
+    if (seenLineKeys.has(lineKey)) {
+      throw new Error(
+        normalizedSize
+          ? 'Each listing and size combination can only appear once in the order.'
+          : 'A listing can only appear once in the order.'
+      );
     }
-    seenListingIds.add(item.listingId);
+    seenLineKeys.add(lineKey);
 
     if (item.offerId !== undefined && !UUID_PATTERN.test(item.offerId)) {
       throw new Error('An accepted offer in your cart is not linked to a live negotiation.');
+    }
+    if (item.offerId) {
+      const normalizedOfferId = item.offerId.toLowerCase();
+      if (seenOfferIds.has(normalizedOfferId)) {
+        throw new Error('Each accepted offer can only appear once in the order.');
+      }
+      seenOfferIds.add(normalizedOfferId);
     }
     if (item.agreedPrice !== undefined && !item.offerId) {
       throw new Error('An offer-priced cart item is missing its accepted offer reference.');
@@ -88,18 +103,18 @@ export function buildCodOrderItems(items: readonly CodCheckoutItem[]): Json {
       throw new Error('One or more cart items have an invalid quantity or price.');
     }
 
-    return item.offerId
-      ? {
-          listing_id: item.listingId,
-          quantity: item.quantity,
-          expected_unit_price_pesewas: unitPricePesewas,
-          offer_id: item.offerId,
-        }
-      : {
-          listing_id: item.listingId,
-          quantity: item.quantity,
-          expected_unit_price_pesewas: unitPricePesewas,
-        };
+    const base: Record<string, string | number> = {
+      listing_id: item.listingId,
+      quantity: item.quantity,
+      expected_unit_price_pesewas: unitPricePesewas,
+    };
+    if (item.offerId) {
+      base.offer_id = item.offerId;
+    }
+    if (normalizedSize) {
+      base.selected_size = normalizedSize;
+    }
+    return base;
   });
 }
 

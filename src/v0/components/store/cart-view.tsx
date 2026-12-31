@@ -29,19 +29,31 @@ export function CartView() {
   )
   const deliveryEstimate = subtotal >= settings.freeDeliveryOver ? 0 : settings.deliveryFee
   const total = subtotal + deliveryEstimate
-  const hasStockIssue = lines.some((line) => line.product.stock < line.item.quantity)
+  const totalQtyByProduct = new Map<string, number>()
+  for (const line of lines) {
+    totalQtyByProduct.set(
+      line.product.id,
+      (totalQtyByProduct.get(line.product.id) ?? 0) + line.item.quantity,
+    )
+  }
+  const hasStockIssue = lines.some(
+    (line) => line.product.stock < (totalQtyByProduct.get(line.product.id) ?? line.item.quantity),
+  )
 
-  async function changeQuantity(productId: string, quantity: number) {
+  async function changeQuantity(productId: string, quantity: number, selectedSize?: string) {
     try {
-      await backend.setCartQuantity(productId, quantity)
+      await backend.setCartQuantity(productId, quantity, selectedSize)
     } catch (error) {
       toast(error instanceof Error ? error.message : 'Could not update the quantity.', 'error')
     }
   }
 
-  async function removeItem(productId: string, name: string) {
-    await backend.removeFromCart(productId)
-    toast(`Removed ${name} from your cart`, 'info')
+  async function removeItem(productId: string, name: string, selectedSize?: string) {
+    await backend.removeFromCart(productId, selectedSize)
+    toast(
+      selectedSize ? `Removed ${name} (${selectedSize}) from your cart` : `Removed ${name} from your cart`,
+      'info',
+    )
   }
 
   if (lines.length === 0) {
@@ -91,11 +103,13 @@ export function CartView() {
         <section aria-label="Pieces in your cart">
           <ul className="space-y-4">
             {lines.map(({ item, product }) => {
-              const stockIssue = product.stock < item.quantity
+              const combinedQty = totalQtyByProduct.get(product.id) ?? item.quantity
+              const stockIssue = product.stock < combinedQty
               const price = unitPrice(item, product.price)
+              const lineKey = `${product.id}::${item.selectedSize ?? ''}`
               return (
                 <li
-                  key={product.id}
+                  key={lineKey}
                   className="flex gap-3 rounded-lg border-2 border-line/20 bg-surface p-3 sm:gap-4 sm:p-4"
                 >
                   <Link
@@ -121,7 +135,7 @@ export function CartView() {
                           </Link>
                         </h2>
                         <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold text-muted-foreground">
-                          <span>{formatSize(product.size)}</span>
+                          <span>{formatSize(item.selectedSize ?? product.size)}</span>
                           <span aria-hidden="true">·</span>
                           <span>{product.condition}</span>
                           <span aria-hidden="true">·</span>
@@ -143,7 +157,7 @@ export function CartView() {
                       <div className="inline-flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => changeQuantity(product.id, item.quantity - 1)}
+                          onClick={() => changeQuantity(product.id, item.quantity - 1, item.selectedSize)}
                           disabled={item.quantity <= 1}
                           aria-label={`Decrease quantity of ${product.name}`}
                           className="grid size-9 place-items-center rounded-md border-2 border-line bg-surface text-foreground transition-colors hover:bg-gold hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
@@ -158,8 +172,8 @@ export function CartView() {
                         </span>
                         <button
                           type="button"
-                          onClick={() => changeQuantity(product.id, item.quantity + 1)}
-                          disabled={item.quantity >= product.stock || Boolean(item.offerId)}
+                          onClick={() => changeQuantity(product.id, item.quantity + 1, item.selectedSize)}
+                          disabled={combinedQty >= product.stock || Boolean(item.offerId)}
                           aria-label={`Increase quantity of ${product.name}`}
                           className="grid size-9 place-items-center rounded-md border-2 border-line bg-surface text-foreground transition-colors hover:bg-gold hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
                         >
@@ -169,7 +183,7 @@ export function CartView() {
 
                       <button
                         type="button"
-                        onClick={() => removeItem(product.id, product.name)}
+                        onClick={() => removeItem(product.id, product.name, item.selectedSize)}
                         className="inline-flex items-center gap-1.5 text-xs font-extrabold text-muted-foreground underline decoration-2 underline-offset-4 transition-colors hover:text-red-text hover:decoration-red-text"
                       >
                         <Trash2 className="size-3.5" aria-hidden="true" />

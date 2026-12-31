@@ -17,6 +17,11 @@ import {
 } from 'lucide-react'
 
 import { fetchPublicListingById } from '@/lib/supabase/inventory'
+import {
+  fetchPublicListingSizeStock,
+  type ListingType,
+  type SizeStockEntry,
+} from '@/lib/supabase/retail'
 import { productFromLegacy } from '@/v0/lib/mapping'
 import type { Product } from '@/v0/lib/types'
 import { cn } from '@/v0/lib/utils'
@@ -41,6 +46,10 @@ export function ProductView({ id }: { id: string }) {
   const [fetchedProduct, setFetchedProduct] = useState<Product | null>(null)
   const [lookupLoading, setLookupLoading] = useState(false)
   const [lookupError, setLookupError] = useState<string | null>(null)
+  const [listingType, setListingType] = useState<ListingType>('single')
+  const [sizeStock, setSizeStock] = useState<SizeStockEntry[]>([])
+  const [selectedSize, setSelectedSize] = useState<string>('')
+  const [quantity, setQuantity] = useState(1)
 
   const session = state.session
   const isStaff = canAccessOwner(session) || canAccessAdmin(session)
@@ -52,7 +61,31 @@ export function ProductView({ id }: { id: string }) {
     setOfferOpen(false)
     setFetchedProduct(null)
     setLookupError(null)
+    setListingType('single')
+    setSizeStock([])
+    setSelectedSize('')
+    setQuantity(1)
   }, [id])
+
+  useEffect(() => {
+    if (!id || catalogSource !== 'supabase') return
+    let cancelled = false
+    fetchPublicListingSizeStock(id)
+      .then((info) => {
+        if (cancelled) return
+        setListingType(info.listingType)
+        setSizeStock(info.sizeStock)
+        if (info.listingType === 'multi_stock' && info.sizeStock.length > 0) {
+          setSelectedSize(info.sizeStock[0]!.sizeLabel)
+        }
+      })
+      .catch(() => {
+        // Keep safe single-piece fallback when migration is not applied yet.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [id, catalogSource])
 
   useEffect(() => {
     if (catalogProduct || !hydrated || catalogSource !== 'supabase' || !id) return
@@ -156,11 +189,36 @@ export function ProductView({ id }: { id: string }) {
     ? `/admin/products/${product.id}`
     : `/owner/inventory/${product.id}`
 
+  const isMultiStockWithSizes = listingType === 'multi_stock' && sizeStock.length > 0
+  const selectedSizeEntry = isMultiStockWithSizes
+    ? sizeStock.find((entry) => entry.sizeLabel === selectedSize)
+    : undefined
+  const maxSelectableQty =
+    listingType === 'single'
+      ? 1
+      : selectedSizeEntry
+        ? selectedSizeEntry.stockQuantity
+        : Math.max(1, product.stock)
+
   async function handleAddToCart() {
     if (!product) return
+    if (isMultiStockWithSizes && !selectedSizeEntry) {
+      toast('Select an available size before adding to your cart.', 'error')
+      return
+    }
+    const safeQty = listingType === 'single' ? 1 : Math.min(Math.max(1, quantity), maxSelectableQty)
     try {
-      await backend.addToCart(product.id)
-      toast(`Added to cart — ${product.name}`)
+      await backend.addToCart(
+        product.id,
+        safeQty,
+        isMultiStockWithSizes ? selectedSizeEntry?.sizeLabel : undefined,
+        isMultiStockWithSizes ? selectedSizeEntry?.stockQuantity : undefined,
+      )
+      toast(
+        isMultiStockWithSizes && selectedSizeEntry
+          ? `Added to cart — ${product.name} (${selectedSizeEntry.sizeLabel})`
+          : `Added to cart — ${product.name}`,
+      )
     } catch (error) {
       toast(error instanceof Error ? error.message : 'Could not add this piece to your cart.', 'error')
     }
@@ -317,20 +375,97 @@ export function ProductView({ id }: { id: string }) {
           </p>
 
           <dl className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-lg border-2 border-line/20 bg-line/15 sm:grid-cols-4">
-            <Spec label="Size" value={formatSize(product.size)} />
+            <Spec
+              label="Size"
+              value={isMultiStockWithSizes ? `${sizeStock.length} sizes` : formatSize(product.size)}
+            />
             <Spec label="Condition" value={product.condition} />
             <Spec label="Delivery" value={product.location} />
             <Spec
               label="Availability"
-              value={soldOut ? 'Sold out' : product.stock === 1 ? '1 left' : `${product.stock} left`}
+              value={
+                soldOut
+                  ? 'Sold out'
+                  : listingType === 'single'
+                    ? 'One-of-one · 1 left'
+                    : product.stock === 1
+                      ? '1 left'
+                      : `${product.stock} left`
+              }
               tone={soldOut ? 'red' : 'green'}
             />
           </dl>
 
+          {!soldOut && isMultiStockWithSizes && (
+            <div className="mt-4 space-y-3 rounded-lg border-2 border-line/20 bg-surface p-3.5">
+              <div>
+                <p className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-muted-foreground">
+                  Choose size
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Available sizes">
+                  {sizeStock.map((entry) => {
+                    const active = entry.sizeLabel === selectedSize
+                    return (
+                      <button
+                        key={entry.sizeLabel}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          setSelectedSize(entry.sizeLabel)
+                          setQuantity((prev) => Math.min(Math.max(1, prev), entry.stockQuantity))
+                        }}
+                        className={cn(
+                          'rounded-md border-2 px-3 py-1.5 text-xs font-extrabold transition-colors',
+                          active
+                            ? 'border-line bg-inverse text-inverse-foreground'
+                            : 'border-line/30 bg-surface-raised text-foreground hover:border-line hover:bg-gold hover:text-ink',
+                        )}
+                      >
+                        {entry.sizeLabel} ({entry.stockQuantity})
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+              {maxSelectableQty > 1 && (
+                <div className="flex items-center justify-between gap-3 border-t border-line/10 pt-2.5">
+                  <span className="text-xs font-extrabold uppercase tracking-[0.1em] text-muted-foreground">
+                    Quantity
+                  </span>
+                  <div className="inline-flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={quantity <= 1}
+                      onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                      aria-label="Decrease quantity"
+                      className="grid size-8 place-items-center rounded-md border-2 border-line bg-surface font-extrabold disabled:opacity-40"
+                    >
+                      −
+                    </button>
+                    <span className="min-w-8 text-center text-sm font-extrabold tabular-nums">
+                      {quantity}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={quantity >= maxSelectableQty}
+                      onClick={() => setQuantity((q) => Math.min(maxSelectableQty, q + 1))}
+                      aria-label="Increase quantity"
+                      className="grid size-8 place-items-center rounded-md border-2 border-line bg-surface font-extrabold disabled:opacity-40"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="mt-5 space-y-3">
             <Button size="lg" className="w-full" disabled={soldOut} onClick={handleAddToCart}>
               <ShoppingBag className="size-5" aria-hidden="true" />
-              {soldOut ? 'Sold out' : `Add to cart · ${formatPrice(product.price)}`}
+              {soldOut
+                ? 'Sold out'
+                : `Add to cart · ${formatPrice(product.price * (listingType === 'single' ? 1 : quantity))}`}
             </Button>
             <div className="flex gap-2">
               <Button

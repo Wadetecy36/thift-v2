@@ -1,9 +1,26 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import Image from '@/v0/shims/image'
 import Link from '@/v0/shims/link'
-import { useRouter } from '@/v0/shims/navigation'
-import { ArrowLeft, ImagePlus, PackageSearch, Trash2, X } from 'lucide-react'
+import { useRouter, useSearchParams } from '@/v0/shims/navigation'
+import { ArrowLeft, ImagePlus, PackageSearch, Plus, Trash2, X } from 'lucide-react'
 
+import {
+  calculateGrossMarginPesewas,
+  fetchInventoryBatches,
+  fetchListingRetailMetadata,
+  fetchSuppliers,
+  formatPesewasGhs,
+  normalizeSizeStockEntries,
+  parseGhsInputToPesewas,
+  saveListingRetailMetadata,
+  totalSizeStock,
+  validateListingTypeAndStock,
+  type InventoryBatchRecord,
+  type ListingType,
+  type SettlementModel,
+  type SizeStockEntry,
+  type SupplierRecord,
+} from '@/lib/supabase/retail'
 import {
   CATEGORIES,
   CATEGORY_LABELS,
@@ -133,6 +150,8 @@ function ProductFormFields({
   const { backend } = useMarketplace()
   const { toast } = useToast()
   const router = useRouter()
+  const searchParams = useSearchParams()
+  const isOwnerScope = scope === 'owner'
 
   const [values, setValues] = useState<FormState>(() =>
     product
@@ -152,6 +171,21 @@ function ProductFormFields({
         }
       : NEW_FORM,
   )
+  const [listingType, setListingType] = useState<ListingType>('single')
+  const [sizeStockRows, setSizeStockRows] = useState<SizeStockEntry[]>([
+    { sizeLabel: 'M', stockQuantity: 1 },
+  ])
+  const [suppliers, setSuppliers] = useState<SupplierRecord[]>([])
+  const [batches, setBatches] = useState<InventoryBatchRecord[]>([])
+  const [supplierId, setSupplierId] = useState(() => searchParams.get('supplierId') ?? '')
+  const [batchId, setBatchId] = useState(() => searchParams.get('batchId') ?? '')
+  const [settlementModel, setSettlementModel] = useState<SettlementModel>(() => {
+    const param = searchParams.get('settlementModel')
+    return param === 'consignment' || param === 'wholesale' ? param : 'unassigned'
+  })
+  const [acquisitionCostGhs, setAcquisitionCostGhs] = useState('0')
+  const [cleaningCostGhs, setCleaningCostGhs] = useState('0')
+  const [agreedPayoutGhs, setAgreedPayoutGhs] = useState('')
   const [existingPhotos, setExistingPhotos] = useState<ProductImageRecord[]>(
     () => product?.imageRecords ?? [],
   )
@@ -169,6 +203,59 @@ function ProductFormFields({
       previewUrlsRef.current = []
     }
   }, [])
+
+  useEffect(() => {
+    if (!isOwnerScope) return
+    let cancelled = false
+    Promise.all([
+      fetchSuppliers().catch(() => [] as SupplierRecord[]),
+      fetchInventoryBatches().catch(() => [] as InventoryBatchRecord[]),
+    ]).then(([supList, batchList]) => {
+      if (cancelled) return
+      setSuppliers(supList)
+      setBatches(batchList)
+    })
+    if (product?.id) {
+      fetchListingRetailMetadata(product.id)
+        .then((meta) => {
+          if (cancelled) return
+          setListingType(meta.listingType)
+          if (meta.sizeStock.length > 0) setSizeStockRows(meta.sizeStock)
+          if (meta.cost) {
+            setAcquisitionCostGhs((meta.cost.acquisitionCostPesewas / 100).toFixed(2))
+            setCleaningCostGhs((meta.cost.cleaningRepairCostPesewas / 100).toFixed(2))
+          }
+          if (meta.inventoryLink) {
+            setSupplierId(meta.inventoryLink.supplierId)
+            setBatchId(meta.inventoryLink.batchId ?? '')
+            setSettlementModel(meta.inventoryLink.settlementModel)
+            setAgreedPayoutGhs(
+              meta.inventoryLink.agreedPayoutPesewas !== null
+                ? (meta.inventoryLink.agreedPayoutPesewas / 100).toFixed(2)
+                : '',
+            )
+          }
+        })
+        .catch(() => {
+          // Keep defaults if private retail migration has not been applied yet.
+        })
+    }
+    return () => {
+      cancelled = true
+    }
+  }, [isOwnerScope, product?.id])
+
+  const filteredBatches = useMemo(
+    () => batches.filter((b) => !supplierId || b.supplierId === supplierId),
+    [batches, supplierId],
+  )
+
+  const liveMargin = useMemo(() => {
+    const retail = parseGhsInputToPesewas(values.price || '0') ?? 0
+    const acquisition = parseGhsInputToPesewas(acquisitionCostGhs || '0') ?? 0
+    const cleaning = parseGhsInputToPesewas(cleaningCostGhs || '0') ?? 0
+    return calculateGrossMarginPesewas(retail, acquisition, cleaning)
+  }, [values.price, acquisitionCostGhs, cleaningCostGhs])
 
   const isArchived = Boolean(product?.archived)
 
@@ -230,6 +317,30 @@ function ProductFormFields({
       return
     }
 
+    const normalizedSizes =
+      isOwnerScope && listingType === 'multi_stock'
+        ? normalizeSizeStockEntries(sizeStockRows)
+        : []
+    const resolvedStock = isOwnerScope
+      ? listingType === 'single'
+        ? Math.min(1, Math.max(0, Number(values.stock) || 0))
+        : normalizedSizes.length > 0
+          ? totalSizeStock(normalizedSizes)
+          : Math.max(0, Number(values.stock) || 0)
+      : Number(values.stock)
+
+    if (isOwnerScope) {
+      const stockError = validateListingTypeAndStock({
+        listingType,
+        stock: resolvedStock,
+        sizeStock: listingType === 'multi_stock' ? normalizedSizes : undefined,
+      })
+      if (stockError) {
+        setFormError(stockError)
+        return
+      }
+    }
+
     const payload: ProductInput = {
       name: values.name,
       brand: values.brand,
@@ -238,7 +349,7 @@ function ProductFormFields({
       size: values.size,
       price: Number(values.price),
       originalPrice: values.originalPrice.trim() === '' ? undefined : Number(values.originalPrice),
-      stock: Number(values.stock),
+      stock: resolvedStock,
       location: values.location,
       description: values.description,
       tags: values.tags
@@ -258,13 +369,48 @@ function ProductFormFields({
     setSaving(true)
     setFormError(undefined)
     try {
+      let targetListingId = product?.id
       if (product) {
         await backend.updateProduct(product.id, payload, scope)
-        toast(`Saved ${payload.name.trim()}`)
       } else {
         const created = await backend.createProduct(payload, scope)
-        toast(`Created ${created.name}${payload.published ? ' — live in the shop' : ' as a draft'}`)
+        targetListingId = created.id
       }
+
+      if (isOwnerScope && targetListingId) {
+        const acqPesewas = parseGhsInputToPesewas(acquisitionCostGhs || '0') ?? 0
+        const cleanPesewas = parseGhsInputToPesewas(cleaningCostGhs || '0') ?? 0
+        const payoutPesewas = agreedPayoutGhs.trim()
+          ? parseGhsInputToPesewas(agreedPayoutGhs)
+          : null
+        try {
+          await saveListingRetailMetadata({
+            listingId: targetListingId,
+            listingType,
+            stock: resolvedStock,
+            sizeStock: normalizedSizes,
+            acquisitionCostPesewas: acqPesewas,
+            cleaningRepairCostPesewas: cleanPesewas,
+            supplierId: supplierId || null,
+            batchId: batchId || null,
+            settlementModel,
+            agreedPayoutPesewas: payoutPesewas,
+          })
+        } catch (metaError) {
+          toast(
+            metaError instanceof Error
+              ? `Listing saved, but private retail metadata could not be saved: ${metaError.message}`
+              : 'Listing saved, but private retail metadata could not be saved.',
+            'error',
+          )
+        }
+      }
+
+      toast(
+        product
+          ? `Saved ${payload.name.trim()}`
+          : `Created ${payload.name.trim()}${payload.published ? ' — live in the shop' : ' as a draft'}`,
+      )
       router.push(basePath)
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Could not save this listing.'
@@ -426,15 +572,50 @@ function ProductFormFields({
             </div>
 
             <div className="grid grid-cols-2 gap-3 sm:col-span-2 sm:grid-cols-4">
-              <Field label="Stock" htmlFor="product-stock">
+              {isOwnerScope && (
+                <Field label="Listing type" htmlFor="product-listing-type">
+                  <SelectShell>
+                    <select
+                      id="product-listing-type"
+                      value={listingType}
+                      onChange={(event) => {
+                        const nextType = event.target.value as ListingType
+                        setListingType(nextType)
+                        if (nextType === 'single') {
+                          setField('stock', Number(values.stock) > 0 ? '1' : '0')
+                        }
+                      }}
+                      className={selectClass}
+                    >
+                      <option value="single">SINGLE (one-of-one)</option>
+                      <option value="multi_stock">MULTI-STOCK</option>
+                    </select>
+                  </SelectShell>
+                </Field>
+              )}
+
+              <Field
+                label={isOwnerScope && listingType === 'multi_stock' ? 'Total stock' : 'Stock'}
+                htmlFor="product-stock"
+                hint={
+                  isOwnerScope && listingType === 'single'
+                    ? 'Fixed at 1 (or 0 sold).'
+                    : undefined
+                }
+              >
                 <input
                   id="product-stock"
                   type="number"
                   inputMode="numeric"
                   min={0}
-                  max={20}
+                  max={isOwnerScope ? (listingType === 'single' ? 1 : 500) : 20}
                   step={1}
-                  value={values.stock}
+                  value={
+                    isOwnerScope && listingType === 'multi_stock' && sizeStockRows.length > 0
+                      ? String(totalSizeStock(sizeStockRows))
+                      : values.stock
+                  }
+                  readOnly={isOwnerScope && listingType === 'multi_stock' && sizeStockRows.length > 0}
                   onChange={(event) => setField('stock', event.target.value)}
                   className={inputClass}
                 />
@@ -457,6 +638,79 @@ function ProductFormFields({
                 </SelectShell>
               </Field>
             </div>
+
+            {isOwnerScope && listingType === 'multi_stock' && (
+              <div className="rounded-lg border-2 border-line/15 bg-surface-raised p-3.5 sm:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-extrabold uppercase tracking-[0.1em]">
+                      Sizes &amp; stock quantities
+                    </p>
+                    <p className="text-xs font-medium text-muted-foreground">
+                      Customers can only select sizes with stock above zero.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setSizeStockRows((prev) => [...prev, { sizeLabel: '', stockQuantity: 1 }])
+                    }
+                  >
+                    <Plus className="size-3.5" aria-hidden="true" />
+                    Add size
+                  </Button>
+                </div>
+                <div className="mt-3 space-y-2">
+                  {sizeStockRows.map((row, idx) => (
+                    <div key={idx} className="flex items-center gap-2">
+                      <input
+                        aria-label={`Size label ${idx + 1}`}
+                        value={row.sizeLabel}
+                        onChange={(e) =>
+                          setSizeStockRows((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, sizeLabel: e.target.value } : item,
+                            ),
+                          )
+                        }
+                        placeholder="e.g. M, L, EU 42"
+                        className={inputClass}
+                      />
+                      <input
+                        aria-label={`Stock for size ${idx + 1}`}
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        max={500}
+                        value={row.stockQuantity}
+                        onChange={(e) =>
+                          setSizeStockRows((prev) =>
+                            prev.map((item, i) =>
+                              i === idx
+                                ? { ...item, stockQuantity: Math.max(0, Number(e.target.value) || 0) }
+                                : item,
+                            ),
+                          )
+                        }
+                        className={`${inputClass} w-28`}
+                      />
+                      <button
+                        type="button"
+                        aria-label={`Remove size row ${idx + 1}`}
+                        onClick={() =>
+                          setSizeStockRows((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        className="grid size-10 shrink-0 place-items-center rounded-md border-2 border-line/30 bg-surface text-foreground hover:bg-red-500/10 hover:text-red-text"
+                      >
+                        <X className="size-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <Field
               label="Description"
@@ -490,6 +744,161 @@ function ProductFormFields({
             </Field>
           </div>
         </section>
+
+        {isOwnerScope && (
+          <section
+            aria-labelledby="product-sourcing-heading"
+            className="rounded-xl border-2 border-line/20 bg-surface p-4 sm:p-5"
+          >
+            <h2
+              id="product-sourcing-heading"
+              className="font-display text-xl font-extrabold tracking-[-0.01em]"
+            >
+              Private sourcing &amp; margin
+            </h2>
+            <p className="mt-1 text-sm font-medium text-muted-foreground">
+              Visible only inside the Store Owner dashboard and Super Admin oversight. Never
+              returned to shoppers or public product queries.
+            </p>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <Field label="Supplier" htmlFor="product-supplier" optional>
+                <SelectShell>
+                  <select
+                    id="product-supplier"
+                    value={supplierId}
+                    onChange={(e) => {
+                      const nextId = e.target.value
+                      setSupplierId(nextId)
+                      setBatchId('')
+                      const matched = suppliers.find((s) => s.id === nextId)
+                      if (matched) setSettlementModel(matched.defaultSettlementModel)
+                    }}
+                    className={selectClass}
+                  >
+                    <option value="">No supplier linked</option>
+                    {suppliers.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </SelectShell>
+              </Field>
+
+              <Field label="Intake batch" htmlFor="product-batch" optional>
+                <SelectShell>
+                  <select
+                    id="product-batch"
+                    value={batchId}
+                    onChange={(e) => {
+                      const nextBatchId = e.target.value
+                      setBatchId(nextBatchId)
+                      const matched = batches.find((b) => b.id === nextBatchId)
+                      if (matched) {
+                        setSupplierId(matched.supplierId)
+                        setSettlementModel(matched.settlementModel)
+                      }
+                    }}
+                    className={selectClass}
+                  >
+                    <option value="">No batch linked</option>
+                    {filteredBatches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.batchCode}
+                      </option>
+                    ))}
+                  </select>
+                </SelectShell>
+              </Field>
+
+              <Field label="Settlement model" htmlFor="product-settlement-model">
+                <SelectShell>
+                  <select
+                    id="product-settlement-model"
+                    value={settlementModel}
+                    onChange={(e) => setSettlementModel(e.target.value as SettlementModel)}
+                    className={selectClass}
+                  >
+                    <option value="unassigned">Decide later</option>
+                    <option value="consignment">Consignment</option>
+                    <option value="wholesale">Wholesale</option>
+                  </select>
+                </SelectShell>
+              </Field>
+
+              <Field label="Acquisition cost (GH₵)" htmlFor="product-acq-cost">
+                <input
+                  id="product-acq-cost"
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  step="0.01"
+                  value={acquisitionCostGhs}
+                  onChange={(e) => setAcquisitionCostGhs(e.target.value)}
+                  className={inputClass}
+                />
+              </Field>
+
+              <Field label="Cleaning &amp; repair (GH₵)" htmlFor="product-clean-cost" optional>
+                <input
+                  id="product-clean-cost"
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  step="0.01"
+                  value={cleaningCostGhs}
+                  onChange={(e) => setCleaningCostGhs(e.target.value)}
+                  className={inputClass}
+                />
+              </Field>
+
+              <Field label="Agreed payout (GH₵)" htmlFor="product-agreed-payout" optional>
+                <input
+                  id="product-agreed-payout"
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  step="0.01"
+                  value={agreedPayoutGhs}
+                  onChange={(e) => setAgreedPayoutGhs(e.target.value)}
+                  placeholder="Optional"
+                  className={inputClass}
+                />
+              </Field>
+            </div>
+
+            <div className="mt-4 grid gap-3 rounded-lg border-2 border-line/15 bg-surface-raised p-3.5 sm:grid-cols-3">
+              <div>
+                <p className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-muted-foreground">
+                  Gross margin (retail − acquisition)
+                </p>
+                <p
+                  className={`mt-0.5 font-display text-lg font-extrabold tabular-nums ${liveMargin.grossMarginPesewas < 0 ? 'text-red-text' : 'text-green-text'}`}
+                >
+                  {formatPesewasGhs(liveMargin.grossMarginPesewas)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-muted-foreground">
+                  Net margin (after cleaning/repair)
+                </p>
+                <p className="mt-0.5 font-display text-lg font-extrabold tabular-nums">
+                  {formatPesewasGhs(liveMargin.netMarginPesewas)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-muted-foreground">
+                  Gross margin %
+                </p>
+                <p className="mt-0.5 font-display text-lg font-extrabold tabular-nums">
+                  {liveMargin.grossMarginPercent === null
+                    ? '—'
+                    : `${liveMargin.grossMarginPercent}%`}
+                </p>
+              </div>
+            </div>
+          </section>
+        )}
 
         <section
           aria-labelledby="product-photo-heading"

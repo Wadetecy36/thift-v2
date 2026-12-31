@@ -64,9 +64,14 @@ export interface CatalogService {
 }
 
 export interface CartService {
-  addToCart(productId: string, quantity?: number): Promise<void>
-  setCartQuantity(productId: string, quantity: number): Promise<void>
-  removeFromCart(productId: string): Promise<void>
+  addToCart(
+    productId: string,
+    quantity?: number,
+    selectedSize?: string,
+    maxSizeStock?: number,
+  ): Promise<void>
+  setCartQuantity(productId: string, quantity: number, selectedSize?: string): Promise<void>
+  removeFromCart(productId: string, selectedSize?: string): Promise<void>
   clearCart(): Promise<void>
   /** Locks an accepted offer into the cart at the agreed price (quantity 1). */
   addOfferToCart(offerId: string): Promise<void>
